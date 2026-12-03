@@ -5,7 +5,7 @@ async function ready(page:Page){await expect(scene(page)).toHaveAttribute('data-
 async function coord(page:Page,axis:'x'|'y'|'camera-x'|'camera-y'){return Number(await scene(page).getAttribute('data-'+axis));}
 test('WASD, camera follow, key release and focus loss',async({page})=>{
  await page.goto('/');await ready(page);
- const stage=page.getByLabel('Khu vực điều khiển nhân vật',{exact:true}).first();
+ const stage=page.getByRole('region',{name:'Khu vực điều khiển nhân vật',exact:true});
  await stage.focus();const x=await coord(page,'x'),camera=await coord(page,'camera-x');
  await page.keyboard.down('d');await expect.poll(()=>coord(page,'x')).toBeGreaterThan(x+35);await page.keyboard.up('d');
  await expect(scene(page)).toHaveAttribute('data-moving','false');expect(await coord(page,'camera-x')).toBeGreaterThan(camera);
@@ -41,8 +41,28 @@ test('preview classes, reset spawn and localized HUD; no gameplay writes',async(
  await page.goto('/');await ready(page);
  await page.getByLabel('Chọn mẫu nhân vật').selectOption('ranger');await ready(page);await expect(page.getByText('Cung',{exact:true})).toBeVisible();
  await page.getByLabel('Chọn mẫu nhân vật').selectOption('elementalist');await ready(page);await expect(page.getByText('Trượng phép',{exact:true})).toBeVisible();
- const stage=page.getByLabel('Khu vực điều khiển nhân vật',{exact:true}).first();await stage.focus();await page.keyboard.down('ArrowDown');await expect.poll(()=>coord(page,'y')).toBeGreaterThan(680);await page.keyboard.up('ArrowDown');
+ const stage=page.getByRole('region',{name:'Khu vực điều khiển nhân vật',exact:true});await stage.focus();await page.keyboard.down('ArrowDown');await expect.poll(()=>coord(page,'y')).toBeGreaterThan(680);await page.keyboard.up('ArrowDown');
  await page.getByRole('button',{name:'Về điểm xuất phát'}).click();await ready(page);await expect.poll(()=>coord(page,'y')).toBe(650);
  await page.getByRole('button',{name:'EN',exact:true}).click();await expect(page.getByRole('heading',{name:'Origin Sanctuary'})).toBeVisible();await expect(page.getByText('Staff',{exact:true})).toBeVisible();
  expect(writes).toEqual([]);
+});
+
+test('rendered world is visibly non-blank in both quality modes',async({page})=>{
+ await page.goto('/');await ready(page);
+ const colors=async()=>{
+  const png=await scene(page).locator('canvas').screenshot();
+  return page.evaluate(async src=>{
+   const image=new Image();image.src=src;await image.decode();
+   const c=document.createElement('canvas');c.width=160;c.height=96;
+   const ctx=c.getContext('2d')!;ctx.drawImage(image,0,0,160,96);
+   const data=ctx.getImageData(0,0,160,96).data;const bins=new Set<number>();
+   for(let i=0;i<data.length;i+=4)if(data[i+3]>127)bins.add((data[i]>>4)*256+(data[i+1]>>4)*16+(data[i+2]>>4));
+   return bins.size;
+  },'data:image/png;base64,'+png.toString('base64'));
+ };
+ expect(await colors()).toBeGreaterThan(12);
+ await page.getByText('Đồ họa & hiệu năng',{exact:true}).click();
+ await page.getByLabel('Chất lượng',{exact:true}).selectOption('low');await ready(page);
+ await expect(scene(page)).toHaveAttribute('data-renderer','canvas');
+ expect(await colors()).toBeGreaterThan(12);
 });

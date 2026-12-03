@@ -11,7 +11,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:17
@@ -59,8 +59,21 @@ jobs:
           node --input-type=module -e 'import pg from "pg"; const p=new pg.Pool({connectionString:process.env.ER_TEST_OWNER_URL});await p.query("CREATE DATABASE eternal_browser");await p.end()'
           DATABASE_OWNER_URL=postgresql://er_ci_owner:ephemeral-owner-only@127.0.0.1:5432/eternal_browser npm run db:migrate
           printf '%s\n' 'browser-test-password-123' | DATABASE_OWNER_URL=postgresql://er_ci_owner:ephemeral-owner-only@127.0.0.1:5432/eternal_browser BOOTSTRAP_USERNAME=browser_admin npm run db:bootstrap
-      - run: npx playwright install --with-deps chromium
+      - name: Prepare Chromium
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          for browser in google-chrome-stable google-chrome chromium chromium-browser; do
+            if command -v "$browser" >/dev/null; then
+              path="$(command -v "$browser")"
+              "$path" --version
+              echo "ER_CHROMIUM_PATH=$path" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          npx playwright install --only-shell chromium
       - name: Browser and HTTP tests
+        timeout-minutes: 5
         env:
           ER_BROWSER_DB: '1'
           DATABASE_URL: postgresql://er_ci_login:ephemeral-ci-only-password@127.0.0.1:5432/eternal_browser

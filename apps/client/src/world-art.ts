@@ -7,7 +7,7 @@ export const palette:Record<HeroClass,{hair:number;coat:number;trim:number;weapo
  elementalist:{hair:0xa99cdb,coat:0x6552a2,trim:0xdcd3ff,weapon:0x86e4fc}
 };
 export function drawTerrain(scene:Phaser.Scene){
- const g=scene.add.graphics().setDepth(-100);
+ const g=scene.make.graphics({x:0,y:0},false);
  g.fillStyle(0x254d49).fillRect(0,0,WORLD.width,WORLD.height);
  g.fillStyle(0x2c5b50).fillEllipse(800,650,1420,870);
  g.fillStyle(0x356c58).fillEllipse(800,680,1180,720);
@@ -33,9 +33,14 @@ export function drawTerrain(scene:Phaser.Scene){
   if(i%11===0){g.lineStyle(1,0x9dd197,.7).lineBetween(x,y,x-4,y-7);g.lineBetween(x,y,x+3,y-6);g.fillStyle(i%2?0xe7cb8d:0xcaa5e4,.9).fillCircle(x-4,y-8,2);}
  }
  g.lineStyle(8,0x152e35,.9).strokeRect(0,0,WORLD.width,WORLD.height);
+ g.generateTexture('origin-terrain',WORLD.width,WORLD.height);g.destroy();
+ scene.add.image(0,0,'origin-terrain').setOrigin(0,0).setDepth(-100);
 }
 export function drawProp(scene:Phaser.Scene,o:typeof obstacles[number]){
- const g=scene.add.graphics({x:o.x,y:o.y}).setDepth(o.y);
+ const key='origin-prop-'+o.kind+'-'+o.r;
+ if(scene.textures.exists(key)){scene.add.image(o.x,o.y,key).setOrigin(.5,176/208).setDepth(o.y);return;}
+ const g=scene.make.graphics({x:0,y:0},false);
+ g.translateCanvas(96,176);
  g.fillStyle(ink,.32).fillEllipse(0,6,o.r*2.2,27);
  if(o.kind==='tree'){
   g.fillStyle(ink).fillRoundedRect(-11,-86,22,91,6);
@@ -64,6 +69,8 @@ export function drawProp(scene:Phaser.Scene,o:typeof obstacles[number]){
   g.fillStyle(0xe8fff1).fillTriangle(-21,-38,0,-108,0,-42);
   g.lineStyle(2,0xe7dba4,.85).strokeEllipse(0,-33,72,20);
  }
+ g.generateTexture(key,192,208);g.destroy();
+ scene.add.image(o.x,o.y,key).setOrigin(.5,176/208).setDepth(o.y);
 }
 export function createHero(scene:Phaser.Scene,kind:HeroClass){
  const p=palette[kind],root=scene.add.container(0,0);

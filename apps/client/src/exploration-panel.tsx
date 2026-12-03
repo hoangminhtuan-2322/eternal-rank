@@ -60,12 +60,12 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
   <div className="worldHeader"><div><span className="eyebrow">01 / ORIGIN REALM</span><h2>{t.title}</h2><p>{t.subtitle}</p></div><span className="worldTag">EXPLORATION · LOCAL</span></div>
   <div className="worldLayout">
    <div className="playArea">
-    <div className="worldStage" ref={stage} tabIndex={0} aria-label={t.stage} onKeyDown={keyDown} onBlur={clear} onPointerDown={()=>stage.current?.focus({preventScroll:true})}>
+    <div className="worldStage" ref={stage} tabIndex={0} role="region" aria-label={t.stage} onKeyDown={keyDown} onBlur={clear} onPointerDown={()=>stage.current?.focus({preventScroll:true})}>
      <div className="scene" ref={host} data-scene={status} data-x={telemetry.x} data-y={telemetry.y} data-camera-x={telemetry.cameraX} data-camera-y={telemetry.cameraY} data-moving={String(telemetry.moving)} data-particles={telemetry.particles} data-renderer={telemetry.renderer} data-fps-limit={settings.fps} aria-hidden="true"/>
      {status!=='ready'&&<div className="worldOverlay">{status==='loading'?t.loading:t.failed}{status==='unavailable'&&<button onClick={()=>setGeneration(x=>x+1)}>{t.retry}</button>}</div>}
      <div className="worldCompass" aria-hidden="true">✦ N</div>
     </div>
-    <div className="controlDeck"><div className="dpad" aria-label={t.stage}>{(['up','left','down','right'] as Direction[]).map(d=><button key={d} className={'direction '+d} aria-label={t[d]} aria-pressed={active.includes(d)} onPointerDown={e=>touchDown(e,d)} onPointerUp={touchEnd} onPointerCancel={touchEnd} onLostPointerCapture={touchEnd} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();keys.current.set(e.code,d);sync();}}} onBlur={clear}>{arrows[d]}</button>)}</div><div className="controlText"><p>{t.guide}</p><button onClick={()=>{position.current={...WORLD.spawn};setGeneration(x=>x+1);}}>{t.reset}</button></div></div>
+    <div className="controlDeck"><div className="dpad" role="group" aria-label={locale==='vi'?'Nút điều hướng':'Direction controls'}>{(['up','left','down','right'] as Direction[]).map(d=><button key={d} className={'direction '+d} aria-label={t[d]} aria-pressed={active.includes(d)} onPointerDown={e=>touchDown(e,d)} onPointerUp={touchEnd} onPointerCancel={touchEnd} onLostPointerCapture={touchEnd} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();keys.current.set(e.code,d);sync();}}} onBlur={clear}>{arrows[d]}</button>)}</div><div className="controlText"><p>{t.guide}</p><button onClick={()=>{position.current={...WORLD.spawn};setGeneration(x=>x+1);}}>{t.reset}</button></div></div>
    </div>
    <aside className="worldSide">
     <div className="heroHud"><span className="eyebrow">HERO / STATUS</span><strong>{avatar?.name||t.guest}</strong><span>{t[kind]} · {t.level} {avatar?.level??1}</span>

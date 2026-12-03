@@ -30,7 +30,7 @@ class GenesisScene extends Phaser.Scene{
  update(time:number,delta:number){
   const next=move(this.position,this.options.input(),delta);
   const dx=next.x-this.position.x,dy=next.y-this.position.y,moving=Math.abs(dx)+Math.abs(dy)>.001;
-  this.position=next;this.hero.root.setPosition(next.x,next.y).setDepth(next.y);
+  this.position=next;if(moving)this.hero.root.setPosition(next.x,next.y).setDepth(next.y);
   if(dx!==0)this.hero.body.scaleX=dx<0?-1:1;
   const animate=!this.options.settings.reduced;
   this.gait=moving&&animate?this.gait+Math.min(delta,50)*.016:0;
