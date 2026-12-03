@@ -1,4 +1,4 @@
-# ETERNAL RANK v0.6.0 — Boss & Dungeon (technical acceptance)
+# ETERNAL RANK v0.7.0 — Quest & Infinity Tower (candidate)
 
 Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons and server-owned loot are implemented; crafting, marketplace and ranking remain future phases.
 
@@ -42,3 +42,6 @@ Phase 06 [CI #24](https://github.com/hoangminhtuan-2322/eternal-rank/actions/run
 Rewarded hunt now offers monster loot and five sequential solo dungeons. Each dungeon has three rooms, final boss with three HP phases and telegraphed hazard shapes. Victory awards inventory items through the same atomic reward transaction. Migration 004 adds boss clear history; test only on disposable PostgreSQL. No live migration or deployment. See docs/PHASE07-DESIGN.md.
 
 Phase 07 [CI #27](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47063438618): 98/98 checks passed. Five dungeons, three rooms, three boss phases, ten loot rarities, Eternal 0.001% conditional equipment drop chance. See docs/PHASE07-ACCEPTANCE.md. No live migration or deployment.
+
+## Quest and tower candidate
+30 bilingual quests (10 main, 8 side, 6 daily, 6 weekly), server-confirmed lifetime and UTC period counters, retained earned backlog, atomic quest claims. Sequential 100 floors, boss every tenth, first-clear rewards and durable clear records. Migration 005 additive tables and historical counters; isolated PostgreSQL only. See docs/PHASE08-DESIGN.md. Not deployed or accepted.
