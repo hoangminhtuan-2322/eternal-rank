@@ -22,6 +22,7 @@ test('account database integration and authorization',async t=>{
   await owner.query("INSERT INTO er.reward_ledger(character_id,source,source_id,reward) VALUES($1,'battle',$2,'{\"exp\":40,\"gold\":20,\"loot\":{\"gear\":null,\"material\":{\"ore\":2}}}')",[legacy.id,historical]);
   await migrate(owner,5);
   await owner.query('UPDATE er.progression SET exp=152100 WHERE character_id=$1',[legacy.id]);
+  await migrate(owner,6);
   await migrate(owner);await migrate(owner);
   assert.equal((await owner.query('SELECT exp FROM er.progression WHERE character_id=$1',[legacy.id])).rows[0].exp,'206100');
   await owner.query('UPDATE er.progression SET exp=400 WHERE character_id=$1',[legacy.id]);
@@ -29,7 +30,7 @@ test('account database integration and authorization',async t=>{
   assert.equal((await owner.query('SELECT count(*)::int n FROM er.quest_counters WHERE character_id=$1',[legacy.id])).rows[0].n,6);
   await owner.query('DELETE FROM er.quest_counters WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.reward_ledger WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.progress_battles WHERE id=$1',[historical]);
   assert.deepEqual((await owner.query('SELECT exp,gold FROM er.progression WHERE character_id=$1',[legacy.id])).rows[0],{exp:'400',gold:'123'});
-  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2,3,4,5,6]);
+  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2,3,4,5,6,7]);
   await owner.query('DELETE FROM er.progression WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.characters WHERE id=$1',[legacy.id]);
   await assert.rejects(bootstrap(owner,'second_admin',password));
   await owner.query("CREATE ROLE er_ci_login LOGIN PASSWORD 'ephemeral-ci-only-password' IN ROLE eternal_app");
@@ -472,6 +473,65 @@ test('account database integration and authorization',async t=>{
    const p=(await get('/progression',playerCookie)).json().profile;assert.equal(p.level,150);assert.equal(p.exp,xpAt(150));
    const me=(await get('/me',playerCookie)).json().character;assert.equal(me.level,150);assert.equal(me.exp,String(xpAt(150)));assert.ok(p.points>=0);
    await assert.rejects(owner.query('UPDATE er.progression SET exp=9007199254740992 WHERE character_id=$1',[cid]));
+  });
+  await app.close();app=await buildApp({db:runtime,origin,secure:true});
+  await t.test('PvP opt-in, normalized snapshots, concurrent matchmaking and rounds, private replay and rating isolation',async()=>{
+   const {randomUUID}=await import('node:crypto');
+   const second=await login('player_two','127.0.0.17');
+   const a=(await get('/me',playerCookie)).json().character.id,b=(await get('/me',second)).json().character.id;
+   const profile=(mode:string,enabled=true)=>({mode,enabled,weapon:'sword',tactic:'attack'});
+   const start={requestId:randomUUID(),mode:'balanced',weapon:'sword'};
+   assert.equal((await get('/pvp')).statusCode,401);
+   assert.equal((await post('/pvp/start',start,playerCookie)).json().error,'OPT_IN_REQUIRED');
+   assert.equal((await post('/pvp/profile',{...profile('balanced'),rating:999999},playerCookie)).statusCode,400);
+   assert.equal((await post('/pvp/profile',profile('balanced'),playerCookie)).statusCode,200);
+   assert.equal((await post('/pvp/start',start,playerCookie)).json().error,'NO_OPPONENT');
+   assert.equal((await post('/pvp/profile',profile('balanced'),second)).statusCode,200);
+   assert.equal((await post('/pvp/profile',profile('power'),playerCookie)).statusCode,200);
+   assert.equal((await post('/pvp/profile',profile('power'),second)).statusCode,200);
+   const before=(await get('/me',playerCookie)).json().character;
+   const starts=await Promise.all([post('/pvp/start',start,playerCookie),post('/pvp/start',start,playerCookie)]);
+   for(const r of starts)assert.equal(r.statusCode,200,r.body);
+   const m=starts[0].json();assert.equal(m.id,starts[1].json().id);assert.equal(m.state.a.hp,120);assert.equal(m.state.b.hp,120);assert.equal(m.state.a.attack,m.state.b.attack);assert.equal(m.role,'challenger');
+   assert.equal((await post('/pvp/start',{...start,mode:'power'},playerCookie)).json().error,'REQUEST_CONFLICT');
+   assert.equal((await post('/pvp/start',{...start,requestId:randomUUID()},second)).json().error,'MATCH_ACTIVE');
+   assert.equal((await post('/pvp/profile',profile('balanced',false),second)).json().error,'MATCH_ACTIVE');
+   assert.equal((await get('/pvp/match/'+m.id,second)).json().role,'defender');
+   assert.equal((await post('/pvp/action',{id:m.id,seq:1,action:'attack'},second)).statusCode,404);
+   assert.equal((await post('/pvp/action',{id:m.id,seq:1,action:'attack',damage:99999},playerCookie)).statusCode,400);
+   const cmd={id:m.id,seq:1,action:'skill'},pair=await Promise.all([post('/pvp/action',cmd,playerCookie),post('/pvp/action',cmd,playerCookie)]);
+   for(const r of pair){assert.equal(r.statusCode,200,r.body);assert.equal(r.json().state.round,1);}
+   assert.deepEqual(pair[0].json().state,pair[1].json().state);
+   assert.equal((await post('/pvp/action',{id:m.id,seq:1,action:'attack'},playerCookie)).json().error,'STALE_ACTION');
+   assert.equal((await post('/pvp/action',{id:m.id,seq:2,action:'skill'},playerCookie)).json().error,'SKILL_UNAVAILABLE');
+   const restarted=await buildApp({db:runtime,origin,secure:true});try{const r=await restarted.inject({url:'/api/pvp/match/'+m.id,headers:{cookie:playerCookie}});assert.deepEqual(r.json().state,pair[0].json().state);}finally{await restarted.close();}
+   let duel=pair[0].json();for(let n=2;n<=24&&duel.active;n++){const r=await post('/pvp/action',{id:m.id,seq:n,action:'attack'},playerCookie);assert.equal(r.statusCode,200,r.body);duel=r.json();}
+   assert.equal(duel.active,false);assert.ok(duel.receipt);assert.equal(duel.receipt.challengerDelta+duel.receipt.defenderDelta,0);
+   const repeat=await post('/pvp/action',cmd,playerCookie);assert.deepEqual(repeat.json().receipt,duel.receipt);
+   const board=(await get('/pvp',playerCookie)).json();assert.equal(board.profiles.find((p:any)=>p.mode==='balanced').rating,duel.receipt.challengerAfter);assert.equal(board.profiles.find((p:any)=>p.mode==='power').rating,1000);assert.equal(board.history.length,1);
+   assert.equal((await post('/pvp/start',{...start,requestId:randomUUID()},second)).json().error,'NO_OPPONENT');
+   assert.deepEqual((await get('/me',playerCookie)).json().character,before);
+   assert.equal((await owner.query('SELECT count(*)::int n FROM er.pvp_matches WHERE challenger=$1 AND defender=$2',[a,b])).rows[0].n,1);
+   await assert.rejects(runtime!.query('DELETE FROM er.pvp_matches'));
+   await assert.rejects(runtime!.query('UPDATE er.pvp_matches SET challenger_rating=9999'));
+  });
+  await app.close();app=await buildApp({db:runtime,origin,secure:true});
+  await t.test('PvP power mode expiration, opt-out, UTC pair guard and no inactivity decay',async()=>{
+   const {randomUUID}=await import('node:crypto');
+   const second=await login('player_two','127.0.0.18'),a=(await get('/me',playerCookie)).json().character.id,b=(await get('/me',second)).json().character.id;
+   const start={requestId:randomUUID(),mode:'power',weapon:'sword'};
+   assert.equal((await post('/pvp/start',start,playerCookie,'127.0.0.18','https://foreign.invalid')).statusCode,403);
+   const r=await post('/pvp/start',start,playerCookie);assert.equal(r.statusCode,200,r.body);const m=r.json();assert.notEqual(m.state.a.hp,m.state.b.hp);
+   // Disposable fixture simulates timeout without waiting ten minutes.
+   await owner.query("UPDATE er.pvp_matches SET deadline=clock_timestamp()-interval '1 second' WHERE id=$1",[m.id]);
+   const invalid=await post('/pvp/action',{id:m.id,seq:0,action:'attack'},playerCookie);assert.equal(invalid.statusCode,400);
+   const ended=(await get('/pvp/match/'+m.id,playerCookie)).json();assert.equal(ended.state.result,'expired');assert.equal(ended.receipt.challengerAfter,988);assert.equal(ended.receipt.defenderAfter,1000);
+   const again=await post('/pvp/start',start,playerCookie);assert.deepEqual(again.json().receipt,ended.receipt);
+   const defender=(await get('/pvp',second)).json();assert.equal(defender.profiles.find((p:any)=>p.mode==='power').rating,1000);
+   assert.equal((await post('/pvp/start',{...start,requestId:randomUUID()},second)).json().error,'NO_OPPONENT');
+   assert.equal((await post('/pvp/profile',{mode:'power',enabled:false,weapon:'sword',tactic:'attack'},second)).statusCode,200);
+   assert.equal((await get('/pvp',second)).json().profiles.find((p:any)=>p.mode==='power').enabled,false);
+   assert.equal((await owner.query('SELECT count(*)::int n FROM er.pvp_matches WHERE active AND (challenger=$1 OR defender=$2)',[a,b])).rows[0].n,0);
   });
   await t.test('session rotation, logout, expiration, suspension',async()=>{
    const r=await post('/login',{username:'player_one',password},playerCookie);assert.equal(r.statusCode,200);const fresh=String(r.headers['set-cookie']).split(';')[0];

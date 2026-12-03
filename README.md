@@ -1,4 +1,4 @@
-# ETERNAL RANK v0.7.0 — Quest & Infinity Tower (technical acceptance)
+# ETERNAL RANK v0.8.0 — PvP & Arena (candidate)
 
 Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons, server-owned loot, quests and sequential tower floors are implemented; crafting, marketplace and ranking remain future phases.
 
@@ -47,3 +47,6 @@ Phase 07 [CI #27](https://github.com/hoangminhtuan-2322/eternal-rank/actions/run
 30 bilingual quests (10 main, 8 side, 6 daily, 6 weekly), server-confirmed lifetime and UTC period counters, retained earned backlog, atomic quest claims. Sequential 100 floors, boss every tenth, first-clear rewards and durable clear records. Migration 005 additive tables and historical counters; isolated PostgreSQL only. See docs/PHASE08-DESIGN.md. Technically accepted; not deployed.
 
 Phase 08 [CI #31](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47071194018): 112/112 checks passed. New increasing XP curve, no gameplay level cap (technical safe-integer bound remains), optional rebirth from Lv100. Ten rarities; Eternal 0.001% conditional gear drop. See docs/PHASE08-ACCEPTANCE.md. Migrations 002–006 remain unapproved for live Neon. No deployment.
+
+## PvP candidate
+Opt-in asynchronous turn-based duels against player snapshots controlled by AI, separate power/normalized ratings, server-selected opponents, durable round frames and participant-only replay. Migration 007 is additive. No live multiplayer, prizes, deployment or live migration. See docs/PHASE09-DESIGN.md.

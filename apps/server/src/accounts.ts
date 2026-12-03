@@ -6,6 +6,7 @@ import { installSpatialTraining } from './spatial-training.ts';
 import {installProgression} from './progression.ts';
 import {levelFor} from '../../../packages/game-core/src/progression.ts';
 import {installEconomy} from './economy.ts';
+import {installPvp} from './pvp.ts';
 import { hashPassword,verifyPassword,randomToken,tokenHash,isToken,username,passwordOk,characterName } from './crypto.ts';
 class Rejected extends Error{}
 const cookieName='er_session';
@@ -47,6 +48,7 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
   installSpatialTraining(api,db,auth);
   installProgression(api,db,auth);
   installEconomy(api,db,auth);
+  installPvp(api,db,auth);
   api.post('/register',async(req,reply)=>{
    if(limited(req,'register',6))return err(reply,429,'TRY_LATER');
    const data=body(req),name=username(data.username),password=data.password,invite=data.invite;
