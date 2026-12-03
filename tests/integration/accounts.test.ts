@@ -405,6 +405,66 @@ test('account database integration and authorization',async t=>{
    assert.equal((await owner.query("SELECT count(*)::int n FROM er.reward_ledger WHERE source='battle' AND source_id=$1",[battle.id])).rows[0].n,1);
    await assert.rejects(runtime!.query('DELETE FROM er.tower_clears'));
   });
+  await app.close();app=await buildApp({db:runtime,origin,secure:true});
+  await t.test('all thirty quest templates claim exact rewards once; chain and period isolation',async()=>{
+   const {quests}=await import('../../packages/content/src/quests.ts');
+   const {periodFor,DAY,WEEK}=await import('../../packages/game-core/src/quest-tower.ts');
+   const second=await login('player_two','127.0.0.15'),cid=(await owner.query("SELECT c.id FROM er.characters c JOIN er.users u ON u.id=c.owner_id WHERE u.username='player_two'")).rows[0].id;
+   const now=Number((await owner.query('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS ms')).rows[0].ms);
+   // Isolated fixture simulates completed prior activities, not a public progress endpoint.
+   const current=(await get('/progression/quests',second)).json();
+   for(const scope of ['life','day','week'] as const){
+    const period=scope==='life'?-1:scope==='day'?current.day:current.week;
+    for(const metric of ['hunt','boss','tower','idle','gear','ore']){
+     await owner.query('INSERT INTO er.quest_counters(character_id,scope,period,metric,amount) VALUES($1,$2,$3,$4,1000) ON CONFLICT(character_id,scope,period,metric) DO UPDATE SET amount=EXCLUDED.amount',[cid,scope,period,metric]);
+    }
+   }
+   const before=(await get('/progression',second)).json().profile;
+   assert.equal((await post('/progression/quests/claim',{questId:'m10',period:-1},second)).json().error,'QUEST_NOT_READY');
+   let exp=0,gold=0;
+   for(const q of quests){
+    const period=q.scope==='life'?-1:q.scope==='day'?current.day:current.week;
+    const r=await post('/progression/quests/claim',{questId:q.id,period},second);
+    assert.equal(r.statusCode,200,q.id+' '+r.body);assert.equal(r.json().reward.exp,q.exp);assert.equal(r.json().reward.gold,q.gold);
+    exp+=q.exp;gold+=q.gold;assert.equal(r.json().profile.exp,before.exp+exp);assert.equal(r.json().profile.gold,before.gold+gold);
+   }
+   const board=(await get('/progression/quests',second)).json();assert.equal(board.current.length,30);assert.ok(board.current.every((q:any)=>q.status==='claimed'));
+   for(const id of ['m01','d01','w01']){
+    const q=quests.find(q=>q.id===id)!;const r=await post('/progression/quests/claim',{questId:id,period:q.scope==='life'?-1:q.scope==='day'?current.day:current.week},second);
+    assert.equal(r.statusCode,200,r.body);assert.equal(r.json().profile.gold,before.gold+gold);assert.equal(r.json().profile.exp,before.exp+exp);
+   }
+   assert.equal((await owner.query("SELECT count(*)::int n FROM er.quest_claims WHERE character_id=$1",[cid])).rows[0].n,30);
+   assert.equal((await owner.query("SELECT count(*)::int n FROM er.reward_ledger WHERE character_id=$1 AND source='quest'",[cid])).rows[0].n,30);
+   const oldDay=current.day-DAY*20;
+   const oldWeek=current.week-WEEK*10;
+   assert.ok(oldDay<=periodFor('day',now)&&oldWeek<=periodFor('week',now));
+   assert.equal((await post('/progression/quests/claim',{questId:'d01',period:oldDay},second)).json().error,'QUEST_NOT_READY');
+   assert.equal((await post('/progression/quests/claim',{questId:'w01',period:oldWeek},second)).json().error,'QUEST_NOT_READY');
+  });
+  await app.close();app=await buildApp({db:runtime,origin,secure:true});
+  await t.test('floor 100 boss milestone, capped record, loot replay and dungeon gate isolation',async()=>{
+   const {towerFloor}=await import('../../packages/game-core/src/quest-tower.ts');
+   const {xpAt}=await import('../../packages/game-core/src/progression.ts');
+   const second=await login('player_two','127.0.0.16'),cid=(await owner.query("SELECT c.id FROM er.characters c JOIN er.users u ON u.id=c.owner_id WHERE u.username='player_two'")).rows[0].id;
+   // Seed only historical floor records 2–99 in disposable PostgreSQL.
+   await owner.query("WITH made AS (INSERT INTO er.progress_battles(character_id,state,active,completed_at) SELECT $1,jsonb_build_object('outcome','victory','tower',jsonb_build_object('floor',f)),false,clock_timestamp() FROM generate_series(2,99) f RETURNING id,state) INSERT INTO er.tower_clears(character_id,floor,battle_id,elapsed_ms) SELECT $1,(state->'tower'->>'floor')::int,id,1000 FROM made",[cid]);
+   await owner.query('UPDATE er.progression SET exp=$2 WHERE character_id=$1',[cid,xpAt(50)]);
+   await owner.query('DELETE FROM er.inventory_gear WHERE id=(SELECT id FROM er.inventory_gear WHERE character_id=$1 AND NOT equipped LIMIT 1)',[cid]);
+   const before=(await get('/economy',second)).json(),dungeons=(await get('/progression/dungeons',second)).json().bosses;
+   const record=(await get('/progression/tower',second)).json();assert.equal(record.highest,99);assert.equal(record.next.floor,100);assert.equal(record.next.unlocked,true);
+   const start=await post('/progression/battle/start',{weapon:'sword',floor:100},second);assert.equal(start.statusCode,200,start.body);const b=start.json();
+   assert.equal(b.state.dungeon.id,towerFloor(100)!.boss);assert.equal(b.state.dungeon.room,3);assert.equal(b.state.enemyHp,towerFloor(100)!.hp);
+   const state={...b.state,player:{x:200,y:240},target:{x:200,y:240},foe:{x:245,y:240},enemyHp:1,enemyReadyAt:b.state.now+100000};
+   await owner.query('UPDATE er.progress_battles SET state=$2 WHERE id=$1',[b.id,JSON.stringify(state)]);
+   const command={id:b.id,seq:1,command:{kind:'attack',x:245,y:240}},pair=await Promise.all([post('/progression/battle/action',command,second),post('/progression/battle/action',command,second)]);
+   for(const r of pair){assert.equal(r.statusCode,200,r.body);assert.equal(r.json().state.outcome,'victory');assert.equal(r.json().reward.floor,100);assert.equal(r.json().reward.exp,940);assert.equal(r.json().reward.gold,500);assert.ok(r.json().reward.loot.gear);}
+   assert.deepEqual(pair[0].json().reward,pair[1].json().reward);
+   const after=(await get('/progression/tower',second)).json();assert.equal(after.highest,100);assert.equal(after.next,null);assert.equal(after.clears.length,100);assert.ok(after.totalMs>=record.totalMs);
+   const inv=(await get('/economy',second)).json();assert.equal(inv.gold,before.gold+500);assert.equal(inv.gear.length,before.gear.length+1);assert.ok(inv.gear.some((g:any)=>g.id===pair[0].json().reward.loot.gear.id));
+   const afterDungeons=(await get('/progression/dungeons',second)).json().bosses;assert.deepEqual(afterDungeons.map((b:any)=>b.clears),dungeons.map((b:any)=>b.clears));
+   assert.equal((await post('/progression/battle/start',{weapon:'sword',floor:100},second)).json().error,'TOWER_LOCKED');
+   assert.equal((await owner.query("SELECT count(*)::int n FROM er.reward_ledger WHERE source='battle' AND source_id=$1",[b.id])).rows[0].n,1);
+  });
   await t.test('level above 100 persists through account and progression API',async()=>{
    const {xpAt}=await import('../../packages/game-core/src/progression.ts');
    const cid=(await owner.query('SELECT id FROM er.characters WHERE owner_id=$1',[playerId])).rows[0].id;
