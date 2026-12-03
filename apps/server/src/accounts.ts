@@ -9,6 +9,7 @@ import {installEconomy} from './economy.ts';
 import {installPvp} from './pvp.ts';
 import {installMarketplace} from './marketplace.ts';
 import {installLeaderboard} from './leaderboard.ts';
+import {installAdmin,adminLock,adminScope} from './admin.ts';
 import {installSeason} from './season.ts';
 import { hashPassword,verifyPassword,randomToken,tokenHash,isToken,username,passwordOk,characterName } from './crypto.ts';
 class Rejected extends Error{}
@@ -55,6 +56,7 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
   installMarketplace(api,db,auth);
   installLeaderboard(api,db,auth);
   installSeason(api,db,auth);
+  installAdmin(api,db,auth);
   api.post('/register',async(req,reply)=>{
    if(limited(req,'register',6))return err(reply,429,'TRY_LATER');
    const data=body(req),name=username(data.username),password=data.password,invite=data.invite;
@@ -81,6 +83,8 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
    if(!u||!valid||u.status!=='active')return err(reply,401,'INVALID_CREDENTIALS');
    const token=randomToken(),old=sessionToken(req);
    await transaction(db!,async tx=>{
+    await adminLock(tx);
+    if(!(await tx.query("SELECT 1 FROM er.users WHERE id=$1 AND status='active'",[u.id])).rowCount)throw new Rejected();
     if(old)await tx.query('UPDATE er.sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL',[tokenHash(old)]);
     await tx.query("DELETE FROM er.sessions WHERE user_id=$1 AND (expires_at<=now() OR revoked_at IS NOT NULL)",[u.id]);
     await tx.query("INSERT INTO er.sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '7 days')",[tokenHash(token),u.id]);
@@ -111,15 +115,18 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
    if(!only(body(req),[]))return err(reply,400,'INVALID_INPUT');
    const token=randomToken();
    const row=await transaction(db!,async tx=>{
+    await adminLock(tx);if(await adminScope(tx,user.id)!=='owner')return null;
     const i=(await tx.query("INSERT INTO er.invites(token_hash,issued_by,expires_at) VALUES($1,$2,now()+interval '7 days') RETURNING id,expires_at",[tokenHash(token),user.id])).rows[0];
     await tx.query("INSERT INTO er.audit_events(actor_id,action,target_id) VALUES($1,'invite_issued',$2)",[user.id,i.id]);return i;
    });
+   if(!row)return err(reply,403,'FORBIDDEN');
    return reply.code(201).send({id:row.id,expiresAt:row.expires_at,invite:token});
   });
   api.post('/admin/invites/:id/revoke',async(req,reply)=>{
    const user=await auth(req);if(!user)return err(reply,401,'UNAUTHORIZED');if(user.role!=='admin')return err(reply,403,'FORBIDDEN');
-   const id=(req.params as {id?:unknown}).id;if(!uuid(id))return err(reply,400,'INVALID_INPUT');
+   const id=(req.params as {id?:unknown}).id;if(!uuid(id)||!only(body(req),[]))return err(reply,400,'INVALID_INPUT');
    const ok=await transaction(db!,async tx=>{
+    await adminLock(tx);if(await adminScope(tx,user.id)!=='owner')return false;
     const r=await tx.query('UPDATE er.invites SET revoked_at=now() WHERE id=$1 AND revoked_at IS NULL AND redeemed_at IS NULL RETURNING id',[id]);
     if(!r.rowCount)return false;await tx.query("INSERT INTO er.audit_events(actor_id,action,target_id) VALUES($1,'invite_revoked',$2)",[user.id,id]);return true;
    });

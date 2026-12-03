@@ -10,7 +10,7 @@ const validSeason=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInt
 type Clock=Awaited<ReturnType<typeof seasonClock>>;
 type Raid={id:string;character_id:string;season:number;state:RaidState;active:boolean;deadline:Date;credited:number};
 const view=(r:Raid)=>({id:r.id,season:r.season,state:r.state,active:r.active,deadline:r.deadline,credited:r.credited});
-async function closeOld(tx:Tx,c:Clock){
+export async function closeOld(tx:Tx,c:Clock){
  // Serialize closure with all score writes. No late score can enter a closed season.
  const rows=(await tx.query('SELECT DISTINCT s.season FROM er.season_scores s LEFT JOIN er.season_archives a ON a.season=s.season WHERE s.season<$1 AND a.season IS NULL ORDER BY s.season',[c.id])).rows;
  for(const {season} of rows){
