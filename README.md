@@ -1,9 +1,9 @@
-# ETERNAL RANK v0.1.0 — Account & Database (candidate)
+# ETERNAL RANK v0.1.0 — Account & Database (technical acceptance)
 
 Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Combat, loot, shop and ranking are future phases.
 
 ## Local development
-Node 22 LTS. Run npm ci after lockfile acceptance, npm run check. For a disposable local Postgres 17 database set DATABASE_OWNER_URL (owner only) and run npm run db:migrate. Create a runtime LOGIN role with membership in eternal_app, no owner/superuser powers, and set DATABASE_URL to its connection string. Production URLs must use TLS. Keep all secrets in untracked .env; see .env.example. Never share owner credentials with application server.
+Node 22 LTS. Run npm ci, npm run check. For a disposable local Postgres 17 database set DATABASE_OWNER_URL (owner only) and run npm run db:migrate. Create a runtime LOGIN role with membership in eternal_app, no owner/superuser powers, and set DATABASE_URL to its connection string. Production URLs must use TLS. Keep all secrets in untracked .env; see .env.example. Never share owner credentials with application server.
 
 Bootstrap the first administrator once using npm run db:bootstrap with DATABASE_OWNER_URL, BOOTSTRAP_USERNAME and a strong password supplied via protected stdin; never put a real password in shell history, repository, chat or CI logs. Use a password manager or secure local prompt to supply stdin. Admin counts toward the 50 accounts. No live admin is initialized by CI.
 
@@ -11,3 +11,6 @@ Run npm run dev:server and npm run dev:client in separate terminals. Open http:/
 
 ## Tests
 npm run check; npm run audit:dependencies. npm run test:db requires a fresh disposable loopback Postgres database named eternal_test (never a real database). CI uses an isolated PostgreSQL service and separate browser DB with disposable fixture credentials, not Neon. Browser tests run against production build with Chromium. See docs/PHASE02-ACCEPTANCE.md. Existing foundation evidence remains in docs/ACCEPTANCE.md.
+
+## Acceptance evidence
+[CI #5 — passed](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47035035761): 23/23 across unit, PostgreSQL integration and Chromium/API tests; audit 0 vulnerabilities; locked install and build passed. Dedicated Neon migration v1 applied and restricted runtime SQL connection verified; no live players. See docs/PHASE02-ACCEPTANCE.md for evidence, limitations and production gates.

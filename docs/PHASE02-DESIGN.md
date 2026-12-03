@@ -1,4 +1,4 @@
-# Phase 02 — Account & Database (design only, not started)
+# Phase 02 — Account & Database (design baseline; implemented)
 
 Gate: observed successful Foundation CI with locked dependencies. Do not provision anything before gate passes. Verify free Neon quota and project allowance in the separate target project; do not reuse or modify existing MTUNZ resources. Use local ephemeral DB/testing where practical. No paid plan, no payment activation, no deployment without explicit approval.
 
@@ -16,4 +16,4 @@ Gate: observed successful Foundation CI with locked dependencies. Do not provisi
 - Test correct/incorrect login, expired/revoked/reused invite, duplicate username, concurrent redemption and 49/50/51 account cases, login rate limiting, session expiry/logout/revocation, admin authorization, CORS/CSRF, reload/character persistence, migrations on a clean database. Include tests proving rollback on failed registration.
 - Use only bounded free resources. Do not infer actual capacity from a count of accounts; later test 10/25/50/75 concurrent users with explicit resource limits.
 
-This document specifies proposed design; no schema, credentials, account endpoints, database project or deployment has been created in phase 01.
+This is the original design baseline. Phase 02 implementation and evidence: see PHASE02-ACCEPTANCE.md. Dedicated Neon schema/runtime role have been created; live users, production configuration and deployment are deferred. Do not commit credentials.
