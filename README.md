@@ -1,4 +1,4 @@
-# ETERNAL RANK v0.2.0 — Engine & Graphics (technical acceptance)
+# ETERNAL RANK v0.3.0 — Combat & Weapon (candidate)
 
 Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Combat, loot, shop and ranking are future phases.
 
@@ -19,3 +19,6 @@ npm run check; npm run audit:dependencies. npm run test:db requires a fresh disp
 The new Origin Sanctuary is a local, non-rewarding playable preview. Focus the game area and use WASD/arrow keys or hold direction controls on touch devices. Settings support FPS limit, Canvas economy, and reduced motion. Existing account and invite features remain in the same application. Logged-in saved character data is displayed in the HUD; position and preview HP/Mana are not server-authoritative gameplay. No new dependencies or paid assets. See docs/PHASE03-DESIGN.md and docs/PHASE03-ACCEPTANCE.md.
 
 Phase 03 CI #10: 35/35 passing checks; see docs/PHASE03-ACCEPTANCE.md. Subsequent work uses separate branches.
+
+## Active training arena
+After signing in and creating a character, select one of eight loaned weapons and one of three practice opponents. Use 1–5 or on-screen actions. Server time, damage, AI and cooldowns are authoritative; no EXP/Gold or permanent combat stats. Sessions are memory-only. See docs/PHASE04-DESIGN.md. Phase 04 remains a development candidate; no deployment.

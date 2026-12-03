@@ -1,6 +1,7 @@
 import type { FastifyInstance,FastifyRequest,FastifyReply } from 'fastify';
 import { transaction,type Db } from './db.ts';
 import { installTraining } from './training.ts';
+import { installActiveTraining } from './active-training.ts';
 import { hashPassword,verifyPassword,randomToken,tokenHash,isToken,username,passwordOk,characterName } from './crypto.ts';
 class Rejected extends Error{}
 const cookieName='er_session';
@@ -38,6 +39,7 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
    return err(reply,503,'DATABASE_UNAVAILABLE');
   });
   installTraining(api,db,auth);
+  installActiveTraining(api,db,auth);
   api.post('/register',async(req,reply)=>{
    if(limited(req,'register',6))return err(reply,429,'TRY_LATER');
    const data=body(req),name=username(data.username),password=data.password,invite=data.invite;

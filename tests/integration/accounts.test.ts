@@ -87,6 +87,31 @@ test('account database integration and authorization',async t=>{
    const profile=(await get('/me',playerCookie)).json();
    assert.equal(profile.character.exp,'0');assert.equal(profile.character.gold,'0');assert.equal(profile.character.level,1);
   });
+  await t.test('active combat is authenticated, sequenced, timed and reward-free',async()=>{
+   const start={weapon:'staff',enemy:'training_slime'};
+   assert.equal((await post('/active-training/start',start)).statusCode,401);
+   assert.equal((await post('/active-training/start',start,adminCookie)).statusCode,409);
+   assert.equal((await post('/active-training/start',{...start,now:99999},playerCookie)).statusCode,400);
+   const initial=await post('/active-training/start',start,playerCookie);
+   assert.equal(initial.statusCode,201,initial.body);const battle=initial.json();
+   assert.equal(battle.state.kind,'elementalist');assert.equal(battle.state.seq,0);assert.equal(battle.rewardsEnabled,false);
+   assert.equal((await post('/active-training/start',start,playerCookie)).json().id,battle.id);
+   assert.equal((await get('/active-training',adminCookie)).statusCode,404);
+   const action={id:battle.id,seq:1,action:'attack'};
+   assert.equal((await post('/active-training/action',action,adminCookie)).statusCode,404);
+   assert.equal((await post('/active-training/action',{...action,damage:99999},playerCookie)).statusCode,400);
+   assert.equal((await post('/active-training/action',{...action,seq:2},playerCookie)).statusCode,409);
+   const pair=await Promise.all([post('/active-training/action',action,playerCookie),post('/active-training/action',action,playerCookie)]);
+   for(const response of pair){assert.equal(response.statusCode,200,response.body);assert.equal(response.json().state.seq,1);assert.equal(response.json().state.enemyHp,50);}
+   const tooFast=await post('/active-training/action',{...action,seq:2},playerCookie);
+   assert.equal(tooFast.statusCode,409);assert.equal(tooFast.json().error,'ACTION_WAIT');
+   assert.equal((await post('/active-training/action',action,playerCookie,'127.0.0.1','https://foreign.invalid')).statusCode,403);
+   assert.equal((await get('/active-training',playerCookie)).json().state.seq,1);
+   const ended=await post('/active-training/abandon',{id:battle.id},playerCookie);assert.equal(ended.json().state.outcome,'abandoned');
+   const next=await post('/active-training/start',{weapon:'bow',enemy:'training_wolf'},playerCookie);assert.equal(next.statusCode,201);assert.notEqual(next.json().id,battle.id);
+   assert.equal((await post('/active-training/action',action,playerCookie)).statusCode,404);
+   const profile=(await get('/me',playerCookie)).json();assert.equal(profile.character.exp,'0');assert.equal(profile.character.gold,'0');
+  });
   await t.test('session rotation, logout, expiration, suspension',async()=>{
    const r=await post('/login',{username:'player_one',password},playerCookie);assert.equal(r.statusCode,200);const fresh=String(r.headers['set-cookie']).split(';')[0];
    assert.equal((await get('/me',playerCookie)).statusCode,401);assert.equal((await get('/me',fresh)).statusCode,200);
