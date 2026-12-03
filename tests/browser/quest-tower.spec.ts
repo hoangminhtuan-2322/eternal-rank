@@ -1,18 +1,14 @@
 import {test,expect} from '@playwright/test';
 import {openDb} from '../../apps/server/src/db.ts';
+import {createBrowserActor,useBrowserActor} from './actor-fixture.ts';
 test('real hunt progress, quest claim, tower clear and durable bilingual record',async({page})=>{
  test.skip(process.env.ER_BROWSER_DB!=='1','Requires isolated browser database');test.setTimeout(75000);
  const ownerUrl=new URL(process.env.ER_TEST_OWNER_URL||'http://invalid'),runtimeUrl=new URL(process.env.DATABASE_URL||'http://invalid');
  if(ownerUrl.protocol!=='postgresql:'||ownerUrl.hostname!=='127.0.0.1'||ownerUrl.port!=='5432'||ownerUrl.pathname!=='/eternal_test'||runtimeUrl.protocol!=='postgresql:'||runtimeUrl.hostname!=='127.0.0.1'||runtimeUrl.port!=='5432'||runtimeUrl.pathname!=='/eternal_browser')throw Error('Disposable loopback browser database required');
  ownerUrl.pathname='/eternal_browser';const owner=openDb(ownerUrl.toString());
  try{
-  const api='http://localhost:3001/api',headers={origin:'http://localhost:5173'};
-  const post=async(path:string,data:object)=>{const r=await page.request.post(api+path,{headers,data});expect(r.ok(),await r.text()).toBe(true);return r.json();};
-  await post('/login',{username:'browser_admin',password:'browser-test-password-123'});
-  const invite=(await post('/admin/invites',{})).invite;await post('/logout',{});
-  await post('/register',{username:'browser_quest',password:'browser-quest-password-123',invite});await post('/login',{username:'browser_quest',password:'browser-quest-password-123'});
-  await post('/characters',{name:'Tower Hero',classId:'berserker'});
-  const char=(await (await page.request.get(api+'/me')).json()).character;
+  const char=await createBrowserActor(owner,'browser_quest','Tower Hero','berserker');
+  await useBrowserActor(page,char);
   await owner.query('INSERT INTO er.progression(character_id,exp) VALUES($1,400) ON CONFLICT(character_id) DO UPDATE SET exp=400',[char.id]);
   await page.goto('/');const hunt=page.getByRole('region',{name:'Săn quái nhận thưởng',exact:true}),journal=page.getByRole('region',{name:'Nhật ký nhiệm vụ',exact:true});
   await journal.getByRole('button',{name:'Mở nhiệm vụ'}).click();const first=journal.getByTestId('quest-m01');await expect(first.getByRole('button')).toBeDisabled();await expect(first.getByRole('progressbar')).toHaveAttribute('aria-valuenow','0');
