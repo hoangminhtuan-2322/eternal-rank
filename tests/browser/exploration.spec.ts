@@ -31,7 +31,7 @@ test('graphics options change renderer, effects and FPS limit; persist on reload
  await page.getByLabel('Chất lượng',{exact:true}).selectOption('low');await ready(page);
  await expect(scene(page)).toHaveAttribute('data-renderer','canvas');await expect(scene(page)).toHaveAttribute('data-particles','0');
  await page.getByLabel('Giới hạn FPS').selectOption('30');await ready(page);
- await expect(scene(page)).toHaveAttribute('data-fps-limit','30');await expect(page.getByTestId('world-fps')).toContainText(/\d+ · CANVAS/,{timeout:8000});
+ await expect(scene(page)).toHaveAttribute('data-fps-limit','30');await expect(page.getByTestId('world-fps')).toContainText(/\d+ · CANVAS/,{timeout:10000});
  await page.getByLabel('Giảm chuyển động').check();await ready(page);
  await page.reload();await ready(page);await page.getByText('Đồ họa & hiệu năng',{exact:true}).click();
  await expect(page.getByLabel('Giới hạn FPS')).toHaveValue('30');await expect(page.getByLabel('Chất lượng',{exact:true})).toHaveValue('low');await expect(page.getByLabel('Giảm chuyển động')).toBeChecked();

@@ -28,7 +28,8 @@ test('invited player creates character and retains it after reload',async({page}
  await expect(panel.getByText('EXP: 0 · Vàng: 0')).toBeVisible();
  await expect(panel.getByRole('button',{name:'Tạo mã mời'})).toHaveCount(0);
  await page.getByRole('button',{name:'EN',exact:true}).click();
- await expect(panel.getByText('Ranger · Level 1')).toBeVisible();
+ const englishPanel=page.getByRole('region',{name:'Adventure gate',exact:true});
+ await expect(englishPanel.getByText('Ranger · Level 1')).toBeVisible();
  await expect(page.locator('.heroHud')).toContainText('Kiếm Sĩ');
  await expect(page.locator('.heroHud')).toContainText('Ranger · Level 1');
  await page.getByRole('button',{name:'Sign out'}).click();
