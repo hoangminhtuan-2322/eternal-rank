@@ -38,7 +38,20 @@ jobs:
           package-manager-cache: false
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
-      - run: npm run audit:dependencies
+      - name: Dependency security audit (bounded registry retry)
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            set +e
+            npm run audit:dependencies > /tmp/er-audit.log 2>&1
+            status=$?
+            set -e
+            cat /tmp/er-audit.log
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if ! grep -Eiq 'audit endpoint returned an error|EAI_AGAIN|ECONNRESET|ETIMEDOUT|E503|E502|E429' /tmp/er-audit.log; then exit "$status"; fi
+            if [ "$attempt" -eq 3 ]; then exit "$status"; fi
+            sleep 3
+          done
       - run: npm run check
       - run: npm run test:db
       - name: Prepare isolated browser database

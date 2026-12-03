@@ -40,8 +40,8 @@ class GenesisScene extends Phaser.Scene{
   if(!this.sampleStart)this.sampleStart=time;
   this.frames++;if(time-this.sampleStart>=1000){this.measuredFps=Math.round(this.frames*1000/(time-this.sampleStart));this.frames=0;this.sampleStart=time;}
   if(time-this.lastReport>=160){
-   this.lastReport=time;const camera=cameraFor(next);
-   this.options.onFrame({x:Math.round(next.x*10)/10,y:Math.round(next.y*10)/10,cameraX:Math.round(camera.x),cameraY:Math.round(camera.y),fps:this.measuredFps,moving,particles:this.motes.length,renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas'});
+   this.lastReport=time;const camera=this.cameras.main;
+   this.options.onFrame({x:Math.round(next.x*10)/10,y:Math.round(next.y*10)/10,cameraX:Math.round(camera.scrollX),cameraY:Math.round(camera.scrollY),fps:this.measuredFps,moving,particles:this.motes.length,renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas'});
   }
  }
 }
