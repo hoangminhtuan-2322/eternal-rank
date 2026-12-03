@@ -64,6 +64,29 @@ test('account database integration and authorization',async t=>{
    assert.equal((await get('/me',playerCookie)).json().character.name,'Mage One');assert.equal((await get('/me',second)).json().character,null);
    await assert.rejects(runtime!.query('UPDATE er.characters SET gold=999'));
   });
+  await t.test('authenticated training rejects forged state and isolates encounters',async()=>{
+   const start={weapon:'staff',enemy:'training_slime'};
+   assert.equal((await post('/training/start',start)).statusCode,401);
+   assert.equal((await post('/training/start',start,adminCookie)).statusCode,409);
+   assert.equal((await post('/training/start',{...start,hp:99999},playerCookie)).statusCode,400);
+   assert.equal((await post('/training/start',{weapon:'__proto__',enemy:'training_slime'},playerCookie)).statusCode,400);
+   const initial=await post('/training/start',start,playerCookie);
+   assert.equal(initial.statusCode,201,initial.body);const s=initial.json();
+   assert.equal(s.state.kind,'elementalist');assert.equal(s.state.hp,90);assert.equal(s.state.turn,0);assert.equal(s.rewardsEnabled,false);
+   assert.equal((await post('/training/start',start,playerCookie)).json().id,s.id);
+   assert.equal((await get('/training',adminCookie)).statusCode,404);
+   const action={id:s.id,seq:1,action:'attack'};
+   assert.equal((await post('/training/action',action,adminCookie)).statusCode,404);
+   assert.equal((await post('/training/action',{...action,damage:99999},playerCookie)).statusCode,400);
+   assert.equal((await post('/training/action',{...action,seq:2},playerCookie)).statusCode,409);
+   assert.equal((await post('/training/action',action,playerCookie,'127.0.0.1','https://foreign.invalid')).statusCode,403);
+   const pair=await Promise.all([post('/training/action',action,playerCookie),post('/training/action',action,playerCookie)]);
+   for(const response of pair){assert.equal(response.statusCode,200,response.body);assert.equal(response.json().state.turn,1);assert.equal(response.json().state.enemyHp,50);}
+   assert.deepEqual(pair[0].json(),pair[1].json());
+   assert.equal((await post('/training/action',{...action,action:'skill'},playerCookie)).statusCode,409);
+   const profile=(await get('/me',playerCookie)).json();
+   assert.equal(profile.character.exp,'0');assert.equal(profile.character.gold,'0');assert.equal(profile.character.level,1);
+  });
   await t.test('session rotation, logout, expiration, suspension',async()=>{
    const r=await post('/login',{username:'player_one',password},playerCookie);assert.equal(r.statusCode,200);const fresh=String(r.headers['set-cookie']).split(';')[0];
    assert.equal((await get('/me',playerCookie)).statusCode,401);assert.equal((await get('/me',fresh)).statusCode,200);
