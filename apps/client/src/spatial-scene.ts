@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import {bossById} from '../../../packages/content/src/bosses.ts';
 import {ARENA,pillars,spatialWeapons,type SpatialState,type SpatialEvent} from '../../../packages/game-core/src/spatial-combat.ts';
 import type {WeaponId} from '../../../packages/game-core/src/combat.ts';
 import type {Point} from '../../../packages/game-core/src/exploration.ts';
@@ -29,17 +30,22 @@ function weaponArt(g:Phaser.GameObjects.Graphics,w:WeaponId){const c=palette[w];
  else if(w==='staff'){g.lineBetween(-12,0,35,0);g.fillStyle(c,.3).fillCircle(35,0,14);g.fillStyle(c).fillCircle(35,0,8);}
  else{const l=w==='spear'?53:w==='dagger'?20:w==='greatsword'?43:32;g.lineBetween(-6,0,l,0);g.lineStyle(4,0xe3c78a).lineBetween(4,-9,4,9);if(w==='spellblade'){g.lineStyle(2,c,.6).strokeCircle(l-7,0,11);}}
 }
+function bossArt(scene:Phaser.Scene,state:SpatialState){
+ const b=bossById(state.dungeon?.id);if(!b)return foeArt(scene,state.enemy);
+ const g=foeArt(scene,state.enemy);g.lineStyle(4,b.color,.9).strokeCircle(0,-34,35);g.fillStyle(b.color,.85).fillTriangle(-27,-60,-12,-78,0,-59).fillTriangle(0,-59,12,-78,27,-60);g.lineStyle(3,0xf5da92).strokeCircle(0,-34,40);return g;
+}
 class SpatialScene extends Phaser.Scene{
+ private foeKey='';
  private hero!:ReturnType<typeof createHero>;private enemy!:Phaser.GameObjects.Graphics;private weapon!:Phaser.GameObjects.Graphics;private fx!:Phaser.GameObjects.Graphics;
  private shown=0;private effect:SpatialEvent|undefined;private effectAt=0;private numbers:Phaser.GameObjects.Text[]=[];private aim=0;private lastWeapon:WeaponId|undefined;
  constructor(private readonly opt:Options){super('SpatialTraining');}
- create(){const s=this.opt.read();terrain(this);this.hero=createHero(this,s.kind,false);this.hero.root.setPosition(s.player.x,s.player.y).setScale(.82).setDepth(10);this.enemy=foeArt(this,s.enemy).setPosition(s.foe.x,s.foe.y).setDepth(11);this.weapon=this.add.graphics().setDepth(12);this.fx=this.add.graphics().setDepth(20);this.shown=Math.max(0,s.eventId-1);
+ create(){const s=this.opt.read();terrain(this);this.hero=createHero(this,s.kind,false);this.hero.root.setPosition(s.player.x,s.player.y).setScale(.82).setDepth(10);this.foeKey=s.dungeon?.room===3?s.dungeon.id:s.enemy;this.enemy=(s.dungeon?.room===3?bossArt(this,s):foeArt(this,s.enemy)).setPosition(s.foe.x,s.foe.y).setDepth(11);this.weapon=this.add.graphics().setDepth(12);this.fx=this.add.graphics().setDepth(20);this.shown=Math.max(0,s.eventId-1);
  this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>this.opt.move({x:Math.round(p.worldX),y:Math.round(p.worldY)}));this.game.events.once(Phaser.Core.Events.POST_RENDER,this.opt.ready);}
- update(time:number,dt:number){const s=this.opt.read(),p=this.hero.root,e=this.enemy;const k=this.opt.reduced?1:Math.min(1,dt/100);
+ update(time:number,dt:number){const s=this.opt.read(),p=this.hero.root;const key=s.dungeon?.room===3?s.dungeon.id:s.enemy;if(key!==this.foeKey){this.enemy.destroy();this.enemy=(s.dungeon?.room===3?bossArt(this,s):foeArt(this,s.enemy)).setPosition(s.foe.x,s.foe.y).setDepth(11);this.foeKey=key;}const e=this.enemy;const k=this.opt.reduced?1:Math.min(1,dt/100);
  const moving=Math.hypot(p.x-s.player.x,p.y-s.player.y)>1;
  p.setPosition(Phaser.Math.Linear(p.x,s.player.x,k),Phaser.Math.Linear(p.y,s.player.y,k));e.setPosition(Phaser.Math.Linear(e.x,s.foe.x,k),Phaser.Math.Linear(e.y,s.foe.y,k));
  this.hero.body.scaleX=s.foe.x>=s.player.x?1:-1;this.hero.left.rotation=moving&&!this.opt.reduced?Math.sin(time*.015)*.33:0;this.hero.right.rotation=-this.hero.left.rotation;this.hero.body.y=this.opt.reduced?0:moving?-Math.abs(Math.sin(time*.012))*3:Math.sin(time*.004);
- e.setAlpha(s.enemyHp?1:.3);e.setScale(this.opt.reduced?1:1+Math.sin(time*.006)*.025,1);
+ e.setAlpha(s.enemyHp?1:.3);const size=s.dungeon?.room===3?1.35+(s.dungeon.phase-1)*.12:1;e.setScale(size*(this.opt.reduced?1:1+Math.sin(time*.006)*.025),size);
  for(const event of s.events)if(event.id>this.shown){
   if(event.kind==='attack'||event.kind==='skill'){this.effect=event;this.effectAt=time;if(event.tx!==undefined&&event.ty!==undefined)this.aim=Math.atan2(event.ty-event.y,event.tx-event.x);}
   if(event.amount!==undefined){const n=this.add.text(event.x,event.y-56,'-'+event.amount,{fontFamily:'sans-serif',fontSize:'20px',color:event.kind==='enemy_hit'?'#ff9e9e':'#ffe7a3',stroke:'#182737',strokeThickness:3}).setOrigin(.5).setDepth(40);this.numbers.push(n);if(this.numbers.length>12)this.numbers.shift()?.destroy();this.tweens.add({targets:n,y:n.y-(this.opt.reduced?0:24),alpha:0,duration:700,onComplete:()=>{this.numbers=this.numbers.filter(x=>x!==n);n.destroy();}});}
@@ -49,6 +55,7 @@ class SpatialScene extends Phaser.Scene{
  const age=time-this.effectAt,active=this.effect&&age<430,angle=active?this.aim:Math.atan2(e.y-p.y,e.x-p.x),swing=active&&!this.opt.reduced?Math.sin(age/430*Math.PI)*.65:0;
  this.weapon.setPosition(p.x+Math.cos(angle)*19,p.y-30+Math.sin(angle)*8).setRotation(angle+swing);
  this.fx.clear();
+ const z=s.dungeon?.hazard;if(z&&s.outcome==='active'){const c=0xff5555;this.fx.fillStyle(c,.23);this.fx.lineStyle(3,c,.95);if(z.pattern==='circle'){this.fx.fillCircle(z.x,z.y,z.r).strokeCircle(z.x,z.y,z.r);}else if(z.pattern==='ring'){this.fx.lineStyle(z.r*.52,c,.32).strokeCircle(z.x,z.y,z.r*.74);this.fx.lineStyle(3,c,.95).strokeCircle(z.x,z.y,z.r).strokeCircle(z.x,z.y,z.r*.48);}else{this.fx.fillRect(z.x-z.r*1.7,z.y-z.r*.23,z.r*3.4,z.r*.46).fillRect(z.x-z.r*.23,z.y-z.r*1.7,z.r*.46,z.r*3.4);this.fx.strokeRect(z.x-z.r*1.7,z.y-z.r*.23,z.r*3.4,z.r*.46).strokeRect(z.x-z.r*.23,z.y-z.r*1.7,z.r*.46,z.r*3.4);}}
  if(s.guardUntil>s.now&&s.outcome==='active')this.fx.lineStyle(3,0xb5f1eb,.8).strokeCircle(p.x,p.y-27,36);
  this.fx.lineStyle(1,0xd7eac2,.6).strokeCircle(s.target.x,s.target.y,6);
  for(const shot of s.shots){const c=shot.owner==='enemy'?0xf6a879:palette[s.weapon];this.fx.lineStyle(shot.radius>9?5:3,c,.7).lineBetween(shot.x-shot.vx*.055,shot.y-shot.vy*.055-16,shot.x,shot.y-16);this.fx.fillStyle(c).fillCircle(shot.x,shot.y-16,Math.max(4,shot.radius*.6));}

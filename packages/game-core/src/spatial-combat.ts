@@ -1,4 +1,5 @@
 import {createCombat,damage,weaponProfiles,trainingEnemies,type WeaponId,type EnemyId} from './combat.ts';
+import {bossById,phaseFor,dangerContains,type BossId,type BossPattern} from '../../content/src/bosses.ts';
 import {ATTACK_MS,COMBAT_DURATION} from './active-combat.ts';
 import type {HeroClass,Point} from './exploration.ts';
 export const ARENA={width:800,height:480,margin:28,step:50,playerSpeed:155} as const;
@@ -7,10 +8,11 @@ const armor={berserker:{armor:8,resist:3},ranger:{armor:4,resist:5},elementalist
 const ai={training_slime:{speed:75,range:52,interval:1500},training_wolf:{speed:122,range:58,interval:850},training_sentinel:{speed:64,range:220,interval:1600}} as const;
 export const spatialWeapons:Record<WeaponId,{range:number;speed:number;radius:number;effect:string}>={sword:{range:78,speed:0,radius:26,effect:'arc'},greatsword:{range:100,speed:0,radius:39,effect:'cleave'},dagger:{range:59,speed:0,radius:18,effect:'double'},spear:{range:148,speed:0,radius:15,effect:'thrust'},bow:{range:360,speed:420,radius:6,effect:'arrow'},crossbow:{range:325,speed:620,radius:5,effect:'bolt'},staff:{range:340,speed:285,radius:13,effect:'orb'},spellblade:{range:128,speed:0,radius:33,effect:'rune'}};
 export type SpatialCommand={kind:'move'|'attack'|'skill';x:number;y:number}|{kind:'guard'};
-export type SpatialEvent={id:number;kind:'attack'|'skill'|'hit'|'enemy_hit'|'enemy_shot'|'miss'|'guard'|'victory'|'defeat'|'draw'|'abandon';x:number;y:number;at:number;amount?:number;tx?:number;ty?:number};
+export type SpatialEvent={id:number;kind:'attack'|'skill'|'hit'|'enemy_hit'|'enemy_shot'|'miss'|'guard'|'victory'|'defeat'|'draw'|'abandon'|'room'|'phase'|'warning'|'blast';x:number;y:number;at:number;amount?:number;tx?:number;ty?:number};
 export type Shot={id:number;owner:'hero'|'enemy';x:number;y:number;vx:number;vy:number;remaining:number;radius:number;power:number};
 export type CombatBonuses={hp:number;mana:number;attack:number;skill:number;armor:number;resist:number};
-export type SpatialState={bonuses?:CombatBonuses;usedSkill?:boolean;kind:HeroClass;weapon:WeaponId;enemy:EnemyId;player:Point;target:Point;foe:Point;hp:number;maxHp:number;mana:number;maxMana:number;enemyHp:number;enemyMaxHp:number;outcome:'active'|'victory'|'defeat'|'draw'|'abandoned';seq:number;now:number;simAt:number;deadline:number;nextActionAt:number;skillReadyAt:number;guardUntil:number;enemyReadyAt:number;manaAt:number;eventId:number;shotId:number;events:SpatialEvent[];shots:Shot[]};
+export type DungeonState={id:BossId;room:1|2|3;phase:number;nextHazardAt:number;hazard?:{x:number;y:number;r:number;pattern:BossPattern;at:number;power:number}};
+export type SpatialState={loot?:boolean;dungeon?:DungeonState;bonuses?:CombatBonuses;usedSkill?:boolean;kind:HeroClass;weapon:WeaponId;enemy:EnemyId;player:Point;target:Point;foe:Point;hp:number;maxHp:number;mana:number;maxMana:number;enemyHp:number;enemyMaxHp:number;outcome:'active'|'victory'|'defeat'|'draw'|'abandoned';seq:number;now:number;simAt:number;deadline:number;nextActionAt:number;skillReadyAt:number;guardUntil:number;enemyReadyAt:number;manaAt:number;eventId:number;shotId:number;events:SpatialEvent[];shots:Shot[]};
 export function validPoint(p:unknown):p is Point{if(!p||typeof p!=='object')return false;const v=p as Point;return Number.isFinite(v.x)&&Number.isFinite(v.y)&&v.x>=0&&v.x<=ARENA.width&&v.y>=0&&v.y<=ARENA.height;}
 export function parseCommand(v:unknown):SpatialCommand|null{
  if(!v||typeof v!=='object'||Array.isArray(v))return null;
@@ -28,21 +30,40 @@ export function segmentCircle(a:Point,b:Point,c:Point,r:number):number|null{
  if(d<0)return null;const t=(-l-Math.sqrt(d))/(2*k);return t>=0&&t<=1?t:null;
 }
 function walk(p:Point,target:Point,speed:number):Point{const d=dist(p,target);if(d<.001)return {...p};const k=Math.min(1,speed/d),v=clamp({x:p.x+(target.x-p.x)*k,y:p.y+(target.y-p.y)*k});const free=(q:Point)=>pillars.every(o=>dist(q,o)>=o.r+15);if(free(v))return v;const x={x:v.x,y:p.y},y={x:p.x,y:v.y};return free(x)&&dist(x,p)>.001?x:free(y)?y:{...p};}
-function copy(s:SpatialState):SpatialState{return {...s,player:{...s.player},foe:{...s.foe},target:{...s.target},shots:s.shots.map(p=>({...p})),events:[...s.events]};}
+function copy(s:SpatialState):SpatialState{return {...s,...(s.dungeon?{dungeon:{...s.dungeon,hazard:s.dungeon.hazard?{...s.dungeon.hazard}:undefined}}:{}),player:{...s.player},foe:{...s.foe},target:{...s.target},shots:s.shots.map(p=>({...p})),events:[...s.events]};}
 function ev(s:SpatialState,kind:SpatialEvent['kind'],p:Point,at:number,amount?:number,target?:Point){s.events=[...s.events,{id:++s.eventId,kind,x:p.x,y:p.y,at,...(amount===undefined?{}:{amount}),...(target?{tx:target.x,ty:target.y}:{})}].slice(-24);}
 function end(s:SpatialState,result:SpatialState['outcome'],at:number){s.outcome=result;s.shots=[];ev(s,result==='abandoned'?'abandon':result as 'victory'|'defeat'|'draw',s.player,at);}
 export function createSpatial(kind:HeroClass,weapon:WeaponId,enemy:EnemyId,now:number,bonuses?:CombatBonuses):SpatialState{
  if(!Number.isSafeInteger(now)||now<0)throw Error('Invalid clock');const h=createCombat(kind,weapon,enemy),player={x:175,y:240};
  return {kind,weapon,enemy,...(bonuses?{bonuses,usedSkill:false}:{}),player,target:{...player},foe:{x:605,y:240},hp:h.hp+(bonuses?.hp??0),maxHp:h.maxHp+(bonuses?.hp??0),mana:h.mana+(bonuses?.mana??0),maxMana:h.maxMana+(bonuses?.mana??0),enemyHp:h.enemyHp,enemyMaxHp:h.enemyMaxHp,outcome:'active',seq:0,now,simAt:now,deadline:now+COMBAT_DURATION,nextActionAt:now,skillReadyAt:now,guardUntil:0,enemyReadyAt:now+ai[enemy].interval,manaAt:now+2000,eventId:0,shotId:0,events:[],shots:[]};
 }
+export function createDungeon(kind:HeroClass,weapon:WeaponId,id:BossId,now:number,bonuses:CombatBonuses):SpatialState{
+ const b=bossById(id);if(!b)throw Error('Unknown boss');
+ const s=createSpatial(kind,weapon,'training_slime',now,bonuses);
+ s.loot=true;s.dungeon={id,room:1,phase:1,nextHazardAt:now+6000};s.deadline=now+240000;return s;
+}
+function nextRoom(s:SpatialState,at:number){
+ const d=s.dungeon!,b=bossById(d.id)!;d.room=d.room===1?2:3;d.phase=1;delete d.hazard;d.nextHazardAt=at+4500;
+ s.enemy=d.room===2?'training_wolf':b.enemy;
+ s.enemyHp=s.enemyMaxHp=d.room===3?b.hp:Math.round(b.hp*.35);
+ s.player={x:175,y:240};s.target={...s.player};s.foe={x:605,y:240};s.shots=[];
+ s.hp=Math.min(s.maxHp,s.hp+Math.ceil(s.maxHp*.25));s.mana=Math.min(s.maxMana,s.mana+Math.ceil(s.maxMana*.25));
+ s.enemyReadyAt=at+2000;ev(s,'room',s.foe,at);
+}
 function hit(s:SpatialState,owner:Shot['owner'],power:number,at:number){
- if(owner==='hero'){const n=Math.min(s.enemyHp,power);s.enemyHp-=n;ev(s,'hit',s.foe,at,n);if(!s.enemyHp)end(s,'victory',at);}
+ if(owner==='hero'){const n=Math.min(s.enemyHp,power);s.enemyHp-=n;ev(s,'hit',s.foe,at,n);if(!s.enemyHp){if(s.dungeon&&s.dungeon.room<3)nextRoom(s,at);else end(s,'victory',at);}else if(s.dungeon?.room===3){const phase=phaseFor(s.enemyHp,s.enemyMaxHp);if(phase>s.dungeon.phase){s.dungeon.phase=phase;ev(s,'phase',s.foe,at);}}}
  else{const n=Math.min(s.hp,at<s.guardUntil?Math.max(1,Math.ceil(power/2)):power);s.hp-=n;ev(s,'enemy_hit',s.player,at,n);if(!s.hp)end(s,'defeat',at);}
 }
 function shoot(s:SpatialState,owner:Shot['owner'],from:Point,to:Point,speed:number,range:number,radius:number,power:number){const d=dist(from,to);if(d<.001)return false;if(s.shots.length>=32)return false;s.shots.push({id:++s.shotId,owner,x:from.x,y:from.y,vx:(to.x-from.x)/d*speed,vy:(to.y-from.y)/d*speed,remaining:range,radius,power});return true;}
 function simulate(s:SpatialState,at:number){
  s.player=walk(s.player,s.target,ARENA.playerSpeed*ARENA.step/1000);
- const e=ai[s.enemy],en=trainingEnemies[s.enemy],h=armor[s.kind];
+ const d=s.dungeon,b=d?.room===3?bossById(d.id):undefined;
+ const base=ai[s.enemy],e=b?{speed:b.speed+8*(d!.phase-1),range:base.range,interval:Math.max(750,base.interval-150*(d!.phase-1))}:base;
+ const en=b?{...trainingEnemies[s.enemy],power:b.power+3*(d!.phase-1),armor:b.armor,resist:b.resist}:trainingEnemies[s.enemy],h=armor[s.kind];
+ if(b&&d){
+  if(d.hazard&&at>=d.hazard.at){const z=d.hazard;delete d.hazard;ev(s,'blast',z,at);if(dangerContains(z.pattern,s.player.x,s.player.y,z.x,z.y,z.r))hit(s,'enemy',z.power,at);if(s.outcome!=='active')return;}
+  if(!d.hazard&&at>=d.nextHazardAt){const r=b.radius+12*(d.phase-1);d.hazard={x:s.player.x,y:s.player.y,r,pattern:d.phase===3?'circle':b.pattern,at:at+b.windup,power:damage(b.power+10*d.phase,'magical',h.armor+(s.bonuses?.armor??0),h.resist+(s.bonuses?.resist??0))};d.nextHazardAt=at+b.windup+Math.max(1200,b.interval-450*(d.phase-1));ev(s,'warning',d.hazard,at);}
+ }
  if(dist(s.foe,s.player)>e.range*.82)s.foe=walk(s.foe,s.player,e.speed*ARENA.step/1000);
  if(dist(s.foe,s.player)<=e.range&&at>=s.enemyReadyAt){
   s.enemyReadyAt=at+e.interval;const power=damage(en.power,en.damage,h.armor+(s.bonuses?.armor??0),h.resist+(s.bonuses?.resist??0));
@@ -50,12 +71,12 @@ function simulate(s:SpatialState,at:number){
   else hit(s,'enemy',power,at);
  }
  if(s.outcome!=='active')return;
- const keep:Shot[]=[];
+ const room=s.dungeon?.room,keep:Shot[]=[];
  for(const p of s.shots){
   const speed=Math.hypot(p.vx,p.vy),length=Math.min(p.remaining,speed*ARENA.step/1000),a={x:p.x,y:p.y},b={x:p.x+p.vx/speed*length,y:p.y+p.vy/speed*length};
   const target=p.owner==='hero'?s.foe:s.player,t=segmentCircle(a,b,target,16+p.radius);
   const blocked=Math.min(...pillars.map(o=>segmentCircle(a,b,o,o.r+p.radius)??Infinity));
-  if(t!==null&&t<blocked){hit(s,p.owner,p.power,at);if(s.outcome!=='active')return;continue;}
+  if(t!==null&&t<blocked){hit(s,p.owner,p.power,at);if(s.outcome!=='active'||s.dungeon?.room!==room)return;continue;}
   if(blocked!==Infinity||!validPoint(b)||p.remaining<=length){ev(s,'miss',blocked!==Infinity?{x:a.x+(b.x-a.x)*blocked,y:a.y+(b.y-a.y)*blocked}:b,at);continue;}
   keep.push({...p,...b,remaining:p.remaining-length});
  }
@@ -79,7 +100,8 @@ export function commandSpatial(prev:SpatialState,raw:unknown,now:number):{ok:boo
  if(skill&&now<s.skillReadyAt)return fail('COOLDOWN');if(skill&&s.mana<w.manaCost)return fail('NO_MANA');
  const d=dist(s.player,c);if(d<1)return fail('INVALID_INPUT');if(p.speed&&s.shots.length>=32)return fail('ACTION_WAIT');
  const endpoint={x:s.player.x+(c.x-s.player.x)/d*p.range,y:s.player.y+(c.y-s.player.y)/d*p.range};
- const en=trainingEnemies[s.enemy],power=damage((skill?w.skillPower:w.power)+(s.bonuses?.attack??0)+(skill?(s.bonuses?.skill??0):0),w.damage,en.armor,en.resist);
+ const boss=s.dungeon?.room===3?bossById(s.dungeon.id):undefined;
+ const en=boss??trainingEnemies[s.enemy],power=damage((skill?w.skillPower:w.power)+(s.bonuses?.attack??0)+(skill?(s.bonuses?.skill??0):0),w.damage,en.armor,en.resist);
  s.seq++;s.nextActionAt=now+(skill?Math.max(650,ATTACK_MS[s.weapon]):ATTACK_MS[s.weapon]);
  if(skill){if(s.bonuses)s.usedSkill=true;s.mana-=w.manaCost;s.skillReadyAt=now+w.cooldown*1500;}
  ev(s,c.kind,s.player,now,undefined,endpoint);

@@ -1,4 +1,4 @@
-# ETERNAL RANK v0.5.0 — Shop & Economy (technical acceptance)
+# ETERNAL RANK v0.6.0 — Boss & Dungeon (candidate)
 
 Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory and NPC shops are implemented; live loot, crafting, marketplace and ranking remain future phases.
 
@@ -37,3 +37,6 @@ Phase 05 CI #19: 74/74 checks passed. See docs/PHASE05-ACCEPTANCE.md. Migration 
 94 item templates, 10 rarities, 6 shops, inventory, weapon/armor/relic equipment, ore/crystal and guaranteed enhancement +10. All purchases use earned Gold; no paid features. Migration 003 adds inventory and append-only transaction receipts. Test migration only on isolated PostgreSQL; no live migration or deployment. See docs/PHASE06-DESIGN.md.
 
 Phase 06 [CI #24](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47055626705): 84/84 checks passed. Ten rarities; Eternal conditional equipment-drop chance 0.001% (not active loot generation). See docs/PHASE06-ACCEPTANCE.md. Migrations 002 and 003 remain unapproved for live Neon. No deployment.
+
+## Dungeon and loot candidate
+Rewarded hunt now offers monster loot and five sequential solo dungeons. Each dungeon has three rooms, final boss with three HP phases and telegraphed hazard shapes. Victory awards inventory items through the same atomic reward transaction. Migration 004 adds boss clear history; test only on disposable PostgreSQL. No live migration or deployment. See docs/PHASE07-DESIGN.md.

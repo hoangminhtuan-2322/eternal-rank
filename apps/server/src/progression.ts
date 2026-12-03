@@ -1,10 +1,12 @@
 import type {FastifyInstance,FastifyRequest,FastifyReply} from 'fastify';
 import {transaction,type Db,type Tx} from './db.ts';
 import {readGear} from './economy.ts';
+import {grantLoot} from './loot.ts';
+import {bosses,bossById} from '../../../packages/content/src/bosses.ts';
 import {equipmentBonuses,equipmentPower,type Gear} from '../../../packages/game-core/src/economy.ts';
 import {itemById} from '../../../packages/content/src/items.ts';
 import {isHero,isWeapon,isEnemy,type WeaponId} from '../../../packages/game-core/src/combat.ts';
-import {createSpatial,tickSpatial,commandSpatial,abandonSpatial,parseCommand,type SpatialState} from '../../../packages/game-core/src/spatial-combat.ts';
+import {createSpatial,createDungeon,tickSpatial,commandSpatial,abandonSpatial,parseCommand,type SpatialState} from '../../../packages/game-core/src/spatial-combat.ts';
 import {levelFor,availablePoints,combatPower,combatBonuses,applyReward,idleReward,allocate,ascend,rebirth,rewards,type Progress,type Reward} from '../../../packages/game-core/src/progression.ts';
 type Row={gear:Gear[];character_id:string;exp:string;gold:string;attrs:Progress['attrs'];class_xp:number;weapon_xp:Progress['weaponXp'];skill_xp:Progress['skillXp'];realm:number;rebirth:number;unlocked:number;revision:number;class_id:string};
 type Battle={id:string;state:SpatialState;last_command:string|null;active:boolean};
@@ -28,17 +30,20 @@ async function save(tx:Tx,r:Row,p:Progress):Promise<Row>{
 }
 async function activeBattle(tx:Tx,r:Row):Promise<Battle|undefined>{return (await tx.query('SELECT id,state,last_command,active FROM er.progress_battles WHERE character_id=$1 AND active',[r.character_id])).rows[0];}
 async function activeIdle(tx:Tx,r:Row):Promise<Idle|undefined>{return (await tx.query('SELECT id,zone,floor(extract(epoch FROM started_at)*1000)::bigint AS started_ms,minutes FROM er.idle_runs WHERE character_id=$1 AND claimed_at IS NULL',[r.character_id])).rows[0];}
-async function grant(tx:Tx,r:Row,source:'battle'|'idle',id:string,reward:Reward){
+async function grant(tx:Tx,r:Row,source:'battle'|'idle',id:string,reward:Reward,state?:SpatialState){
+ const existing=(await tx.query('SELECT reward FROM er.reward_ledger WHERE character_id=$1 AND source=$2 AND source_id=$3',[r.character_id,source,id])).rows[0];if(existing)return {row:r,reward:existing.reward};
  const old=progress(r),next=applyReward(old,reward);
- const actual={...reward,exp:next.exp-old.exp,gold:next.gold-old.gold,classXp:next.classXp-old.classXp,weaponXp:reward.weapon?(next.weaponXp[reward.weapon]??0)-(old.weaponXp[reward.weapon]??0):0,skillXp:reward.weapon?(next.skillXp[reward.weapon]??0)-(old.skillXp[reward.weapon]??0):0};
+ const loot=state?.loot?await grantLoot(tx,r.character_id,state):undefined;
+ const actual={...reward,...(loot?{loot}:{}),...(state?.dungeon?{boss:state.dungeon.id}:{}),exp:next.exp-old.exp,gold:next.gold-old.gold,classXp:next.classXp-old.classXp,weaponXp:reward.weapon?(next.weaponXp[reward.weapon]??0)-(old.weaponXp[reward.weapon]??0):0,skillXp:reward.weapon?(next.skillXp[reward.weapon]??0)-(old.skillXp[reward.weapon]??0):0};
  const inserted=await tx.query('INSERT INTO er.reward_ledger(character_id,source,source_id,reward) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING reward',[r.character_id,source,id,JSON.stringify(actual)]);
- if(!inserted.rowCount){const existing=(await tx.query('SELECT reward FROM er.reward_ledger WHERE character_id=$1 AND source=$2 AND source_id=$3',[r.character_id,source,id])).rows[0];if(!existing)throw Error('Reward source ownership mismatch');return {row:r,reward:existing.reward};}
- return {row:await save(tx,r,next),reward:actual};
+ if(!inserted.rowCount)throw Error('Reward source collision; rollback');
+ if(state?.dungeon)await tx.query('INSERT INTO er.boss_clears(character_id,boss_id,battle_id) VALUES($1,$2,$3)',[r.character_id,state.dungeon.id,id]);
+ const saved=await save(tx,r,next);if(loot)saved.gear=await readGear(tx,r.character_id);return {row:saved,reward:actual};
 }
 async function finish(tx:Tx,r:Row,b:Battle,state:SpatialState){
  if(state.outcome==='active')return {row:r,reward:null};
  if(b.active){await tx.query('UPDATE er.progress_battles SET state=$2,active=false,completed_at=clock_timestamp() WHERE id=$1',[b.id,JSON.stringify(state)]);
-  if(state.outcome==='victory'){const rule=rewards[state.enemy];return grant(tx,r,'battle',b.id,{...rule,weapon:state.weapon,skillXp:state.usedSkill?rule.skillXp:0});}
+  if(state.outcome==='victory'){const boss=bossById(state.dungeon?.id);const rule=boss?{exp:boss.exp,gold:boss.gold,classXp:boss.level*8,weaponXp:boss.level*5,skillXp:boss.level*3,unlock:0}:rewards[state.enemy];return grant(tx,r,'battle',b.id,{...rule,weapon:state.weapon,skillXp:state.usedSkill?rule.skillXp:0},state);}
  }
  const previous=(await tx.query("SELECT reward FROM er.reward_ledger WHERE source='battle' AND source_id=$1 AND character_id=$2",[b.id,r.character_id])).rows[0];
  return {row:r,reward:previous?.reward??null};
@@ -84,14 +89,24 @@ export function installProgression(api:FastifyInstance,db:Db|undefined,auth:(req
   const p=progress(r),next=action==='allocate'?allocate(p,v.attribute,v.count):action==='ascend'?ascend(p):rebirth(p);
   if(!next)throw new Problem('REQUIREMENTS_NOT_MET');return {profile:profile(await save(tx,r,next))};
  }));
+ api.get('/progression/dungeons',(req,reply)=>route(req,reply,async(tx,r)=>{
+  const cleared=(await tx.query('SELECT boss_id,count(*)::int AS count FROM er.boss_clears WHERE character_id=$1 GROUP BY boss_id',[r.character_id])).rows;
+  const counts=new Map(cleared.map(c=>[c.boss_id,c.count]));
+  return {bosses:bosses.map(b=>({...b,clears:counts.get(b.id)??0,unlocked:levelFor(Number(r.exp))>=b.level&&(!b.previous||counts.has(b.previous))}))};
+ }));
  api.post('/progression/battle/start',(req,reply)=>route(req,reply,async(tx,r,now)=>{
-  const v=payload(req);if(!exact(v,['weapon','enemy'])||!isWeapon(v.weapon)||!isEnemy(v.enemy))throw new Problem('INVALID_INPUT',400);
+  const v=payload(req),boss=bossById(v.boss),hunt=isEnemy(v.enemy)?v.enemy:null;
+  const dungeon=exact(v,['weapon','boss'])&&!!boss;
+  const regular=!!hunt&&(exact(v,['weapon','enemy'])||exact(v,['weapon','enemy','loot'])&&v.loot===true);
+  if(!isWeapon(v.weapon)||(!dungeon&&!regular))throw new Problem('INVALID_INPUT',400);
   if(await activeIdle(tx,r))throw new Problem('IDLE_ACTIVE');
   const old=await activeBattle(tx,r);if(old){const state=tickSpatial(old.state,Math.max(old.state.now,now));if(state.outcome==='active')return view(old.id,state);r=(await finish(tx,r,old,state)).row;}
-  if(rewards[v.enemy].unlock>r.unlocked+1)throw new Problem('ZONE_LOCKED');
+  if(dungeon&&boss){if(levelFor(Number(r.exp))<boss.level||boss.previous&&!(await tx.query('SELECT 1 FROM er.boss_clears WHERE character_id=$1 AND boss_id=$2 LIMIT 1',[r.character_id,boss.previous])).rowCount)throw new Problem('BOSS_LOCKED');}
+  else if(!hunt||rewards[hunt].unlock>r.unlocked+1)throw new Problem('ZONE_LOCKED');
   if(!isHero(r.class_id))throw Error('Invalid character class');
   const base= combatBonuses(progress(r),v.weapon as WeaponId),gear=equipmentBonuses(r.gear,v.weapon);for(const k of ['hp','mana','attack','skill','armor','resist'] as const)base[k]+=gear[k];
-  const state=createSpatial(r.class_id,v.weapon,v.enemy,now,base);
+  const state=dungeon&&boss?createDungeon(r.class_id,v.weapon,boss.id,now,base):createSpatial(r.class_id,v.weapon,hunt!,now,base);
+  if(v.loot===true)state.loot=true;
   const b=(await tx.query('INSERT INTO er.progress_battles(character_id,state) VALUES($1,$2) RETURNING id',[r.character_id,JSON.stringify(state)])).rows[0];return view(b.id,state);
  }));
  api.get('/progression/battle',(req,reply)=>route(req,reply,async(tx,r,now)=>{

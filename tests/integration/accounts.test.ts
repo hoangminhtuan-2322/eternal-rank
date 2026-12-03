@@ -16,9 +16,10 @@ test('account database integration and authorization',async t=>{
   const admin=await bootstrap(owner,'admin_test',password);
   const legacy=(await owner.query("INSERT INTO er.characters(owner_id,name,name_key,class_id,level,exp,gold) VALUES($1,'Legacy Hero','legacy hero','ranger',3,400,123) RETURNING id",[admin.id])).rows[0];
   await migrate(owner,2);
+  await migrate(owner,3);
   await migrate(owner);await migrate(owner);
   assert.deepEqual((await owner.query('SELECT exp,gold FROM er.progression WHERE character_id=$1',[legacy.id])).rows[0],{exp:'400',gold:'123'});
-  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2,3]);
+  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2,3,4]);
   await owner.query('DELETE FROM er.progression WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.characters WHERE id=$1',[legacy.id]);
   await assert.rejects(bootstrap(owner,'second_admin',password));
   await owner.query("CREATE ROLE er_ci_login LOGIN PASSWORD 'ephemeral-ci-only-password' IN ROLE eternal_app");
@@ -296,6 +297,50 @@ test('account database integration and authorization',async t=>{
    const final=await send(buy);assert.equal(final.statusCode,200,final.body);p=final.json().snapshot;assert.equal(p.gold,40);assert.equal(p.gear.length,120);
    assert.equal((await send(cmd({action:'buy',item:'ore',quantity:3}))).json().error,'NOT_ENOUGH_GOLD');
    assert.equal((await owner.query('SELECT count(*)::int n FROM er.economy_ledger WHERE character_id=$1',[cid])).rows[0].n,7);
+  });
+  await t.test('dungeon gates, room transitions, atomic victory loot, overflow and durable replay',async()=>{
+   const second=await login('player_two','127.0.0.13'),cid=(await owner.query("SELECT c.id FROM er.characters c JOIN er.users u ON u.id=c.owner_id WHERE u.username='player_two'")).rows[0].id;
+   assert.equal((await get('/progression/dungeons')).statusCode,401);
+   const locked=await post('/progression/battle/start',{weapon:'sword',boss:'moss_king'},second);assert.equal(locked.json().error,'BOSS_LOCKED');
+   await owner.query('UPDATE er.progression SET exp=152100 WHERE character_id=$1',[cid]);
+   assert.equal((await post('/progression/battle/start',{weapon:'sword',boss:'moonfang'},second)).json().error,'BOSS_LOCKED');
+   assert.equal((await post('/progression/battle/start',{weapon:'sword',boss:'moss_king',rarity:9},second)).statusCode,400);
+   await owner.query("UPDATE er.inventory_materials SET quantity=998 WHERE character_id=$1 AND item_id='ore'",[cid]);
+   const initial=(await get('/economy',second)).json();assert.equal(initial.gear.length,120);
+   const start=await post('/progression/battle/start',{weapon:'sword',boss:'moss_king'},second);assert.equal(start.statusCode,200,start.body);const id=start.json().id;
+   assert.equal(start.json().state.dungeon.room,1);assert.equal((await post('/progression/idle/start',{zone:0},second)).json().error,'BATTLE_ACTIVE');
+   assert.equal((await post('/progression/battle/action',{id,seq:1,command:{kind:'guard'}},playerCookie)).statusCode,404);
+   let state=start.json().state;
+   for(let room=1;room<=3;room++){
+    // Disposable fixture only: place the hero at a valid final-hit opportunity in each room.
+    state={...state,player:{x:200,y:240},target:{x:200,y:240},foe:{x:245,y:240},enemyHp:1,nextActionAt:0,enemyReadyAt:state.now+100000};
+    await owner.query('UPDATE er.progress_battles SET state=$2 WHERE id=$1',[id,JSON.stringify(state)]);
+    const command={id,seq:state.seq+1,command:{kind:'attack',x:245,y:240}};
+    const result=await Promise.all([post('/progression/battle/action',command,second),post('/progression/battle/action',command,second)]);
+    for(const v of result){assert.equal(v.statusCode,200,v.body);assert.equal(v.json().state.seq,command.seq);}
+    state=result[0].json().state;
+    if(room<3){assert.equal(state.dungeon.room,room+1);assert.equal(state.outcome,'active');assert.equal(result[0].json().reward,null);}
+    else {assert.equal(state.outcome,'victory');const receipt=result[0].json().reward;assert.deepEqual(receipt,result[1].json().reward);assert.equal(receipt.exp,180);assert.equal(receipt.gold,100);assert.equal(receipt.boss,'moss_king');assert.equal(receipt.loot.material.ore,1);assert.equal(receipt.loot.overflow.ore,2);assert.equal(receipt.loot.gear,null);assert.ok(receipt.loot.skippedGear);}
+   }
+   const inv=(await get('/economy',second)).json();assert.equal(inv.gold,initial.gold+100);assert.equal(inv.gear.length,120);assert.equal(inv.materials.ore,999);
+   assert.equal((await owner.query('SELECT count(*)::int n FROM er.boss_clears WHERE battle_id=$1',[id])).rows[0].n,1);
+   assert.equal((await owner.query("SELECT count(*)::int n FROM er.reward_ledger WHERE source='battle' AND source_id=$1",[id])).rows[0].n,1);
+   const restarted=await buildApp({db:runtime,origin,secure:true});try{const r=await restarted.inject({method:'GET',url:'/api/progression/battle',headers:{cookie:second}});assert.equal(r.json().reward.boss,'moss_king');assert.equal(r.json().reward.loot.material.ore,1);}finally{await restarted.close();}
+   const list=(await get('/progression/dungeons',second)).json().bosses;assert.equal(list.length,5);assert.equal(list[0].clears,1);assert.equal(list[1].unlocked,true);assert.equal(list[2].unlocked,false);
+   const next=await post('/progression/battle/start',{weapon:'sword',boss:'moonfang'},second);assert.equal(next.statusCode,200,next.body);assert.equal((await post('/progression/battle/abandon',{id:next.json().id},second)).json().reward,null);
+   await assert.rejects(runtime!.query('DELETE FROM er.boss_clears'));
+  });
+  await t.test('normal hunt loot is granted once and matches the durable inventory receipt',async()=>{
+   const cid=(await owner.query('SELECT id FROM er.characters WHERE owner_id=$1',[playerId])).rows[0].id;
+   const initial=(await get('/economy',playerCookie)).json();
+   const start=await post('/progression/battle/start',{weapon:'sword',enemy:'training_slime',loot:true},playerCookie);assert.equal(start.statusCode,200,start.body);
+   const b=start.json(),state={...b.state,player:{x:200,y:240},target:{x:200,y:240},foe:{x:245,y:240},enemyHp:1,enemyReadyAt:b.state.now+100000};
+   await owner.query('UPDATE er.progress_battles SET state=$2 WHERE id=$1',[b.id,JSON.stringify(state)]);
+   const command={id:b.id,seq:1,command:{kind:'attack',x:245,y:240}},pair=await Promise.all([post('/progression/battle/action',command,playerCookie),post('/progression/battle/action',command,playerCookie)]);
+   for(const v of pair){assert.equal(v.statusCode,200,v.body);assert.equal(v.json().state.outcome,'victory');assert.equal(v.json().reward.loot.material.ore,1);}
+   assert.deepEqual(pair[0].json().reward,pair[1].json().reward);
+   const loot=pair[0].json().reward.loot,after=(await get('/economy',playerCookie)).json();assert.equal(after.materials.ore,initial.materials.ore+1);assert.equal(after.gear.length,initial.gear.length+(loot.gear?1:0));if(loot.gear)assert.ok(after.gear.some((g:any)=>g.id===loot.gear.id&&g.item_id===loot.gear.itemId));
+   assert.equal(after.gold,initial.gold+20);assert.equal((await owner.query("SELECT count(*)::int n FROM er.reward_ledger WHERE source='battle' AND source_id=$1",[b.id])).rows[0].n,1);
   });
   await t.test('session rotation, logout, expiration, suspension',async()=>{
    const r=await post('/login',{username:'player_one',password},playerCookie);assert.equal(r.statusCode,200);const fresh=String(r.headers['set-cookie']).split(';')[0];
