@@ -1,0 +1,108 @@
+import type { FastifyInstance,FastifyRequest,FastifyReply } from 'fastify';
+import { transaction,type Db } from './db.ts';
+import { hashPassword,verifyPassword,randomToken,tokenHash,isToken,username,passwordOk,characterName } from './crypto.ts';
+class Rejected extends Error{}
+const cookieName='er_session';
+function sessionToken(req:FastifyRequest){const values=(req.headers.cookie||'').split(';').map(x=>x.trim()).filter(x=>x.startsWith(cookieName+'='));const v=values.length===1?values[0].slice(cookieName.length+1):null;return isToken(v)?v:null;}
+const body=(req:FastifyRequest):Record<string,unknown>=>req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body as Record<string,unknown>:{};
+const err=(reply:FastifyReply,status:number,code:string)=>reply.code(status).send({error:code});
+const only=(data:Record<string,unknown>,keys:string[])=>Object.keys(data).every(k=>keys.includes(k));
+const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:string,secure:boolean){
+ const buckets=new Map<string,{count:number,until:number}>();
+ const limited=(req:FastifyRequest,key:string,max:number)=>{
+  const now=Date.now();if(buckets.size>=4096){for(const [k,v] of buckets)if(v.until<=now)buckets.delete(k);}
+  const id=key+':'+req.ip;let b=buckets.get(id);
+  if(!b||b.until<=now){if(buckets.size>=4096&&!b)return true;b={count:0,until:now+60000};buckets.set(id,b);}
+  return ++b.count>max;
+ };
+ const setCookie=(reply:FastifyReply,token:string,maxAge:number)=>reply.header('Set-Cookie',cookieName+'='+token+'; Path=/api; HttpOnly; SameSite=Lax; Max-Age='+maxAge+(secure?'; Secure':''));
+ async function auth(req:FastifyRequest){
+  const token=sessionToken(req);if(!db||!token)return null;
+  return (await db.query("SELECT u.id,u.username,u.role FROM er.sessions s JOIN er.users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.status='active'",[tokenHash(token)])).rows[0]||null;
+ }
+ app.register(async api=>{
+  api.addHook('onRequest',async(req,reply)=>{
+   reply.header('Cache-Control','no-store');
+   if(req.method!=='GET'&&req.method!=='HEAD'&&req.method!=='OPTIONS'&&req.headers.origin!==origin)return err(reply,403,'ORIGIN_DENIED');
+   if(!db)return err(reply,503,'DATABASE_UNAVAILABLE');
+  });
+  api.setErrorHandler((error,req,reply)=>{
+   if(error instanceof Rejected)return err(reply,409,'REGISTRATION_REJECTED');
+   if(error.message==='AUTH_BUSY')return err(reply,429,'TRY_LATER');
+   if((error as {code?:string}).code==='23505')return err(reply,409,'CONFLICT');
+   if(error.statusCode&&error.statusCode<500)return err(reply,error.statusCode,'INVALID_INPUT');
+   req.log.error({code:(error as {code?:string}).code||'INTERNAL'},'Account request failed');
+   return err(reply,503,'DATABASE_UNAVAILABLE');
+  });
+  api.post('/register',async(req,reply)=>{
+   if(limited(req,'register',6))return err(reply,429,'TRY_LATER');
+   const data=body(req),name=username(data.username),password=data.password,invite=data.invite;
+   if(!only(data,['username','password','invite'])||!name||!passwordOk(password)||!isToken(invite))return err(reply,400,'INVALID_INPUT');
+   const hash=await hashPassword(password);
+   await transaction(db!,async tx=>{
+    const cap=(await tx.query('SELECT used FROM er.account_capacity WHERE id=1 FOR UPDATE')).rows[0];
+    if(!cap||cap.used>=50)throw new Rejected();
+    const i=(await tx.query('SELECT id FROM er.invites WHERE token_hash=$1 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at>now() FOR UPDATE',[tokenHash(invite)])).rows[0];
+    if(!i)throw new Rejected();
+    if((await tx.query('SELECT 1 FROM er.users WHERE username=$1',[name])).rowCount)throw new Rejected();
+    const u=(await tx.query('INSERT INTO er.users(username,password_hash,slot) VALUES($1,$2,$3) RETURNING id',[name,hash,cap.used+1])).rows[0];
+    await tx.query('UPDATE er.invites SET redeemed_at=now(),redeemed_by=$2 WHERE id=$1',[i.id,u.id]);
+    await tx.query('UPDATE er.account_capacity SET used=used+1 WHERE id=1');
+   });
+   return reply.code(201).send({ok:true});
+  });
+  api.post('/login',async(req,reply)=>{
+   if(limited(req,'login',8))return err(reply,429,'TRY_LATER');
+   const data=body(req),name=username(data.username),password=data.password;
+   if(!only(data,['username','password'])||!name||!passwordOk(password))return err(reply,400,'INVALID_INPUT');
+   const u=(await db!.query('SELECT id,username,role,status,password_hash FROM er.users WHERE username=$1',[name])).rows[0];
+   const valid=await verifyPassword(password,u?.password_hash||'');
+   if(!u||!valid||u.status!=='active')return err(reply,401,'INVALID_CREDENTIALS');
+   const token=randomToken(),old=sessionToken(req);
+   await transaction(db!,async tx=>{
+    if(old)await tx.query('UPDATE er.sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL',[tokenHash(old)]);
+    await tx.query("DELETE FROM er.sessions WHERE user_id=$1 AND (expires_at<=now() OR revoked_at IS NOT NULL)",[u.id]);
+    await tx.query("INSERT INTO er.sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '7 days')",[tokenHash(token),u.id]);
+   });
+   setCookie(reply,token,604800);
+   return {user:{id:u.id,username:u.username,role:u.role}};
+  });
+  api.post('/logout',async(req,reply)=>{
+   const token=sessionToken(req);if(token)await db!.query('UPDATE er.sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL',[tokenHash(token)]);
+   setCookie(reply,'',0);return {ok:true};
+  });
+  api.get('/me',async(req,reply)=>{
+   const user=await auth(req);if(!user)return err(reply,401,'UNAUTHORIZED');
+   const c=(await db!.query('SELECT id,name,class_id,level,exp,gold FROM er.characters WHERE owner_id=$1',[user.id])).rows[0]||null;
+   return {user,character:c};
+  });
+  api.post('/characters',async(req,reply)=>{
+   const user=await auth(req);if(!user)return err(reply,401,'UNAUTHORIZED');
+   const data=body(req),name=characterName(data.name),classId=data.classId;
+   if(!only(data,['name','classId'])||!name||typeof classId!=='string'||!['berserker','ranger','elementalist'].includes(classId))return err(reply,400,'INVALID_INPUT');
+   const c=(await db!.query('INSERT INTO er.characters(owner_id,name,name_key,class_id) VALUES($1,$2,$3,$4) RETURNING id,name,class_id,level,exp,gold',[user.id,name.name,name.key,classId])).rows[0];
+   return reply.code(201).send({character:c});
+  });
+  api.post('/admin/invites',async(req,reply)=>{
+   const user=await auth(req);if(!user)return err(reply,401,'UNAUTHORIZED');if(user.role!=='admin')return err(reply,403,'FORBIDDEN');
+   if(limited(req,'invite',10))return err(reply,429,'TRY_LATER');
+   if(!only(body(req),[]))return err(reply,400,'INVALID_INPUT');
+   const token=randomToken();
+   const row=await transaction(db!,async tx=>{
+    const i=(await tx.query("INSERT INTO er.invites(token_hash,issued_by,expires_at) VALUES($1,$2,now()+interval '7 days') RETURNING id,expires_at",[tokenHash(token),user.id])).rows[0];
+    await tx.query("INSERT INTO er.audit_events(actor_id,action,target_id) VALUES($1,'invite_issued',$2)",[user.id,i.id]);return i;
+   });
+   return reply.code(201).send({id:row.id,expiresAt:row.expires_at,invite:token});
+  });
+  api.post('/admin/invites/:id/revoke',async(req,reply)=>{
+   const user=await auth(req);if(!user)return err(reply,401,'UNAUTHORIZED');if(user.role!=='admin')return err(reply,403,'FORBIDDEN');
+   const id=(req.params as {id?:unknown}).id;if(!uuid(id))return err(reply,400,'INVALID_INPUT');
+   const ok=await transaction(db!,async tx=>{
+    const r=await tx.query('UPDATE er.invites SET revoked_at=now() WHERE id=$1 AND revoked_at IS NULL AND redeemed_at IS NULL RETURNING id',[id]);
+    if(!r.rowCount)return false;await tx.query("INSERT INTO er.audit_events(actor_id,action,target_id) VALUES($1,'invite_revoked',$2)",[user.id,id]);return true;
+   });
+   return ok?{ok:true}:err(reply,404,'NOT_FOUND');
+  });
+ },{prefix:'/api'});
+}

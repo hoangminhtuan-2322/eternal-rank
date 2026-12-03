@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {openDb} from '../../apps/server/src/db.ts';
+import {migrate} from '../../apps/server/src/migrate.ts';
+import {bootstrap} from '../../apps/server/src/bootstrap.ts';
+import {buildApp} from '../../apps/server/src/app.ts';
+import {randomToken,tokenHash,hashPassword,verifyPassword} from '../../apps/server/src/crypto.ts';
+const url=process.env.ER_TEST_OWNER_URL;
+if(!url||!url.includes('127.0.0.1')||!url.endsWith('/eternal_test'))throw Error('Isolated loopback test database required');
+const owner=openDb(url);
+const origin='http://localhost:5173',password='testing-password-123';
+test('account database integration and authorization',async t=>{
+ let runtime:ReturnType<typeof openDb>|undefined;let app:Awaited<ReturnType<typeof buildApp>>|undefined;
+ try{
+  await migrate(owner);await migrate(owner);
+  const admin=await bootstrap(owner,'admin_test',password);
+  await assert.rejects(bootstrap(owner,'second_admin',password));
+  await owner.query("CREATE ROLE er_ci_login LOGIN PASSWORD 'ephemeral-ci-only-password' IN ROLE eternal_app");
+  runtime=openDb('postgresql://er_ci_login:ephemeral-ci-only-password@127.0.0.1:5432/eternal_test');
+  app=await buildApp({db:runtime,origin,secure:true});
+  const post=(path:string,payload:object={},cookie?:string,ip='127.0.0.1',from=origin)=>app!.inject({method:'POST',url:'/api'+path,payload,headers:{origin:from,...(cookie?{cookie}:{})},remoteAddress:ip});
+  const get=(path:string,cookie?:string)=>app!.inject({method:'GET',url:'/api'+path,headers:cookie?{cookie}:{}});
+  const login=async(name:string,ip='127.0.0.1')=>{
+   const r=await post('/login',{username:name,password},undefined,ip);assert.equal(r.statusCode,200,r.body);const c=r.headers['set-cookie'];assert.equal(typeof c,'string');return String(c).split(';')[0];
+  };
+  let adminCookie='',playerCookie='',token='',playerId='';
+  const issue=async()=>{const r=await post('/admin/invites',{},adminCookie);assert.equal(r.statusCode,201,r.body);return r.json() as {id:string;invite:string};};
+  const register=(name:string,invite:string,ip='127.0.0.1')=>post('/register',{username:name,password,invite},undefined,ip);
+  await t.test('migration, bootstrap, password hash and least privilege',async()=>{
+   const r=await owner.query('SELECT password_hash,role FROM er.users WHERE id=$1',[admin.id]);assert.equal(r.rows[0].role,'admin');assert.notEqual(r.rows[0].password_hash,password);assert.equal(await verifyPassword(password,r.rows[0].password_hash),true);assert.equal(await verifyPassword('wrong-password-123',r.rows[0].password_hash),false);
+   await assert.rejects(runtime!.query("UPDATE er.users SET role='admin'"));
+   await assert.rejects(runtime!.query("INSERT INTO er.users(username,password_hash,role,slot) VALUES('illegal','x','admin',2)"));
+   assert.equal((await app!.inject('/ready')).statusCode,200);
+  });
+  await t.test('login, cookie flags, origin check, generic invalid credentials',async()=>{
+   const r=await post('/login',{username:'admin_test',password});assert.equal(r.statusCode,200,r.body);const cookie=String(r.headers['set-cookie']);assert.match(cookie,/HttpOnly/);assert.match(cookie,/Secure/);assert.match(cookie,/SameSite=Lax/);adminCookie=cookie.split(';')[0];
+   const wrong=await post('/login',{username:'admin_test',password:'wrong-password-123'});
+   const missing=await post('/login',{username:'not_found',password:'wrong-password-123'});
+   assert.equal(wrong.statusCode,401);assert.equal(wrong.body,missing.body);
+   assert.equal((await post('/logout',{},adminCookie,'127.0.0.1','https://foreign.invalid')).statusCode,403);
+   assert.equal((await get('/me',adminCookie)).statusCode,200);
+  });
+  await t.test('invite issuance, redemption, duplicate username rollback, non-admin denied',async()=>{
+   const i=await issue();token=i.invite;
+   assert.equal((await register('Player_One',token)).statusCode,201);
+   assert.equal((await register('player_two',token)).statusCode,409);
+   const next=await issue();assert.equal((await register('player_one',next.invite)).statusCode,409);
+   assert.equal((await register('player_two',next.invite)).statusCode,201);
+   playerCookie=await login('player_one');playerId=(await get('/me',playerCookie)).json().user.id;
+   assert.equal((await post('/admin/invites',{},playerCookie)).statusCode,403);
+   assert.equal((await post('/admin/invites')).statusCode,401);
+  });
+  await t.test('expired and revoked invitations',async()=>{
+   const i=await issue();await owner.query("UPDATE er.invites SET expires_at=now()-interval '1 second' WHERE id=$1",[i.id]);
+   assert.equal((await register('expired_user',i.invite,'127.0.0.2')).statusCode,409);
+   const j=await issue();assert.equal((await post('/admin/invites/'+j.id+'/revoke',{},adminCookie)).statusCode,200);
+   assert.equal((await register('revoked_user',j.invite,'127.0.0.2')).statusCode,409);
+  });
+  await t.test('character starting stats server-owned, unique, persistent',async()=>{
+   assert.equal((await post('/characters',{name:'Mage One',classId:'elementalist',gold:999},playerCookie)).statusCode,400);
+   const c=await post('/characters',{name:'Mage One',classId:'elementalist'},playerCookie);assert.equal(c.statusCode,201,c.body);assert.equal(c.json().character.gold,'0');assert.equal(c.json().character.exp,'0');assert.equal(c.json().character.level,1);
+   assert.equal((await post('/characters',{name:'Another',classId:'ranger'},playerCookie)).statusCode,409);
+   const second=await login('player_two');assert.equal((await post('/characters',{name:'mage one',classId:'ranger'},second)).statusCode,409);
+   assert.equal((await get('/me',playerCookie)).json().character.name,'Mage One');assert.equal((await get('/me',second)).json().character,null);
+   await assert.rejects(runtime!.query('UPDATE er.characters SET gold=999'));
+  });
+  await t.test('session rotation, logout, expiration, suspension',async()=>{
+   const r=await post('/login',{username:'player_one',password},playerCookie);assert.equal(r.statusCode,200);const fresh=String(r.headers['set-cookie']).split(';')[0];
+   assert.equal((await get('/me',playerCookie)).statusCode,401);assert.equal((await get('/me',fresh)).statusCode,200);
+   assert.equal((await post('/logout',{},fresh)).statusCode,200);assert.equal((await get('/me',fresh)).statusCode,401);
+   const again=await login('player_one','127.0.0.3');await owner.query("UPDATE er.sessions SET expires_at=now()-interval '1 second' WHERE token_hash=$1",[tokenHash(again.split('=')[1])]);assert.equal((await get('/me',again)).statusCode,401);
+   const suspended=await login('player_one','127.0.0.3');await owner.query("UPDATE er.users SET status='suspended' WHERE id=$1",[playerId]);assert.equal((await get('/me',suspended)).statusCode,401);await owner.query("UPDATE er.users SET status='active' WHERE id=$1",[playerId]);
+  });
+  await t.test('rate limiting and unavailable database',async()=>{
+   for(let i=0;i<8;i++)assert.equal((await post('/login',{username:'admin_test',password:'wrong-password-123'},undefined,'127.0.0.4')).statusCode,401);
+   assert.equal((await post('/login',{username:'admin_test',password},undefined,'127.0.0.4')).statusCode,429);
+   const empty=await buildApp({origin});assert.equal((await empty.inject('/ready')).statusCode,503);assert.equal((await empty.inject('/api/me')).statusCode,503);await empty.close();
+  });
+  await t.test('49/50/51 capacity, concurrent invites, rollback invariants',async()=>{
+   // Fill only the disposable CI database; use owner fixtures to avoid 46 password hashes.
+   const stored=await hashPassword(password);
+   await owner.query("INSERT INTO er.users(username,password_hash,slot) SELECT 'fixture_'||n,$1,n FROM generate_series(4,48)n",[stored]);await owner.query('UPDATE er.account_capacity SET used=48 WHERE id=1');
+   const shared=await issue();const dup=await Promise.all([register('race_a',shared.invite,'127.0.0.5'),register('race_b',shared.invite,'127.0.0.6')]);assert.deepEqual(dup.map(r=>r.statusCode).sort(),[201,409]);
+   assert.equal((await owner.query('SELECT used FROM er.account_capacity')).rows[0].used,49);
+   const a=await issue(),b=await issue();const results=await Promise.all([register('final_a',a.invite,'127.0.0.7'),register('final_b',b.invite,'127.0.0.8')]);assert.deepEqual(results.map(r=>r.statusCode).sort(),[201,409]);
+   assert.equal((await owner.query('SELECT used FROM er.account_capacity')).rows[0].used,50);assert.equal((await owner.query('SELECT count(*)::int n FROM er.users')).rows[0].n,50);
+   const losing=results[0].statusCode===409?a:b;const inv=(await owner.query('SELECT redeemed_at FROM er.invites WHERE id=$1',[losing.id])).rows[0];assert.equal(inv.redeemed_at,null);
+   assert.equal((await register('overflow',losing.invite,'127.0.0.9')).statusCode,409);
+   assert.equal((await owner.query('SELECT count(*)::int n FROM er.audit_events')).rows[0].n>=8,true);
+  });
+ }finally{await app?.close();await runtime?.end();await owner.end();}
+});

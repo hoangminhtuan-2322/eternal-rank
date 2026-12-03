@@ -1,6 +1,6 @@
 {
   "name": "eternal-rank",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -17,7 +17,10 @@
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "check": "npm run test && npm run build",
     "test:browser": "playwright test",
-    "audit:dependencies": "npm audit --audit-level=moderate"
+    "audit:dependencies": "npm audit --audit-level=moderate",
+    "db:migrate": "node --experimental-strip-types --env-file-if-exists=.env apps/server/src/migrate.ts",
+    "db:bootstrap": "node --experimental-strip-types --env-file-if-exists=.env apps/server/src/bootstrap.ts",
+    "test:db": "node --experimental-strip-types --test --test-concurrency=1 tests/integration/*.test.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.51.1"

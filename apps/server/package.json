@@ -1,1 +1,21 @@
-{"name":"@eternal/server","version":"0.0.1","private":true,"type":"module","scripts":{"dev":"node --experimental-strip-types --env-file-if-exists=../../.env src/index.ts","build":"tsc --noEmit -p tsconfig.json","start":"node --experimental-strip-types src/index.ts"},"dependencies":{"fastify":"^5.0.0","@fastify/cors":"^10.0.0"},"devDependencies":{"typescript":"~5.8.3","@types/node":"^22.0.0"}}
+{
+  "name": "@eternal/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --experimental-strip-types --env-file-if-exists=../../.env src/index.ts",
+    "build": "tsc --noEmit -p tsconfig.json",
+    "start": "node --experimental-strip-types src/index.ts"
+  },
+  "dependencies": {
+    "fastify": "^5.0.0",
+    "@fastify/cors": "^10.0.0",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "typescript": "~5.8.3",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.15.5"
+  }
+}

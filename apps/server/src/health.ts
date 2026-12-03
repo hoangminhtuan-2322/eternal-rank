@@ -1,4 +1,4 @@
 import { project } from '../../../packages/shared/src/config.ts';
-export function health() {
-  return { status: 'ok', service: 'eternal-rank', version: project.version, phase: 'foundation', database: 'not-configured' } as const;
+export function health(configured=false){
+ return {status:'ok',service:'eternal-rank',version:project.version,phase:'account-database',database:configured?'configured':'not-configured'} as const;
 }
