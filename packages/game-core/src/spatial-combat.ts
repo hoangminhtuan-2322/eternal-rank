@@ -11,7 +11,13 @@ export type SpatialEvent={id:number;kind:'attack'|'skill'|'hit'|'enemy_hit'|'ene
 export type Shot={id:number;owner:'hero'|'enemy';x:number;y:number;vx:number;vy:number;remaining:number;radius:number;power:number};
 export type SpatialState={kind:HeroClass;weapon:WeaponId;enemy:EnemyId;player:Point;target:Point;foe:Point;hp:number;maxHp:number;mana:number;maxMana:number;enemyHp:number;enemyMaxHp:number;outcome:'active'|'victory'|'defeat'|'draw'|'abandoned';seq:number;now:number;simAt:number;deadline:number;nextActionAt:number;skillReadyAt:number;guardUntil:number;enemyReadyAt:number;manaAt:number;eventId:number;shotId:number;events:SpatialEvent[];shots:Shot[]};
 export function validPoint(p:unknown):p is Point{if(!p||typeof p!=='object')return false;const v=p as Point;return Number.isFinite(v.x)&&Number.isFinite(v.y)&&v.x>=0&&v.x<=ARENA.width&&v.y>=0&&v.y<=ARENA.height;}
-export function parseCommand(v:unknown):SpatialCommand|null{if(!v||typeof v!=='object'||Array.isArray(v))return null;const c=v as Record<string,unknown>;if(c.kind==='guard'&&Object.keys(c).length===1)return {kind:'guard'};if(Object.keys(c).length===3&&(c.kind==='move'||c.kind==='attack'||c.kind==='skill')&&Object.hasOwn(c,'x')&&Object.hasOwn(c,'y')&&validPoint(c))return {kind:c.kind as 'move'|'attack'|'skill',x:c.x as number,y:c.y as number};return null;}
+export function parseCommand(v:unknown):SpatialCommand|null{
+ if(!v||typeof v!=='object'||Array.isArray(v))return null;
+ const c=v as Record<string,unknown>,kind=c.kind,x=c.x,y=c.y;
+ if(kind==='guard'&&Object.keys(c).length===1)return {kind};
+ if((kind==='move'||kind==='attack'||kind==='skill')&&Object.keys(c).length===3&&Object.hasOwn(c,'x')&&Object.hasOwn(c,'y')&&typeof x==='number'&&typeof y==='number'&&validPoint({x,y}))return {kind,x,y};
+ return null;
+}
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
 const clamp=(p:Point):Point=>({x:Math.max(ARENA.margin,Math.min(ARENA.width-ARENA.margin,p.x)),y:Math.max(ARENA.margin,Math.min(ARENA.height-ARENA.margin,p.y))});
 export function segmentCircle(a:Point,b:Point,c:Point,r:number):number|null{
