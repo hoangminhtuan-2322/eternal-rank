@@ -49,8 +49,8 @@ export function advanceDuel(s:Duel,action:Tactic,defense:Tactic):Duel|null{
 }
 export function ratingDelta(a:number,b:number,result:DuelResult){
  if(result==='active')throw Error('Unfinished match');
- if(result==='abandoned'||result==='expired')return {a:-Math.min(a,12),b:0};
+ if(result==='abandoned'||result==='expired')return {a:a===0?0:-Math.min(a,12),b:0};
  const expected=1/(1+10**((b-a)/400)),score=result==='win'?1:result==='loss'?0:.5;
  const raw=Math.round(24*(score-expected)),delta=Math.max(-Math.min(a,RATING_MAX-b),Math.min(raw,b,RATING_MAX-a));
- return {a:delta,b:-delta};
+ return delta===0?{a:0,b:0}:{a:delta,b:-delta};
 }
