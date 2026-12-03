@@ -1,2 +1,2 @@
-# Phase 04 — technical candidate
-CI #12 passed 25 unit + 10 PostgreSQL integration + 10 browser/API tests (45/45); audit 0 vulnerabilities reported. Active combat, UI and new tests added subsequently. Do not mark new candidate accepted until its own CI succeeds. No changes to live Neon or hosting, no rewards, no deployment. Keep main on accepted v0.2.0 until gate.
+# Phase 04 — candidate
+CI #12 passed 45/45. CI #13 passed 32 unit, 11 database, 10 of 11 browser tests; failed keyboard skill/Mana assertion (53/54). Fixed dropped user intent during in-flight polling by queuing one explicit command; browser test now checks actual skill response plus Mana UI. Added Phaser spatial training, fixed-step server simulation, bounded projectiles, collision and AI. New CI pending; do not promote main or claim acceptance until actual results verified. No live database writes, hosting or deployment.

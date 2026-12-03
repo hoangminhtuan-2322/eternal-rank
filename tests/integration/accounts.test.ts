@@ -112,6 +112,30 @@ test('account database integration and authorization',async t=>{
    assert.equal((await post('/active-training/action',action,playerCookie)).statusCode,404);
    const profile=(await get('/me',playerCookie)).json();assert.equal(profile.character.exp,'0');assert.equal(profile.character.gold,'0');
   });
+  await t.test('spatial combat rejects tampered movement, shots and cross-account commands',async()=>{
+   const start={weapon:'staff',enemy:'training_slime'};
+   assert.equal((await post('/spatial-training/start',start)).statusCode,401);
+   assert.equal((await post('/spatial-training/start',start,adminCookie)).statusCode,409);
+   assert.equal((await post('/spatial-training/start',{...start,hp:9999},playerCookie)).statusCode,400);
+   const response=await post('/spatial-training/start',start,playerCookie);
+   assert.equal(response.statusCode,201,response.body);const b=response.json();
+   assert.equal(b.state.player.x,175);assert.equal(b.state.kind,'elementalist');assert.equal(b.rewardsEnabled,false);
+   const input={id:b.id,seq:1,command:{kind:'move',x:340,y:240}};
+   assert.equal((await post('/spatial-training/action',input,adminCookie)).statusCode,404);
+   assert.equal((await post('/spatial-training/action',{...input,damage:9999},playerCookie)).statusCode,400);
+   assert.equal((await post('/spatial-training/action',{...input,command:{kind:'move',x:9999,y:240}},playerCookie)).statusCode,400);
+   assert.equal((await post('/spatial-training/action',{...input,command:{kind:['move'],x:340,y:240}},playerCookie)).statusCode,400);
+   assert.equal((await post('/spatial-training/action',{...input,seq:5},playerCookie)).statusCode,409);
+   assert.equal((await post('/spatial-training/action',input,playerCookie,'127.0.0.1','https://foreign.invalid')).statusCode,403);
+   const pair=await Promise.all([post('/spatial-training/action',input,playerCookie),post('/spatial-training/action',input,playerCookie)]);
+   for(const p of pair){assert.equal(p.statusCode,200,p.body);assert.equal(p.json().state.seq,1);assert.equal(p.json().state.target.x,340);assert.ok(p.json().state.player.x<340);}
+   const shot=await post('/spatial-training/action',{id:b.id,seq:2,command:{kind:'attack',x:600,y:240}},playerCookie);
+   assert.equal(shot.statusCode,200,shot.body);assert.equal(shot.json().state.shots.length,1);
+   assert.equal((await post('/spatial-training/action',{id:b.id,seq:3,command:{kind:'attack',x:600,y:240}},playerCookie)).json().error,'ACTION_WAIT');
+   assert.equal((await get('/spatial-training',adminCookie)).statusCode,404);
+   assert.equal((await post('/spatial-training/abandon',{id:b.id},playerCookie)).json().state.outcome,'abandoned');
+   assert.equal((await get('/me',playerCookie)).json().character.gold,'0');
+  });
   await t.test('session rotation, logout, expiration, suspension',async()=>{
    const r=await post('/login',{username:'player_one',password},playerCookie);assert.equal(r.statusCode,200);const fresh=String(r.headers['set-cookie']).split(';')[0];
    assert.equal((await get('/me',playerCookie)).statusCode,401);assert.equal((await get('/me',fresh)).statusCode,200);

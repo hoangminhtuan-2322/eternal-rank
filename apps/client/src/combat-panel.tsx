@@ -26,21 +26,24 @@ const icons=['⚔','✦','⬡','➜','↶'];
 export function CombatPanel({locale,characterName}:{locale:Locale;characterName:string}){
  const t=labels[locale], [weapon,setWeapon]=useState<WeaponId>('sword'),[enemy,setEnemy]=useState<EnemyId>('training_slime');
  const [battle,setBattle]=useState<Battle|null>(null),[error,setError]=useState<ErrorCode|null>(null),[busy,setBusy]=useState(false),[elapsed,setElapsed]=useState(0);
+ const pending=useRef<{path:string;body?:object}|null>(null);
  const lock=useRef(false),alive=useRef(false),lastSync=useRef(0),battleRef=useRef<Battle|null>(null);
  const [reduced,setReduced]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches);
  useEffect(()=>{const read=()=>{try{const v=JSON.parse(localStorage.getItem('er.graphics.v1')||'null');setReduced(typeof v?.reduced==='boolean'?v.reduced:window.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch{}};read();const id=window.setInterval(read,1000);return()=>clearInterval(id);},[]);
  async function run(path:string,body?:object,quiet=false){
-  if(lock.current||!alive.current)return;lock.current=true;setBusy(true);
+  if(!alive.current)return;
+  if(lock.current){if(!quiet&&!pending.current)pending.current={path,body};return;}
+  lock.current=true;if(!quiet)setBusy(true);
   try{const r=await request(path,body);if(!alive.current)return;
    if(r.battle){battleRef.current=r.battle;setBattle(r.battle);lastSync.current=performance.now();setElapsed(0);}
    if(r.error==='TRAINING_NOT_FOUND'||r.error==='UNAUTHORIZED'){battleRef.current=null;setBattle(null);}
    if(!quiet||r.error&&r.error!=='TRAINING_NOT_FOUND')setError(r.error??null);
-  }finally{lock.current=false;if(alive.current)setBusy(false);}
+  }finally{lock.current=false;if(alive.current){const next=pending.current;pending.current=null;if(next)void run(next.path,next.body);else setBusy(false);}}
  }
  useEffect(()=>{alive.current=true;void run('',undefined,true);
   const timer=window.setInterval(()=>{if(!document.hidden&&battleRef.current?.state.outcome==='active')void run('',undefined,true);},1000);
   const clock=window.setInterval(()=>{if(battleRef.current?.state.outcome==='active')setElapsed(Math.max(0,performance.now()-lastSync.current));},100);
-  return()=>{alive.current=false;clearInterval(timer);clearInterval(clock);};
+  return()=>{alive.current=false;pending.current=null;clearInterval(timer);clearInterval(clock);};
  },[]);
  const s=battle?.state,active=s?.outcome==='active',w=weaponProfiles[s?.weapon??weapon],now=(s?.now??0)+(active?elapsed:0);
  const ready=!!active&&!!s&&now>=s.nextActionAt;

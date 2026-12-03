@@ -36,7 +36,10 @@ test('active arena, all eight weapons, server damage and mobile controls',async(
  await selector.selectOption('staff');
  await arena.getByRole('button',{name:'Bắt đầu tập luyện',exact:true}).click();
  await expect(arena.getByRole('button',{name:'Kỹ năng',exact:true})).toBeEnabled();
- await arena.getByTestId('battle-field').focus();await page.keyboard.press('2');
+ await arena.getByTestId('battle-field').focus();
+ const skillResponse=page.waitForResponse(r=>r.url().endsWith('/api/active-training/action')&&r.request().method()==='POST'&&r.request().postDataJSON().action==='skill');
+ await page.keyboard.press('2');
+ const used=await skillResponse;expect(used.status()).toBe(200);expect((await used.json()).state.mana).toBeLessThan(65);
  await expect(arena.getByRole('progressbar',{name:'Mana',exact:true})).not.toHaveAttribute('aria-valuenow','65');
  await page.reload();await expect(arena.getByTestId('battle-outcome')).toHaveText('Đang chiến đấu');
  await page.setViewportSize({width:360,height:780});

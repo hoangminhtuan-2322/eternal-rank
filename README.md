@@ -22,3 +22,6 @@ Phase 03 CI #10: 35/35 passing checks; see docs/PHASE03-ACCEPTANCE.md. Subsequen
 
 ## Active training arena
 After signing in and creating a character, select one of eight loaned weapons and one of three practice opponents. Use 1–5 or on-screen actions. Server time, damage, AI and cooldowns are authoritative; no EXP/Gold or permanent combat stats. Sessions are memory-only. See docs/PHASE04-DESIGN.md. Phase 04 remains a development candidate; no deployment.
+
+## Spatial Phaser training
+Open Map Combat after creating a character. Select a weapon and opponent, click/tap the map or use WASD/arrow steps; keys 1–3 attack, skill and guard. Server validates movement and aim and simulates projectiles, pillars, enemy pursuit and damage. Map mode uses a separate memory-only practice encounter, no EXP/Gold. It is not open-world multiplayer combat. Phase 04 remains a candidate until CI acceptance.

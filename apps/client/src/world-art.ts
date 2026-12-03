@@ -72,7 +72,7 @@ export function drawProp(scene:Phaser.Scene,o:typeof obstacles[number]){
  g.generateTexture(key,192,208);g.destroy();
  scene.add.image(o.x,o.y,key).setOrigin(.5,176/208).setDepth(o.y);
 }
-export function createHero(scene:Phaser.Scene,kind:HeroClass){
+export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true){
  const p=palette[kind],root=scene.add.container(0,0);
  const shadow=scene.add.ellipse(0,1,45,13,ink,.5);
  const body=scene.add.container(0,0);
@@ -99,14 +99,14 @@ export function createHero(scene:Phaser.Scene,kind:HeroClass){
  art.lineStyle(2,0xa97169).lineBetween(-2,-52,4,-52);
  art.fillStyle(p.hair).fillTriangle(-24,-69,-12,-91,10,-73).fillTriangle(-12,-84,4,-91,-3,-63).fillTriangle(2,-86,24,-70,13,-62).fillTriangle(-22,-76,-19,-55,-9,-80);
  art.fillStyle(p.trim,.42).fillTriangle(-17,-78,-8,-87,3,-80);
- if(kind==='berserker'){
+ if(armed&&kind==='berserker'){
   art.lineStyle(5,ink).lineBetween(24,-20,47,-78);art.lineStyle(3,p.weapon).lineBetween(24,-20,47,-78);
   art.fillStyle(p.trim).fillRoundedRect(20,-40,21,5,2);
- }else if(kind==='ranger'){
+ }else if(armed&&kind==='ranger'){
   art.lineStyle(4,ink).beginPath().arc(17,-41,26,-1.03,1.03,false).strokePath();
   art.lineStyle(2,p.weapon).beginPath().arc(17,-41,26,-1.03,1.03,false).strokePath();
   art.lineStyle(1,0xf9f3d6).lineBetween(30,-63,30,-19);
- }else{
+ }else if(armed){
   art.lineStyle(5,ink).lineBetween(28,-8,32,-75);art.lineStyle(3,p.trim).lineBetween(28,-8,32,-75);
   art.fillStyle(p.weapon,.25).fillCircle(32,-79,15);art.fillStyle(p.weapon).fillTriangle(25,-77,32,-94,40,-77);art.fillStyle(0xe7fbff).fillCircle(32,-81,4);
  }
