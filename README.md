@@ -1,6 +1,6 @@
-# ETERNAL RANK v0.3.0 — Combat & Weapon (candidate)
+# ETERNAL RANK v0.3.0 — Combat & Weapon (technical acceptance)
 
-Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Combat, loot, shop and ranking are future phases.
+Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training combat and spatial Phaser combat are implemented; loot, progression, shop and ranking remain future phases.
 
 ## Local development
 Node 22 LTS. Run npm ci, npm run check. For a disposable local Postgres 17 database set DATABASE_OWNER_URL (owner only) and run npm run db:migrate. Create a runtime LOGIN role with membership in eternal_app, no owner/superuser powers, and set DATABASE_URL to its connection string. Production URLs must use TLS. Keep all secrets in untracked .env; see .env.example. Never share owner credentials with application server.
@@ -21,7 +21,9 @@ The new Origin Sanctuary is a local, non-rewarding playable preview. Focus the g
 Phase 03 CI #10: 35/35 passing checks; see docs/PHASE03-ACCEPTANCE.md. Subsequent work uses separate branches.
 
 ## Active training arena
-After signing in and creating a character, select one of eight loaned weapons and one of three practice opponents. Use 1–5 or on-screen actions. Server time, damage, AI and cooldowns are authoritative; no EXP/Gold or permanent combat stats. Sessions are memory-only. See docs/PHASE04-DESIGN.md. Phase 04 remains a development candidate; no deployment.
+After signing in and creating a character, select one of eight loaned weapons and one of three practice opponents. Use 1–5 or on-screen actions. Server time, damage, AI and cooldowns are authoritative; no EXP/Gold or permanent combat stats. Sessions are memory-only. See docs/PHASE04-DESIGN.md. Phase 04 is technically accepted; no deployment.
 
 ## Spatial Phaser training
-Open Map Combat after creating a character. Select a weapon and opponent, click/tap the map or use WASD/arrow steps; keys 1–3 attack, skill and guard. Server validates movement and aim and simulates projectiles, pillars, enemy pursuit and damage. Map mode uses a separate memory-only practice encounter, no EXP/Gold. It is not open-world multiplayer combat. Phase 04 remains a candidate until CI acceptance.
+Open Map Combat after creating a character. Select a weapon and opponent, click/tap the map or use WASD/arrow steps; keys 1–3 attack, skill and guard. Server validates movement and aim and simulates projectiles, pillars, enemy pursuit and damage. Map mode uses a separate memory-only practice encounter, no EXP/Gold. It is not open-world multiplayer combat. Phase 04 is technically accepted; no deployment.
+
+Phase 04 [CI #15](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47046342767): 63/63 checks passed. See docs/PHASE04-ACCEPTANCE.md for test evidence and remaining production gates.
