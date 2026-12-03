@@ -5,25 +5,36 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: foundation-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - run: npm install --no-audit --no-fund
-      - run: npm run check
-      - name: HTTP smoke test
-        shell: bash
+          package-manager-cache: false
+      - name: Install dependencies
         run: |
-          npm run dev:server > /tmp/eternal-server.log 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true; cat /tmp/eternal-server.log' EXIT
-          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://localhost:3001/health > /tmp/health.json
-          node -e 'const assert=require("node:assert/strict"); const h=require("/tmp/health.json"); assert.equal(h.status,"ok"); assert.equal(h.service,"eternal-rank"); assert.equal(h.database,"not-configured")'
-          curl --fail -s -D /tmp/headers -o /dev/null -H "Origin: http://localhost:5173" http://localhost:3001/health
-          grep -i '^access-control-allow-origin: http://localhost:5173' /tmp/headers
-# No deployment workflow; deployment requires owner's explicit approval.
+          if test -f package-lock.json; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+      - name: Export initial lockfile for review
+        run: |
+          node --input-type=module -e 'import fs from "node:fs"; const s=JSON.stringify(JSON.parse(fs.readFileSync("package-lock.json","utf8"))); for(let i=0;i<s.length;i+=900) console.log("ETERNAL_LOCK_"+(i/900)+":"+s.slice(i,i+900)); console.log("ETERNAL_LOCK_END:"+s.length)'
+      - name: Dependency security audit
+        run: npm run audit:dependencies
+      - run: npm run check
+      - name: Install Chromium for browser tests
+        run: npx playwright install --with-deps chromium
+      - name: Browser and HTTP smoke tests
+        run: npm run test:browser
+# CI only; no deployment workflow, no cloud credentials.
