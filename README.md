@@ -1,6 +1,6 @@
-# ETERNAL RANK v0.6.0 — Boss & Dungeon (candidate)
+# ETERNAL RANK v0.6.0 — Boss & Dungeon (technical acceptance)
 
-Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory and NPC shops are implemented; live loot, crafting, marketplace and ranking remain future phases.
+Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons and server-owned loot are implemented; crafting, marketplace and ranking remain future phases.
 
 ## Local development
 Node 22 LTS. Run npm ci, npm run check. For a disposable local Postgres 17 database set DATABASE_OWNER_URL (owner only) and run npm run db:migrate. Create a runtime LOGIN role with membership in eternal_app, no owner/superuser powers, and set DATABASE_URL to its connection string. Production URLs must use TLS. Keep all secrets in untracked .env; see .env.example. Never share owner credentials with application server.
@@ -38,5 +38,7 @@ Phase 05 CI #19: 74/74 checks passed. See docs/PHASE05-ACCEPTANCE.md. Migration 
 
 Phase 06 [CI #24](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47055626705): 84/84 checks passed. Ten rarities; Eternal conditional equipment-drop chance 0.001% (not active loot generation). See docs/PHASE06-ACCEPTANCE.md. Migrations 002 and 003 remain unapproved for live Neon. No deployment.
 
-## Dungeon and loot candidate
+## Dungeon and loot
 Rewarded hunt now offers monster loot and five sequential solo dungeons. Each dungeon has three rooms, final boss with three HP phases and telegraphed hazard shapes. Victory awards inventory items through the same atomic reward transaction. Migration 004 adds boss clear history; test only on disposable PostgreSQL. No live migration or deployment. See docs/PHASE07-DESIGN.md.
+
+Phase 07 [CI #27](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47063438618): 98/98 checks passed. Five dungeons, three rooms, three boss phases, ten loot rarities, Eternal 0.001% conditional equipment drop chance. See docs/PHASE07-ACCEPTANCE.md. No live migration or deployment.
