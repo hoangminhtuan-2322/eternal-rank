@@ -1,4 +1,4 @@
-# ETERNAL RANK v0.8.0 — PvP & Arena (technical acceptance)
+# ETERNAL RANK v0.8.0 — Marketplace (candidate)
 
 Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons, server-owned loot, quests and sequential tower floors are implemented; crafting, marketplace and ranking remain future phases.
 
@@ -52,3 +52,6 @@ Phase 08 [CI #31](https://github.com/hoangminhtuan-2322/eternal-rank/actions/run
 Opt-in asynchronous turn-based duels against player snapshots controlled by AI, separate power/normalized ratings, server-selected opponents, durable round frames and participant-only replay. Migration 007 is additive. No live multiplayer, prizes, deployment or live migration. See docs/PHASE09-DESIGN.md.
 
 Phase 09 [CI #36](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47075713232): 125/125 checks passed. Opt-in asynchronous power and balanced arenas, durable ratings and replay; not live multiplayer. See docs/PHASE09-ACCEPTANCE.md. No live migration or deployment.
+
+## Marketplace candidate
+Equipment-only player sell listings, exact-template/upgrade buy orders, 24-hour auctions and targeted direct sale. Gold-only escrow, 5% tax, persistent item/Gold inbox, request receipts and price history. Migration 008 additive; disposable PostgreSQL only. See docs/PHASE10-DESIGN.md. No live migration or deployment.

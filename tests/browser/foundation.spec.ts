@@ -36,7 +36,7 @@ test('HTTP health contract and allowed/foreign origins',async({request})=>{
  const base='http://localhost:3001';
  const response=await request.get(base+'/health',{headers:{Origin:'http://localhost:5173'}});
  expect(response.status()).toBe(200);
- expect(await response.json()).toEqual({status:'ok',service:'eternal-rank',version:'0.8.0',phase:'pvp-arena',database:process.env.DATABASE_URL?'configured':'not-configured'});
+ expect(await response.json()).toEqual({status:'ok',service:'eternal-rank',version:'0.9.0',phase:'marketplace',database:process.env.DATABASE_URL?'configured':'not-configured'});
  expect(response.headers()['access-control-allow-origin']).toBe('http://localhost:5173');
  expect(response.headers()['cache-control']).toBe('no-store');
  const foreign=await request.get(base+'/health',{headers:{Origin:'https://example.invalid'}});
