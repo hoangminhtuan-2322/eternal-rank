@@ -1,4 +1,20 @@
-# Phase 11 — candidate
-Prior main CI #41 passed 134/134. Full exact-commit CI required; no main promotion, live migration or deployment yet.
+# Phase 11 — Global Leaderboard — v0.10.0 technical acceptance
 
-CI #42 passed 140/140 (88 unit,32 PostgreSQL,20 browser), audit 0; expanded candidate adds 50-character capacity, exact four-week boundary and next-week exclusion, duplicate reward claim, actual rebirth retention, technical high-level ceiling, public equipment allowlist, suspended account and no-character authorization. Full exact-commit CI required.
+**PASS — development acceptance, not production release (2026-12-03).**
+
+## Evidence
+- Previous main CI #41 (run 47119246306): 134/134 passed.
+- CI #42 (0e489bdfda6ee56a8b54ed6f96b9ce8034675321, run 47129446955, job 144334810442): 88 unit +32 PostgreSQL integration +20 Chromium/API = 140/140; audit 0, typecheck and builds passed.
+- CI #43 (a4bfe95d90362f0889e70fc520cffd64bff3e915, run 47137010155, job 144361754451): 89 unit +33 PostgreSQL integration (parent/subtests) +20 Chromium/API = 142/142. Zero failed or skipped tests; locked dependency install, audit 0 reported vulnerabilities, TypeScript and build passed. Ranking browser case 7.4s; browser suite 2.4m. Full job log retrieved and checked. No failure repair required.
+- Exact CI #43 commit promoted by non-force fast-forward from 7e58fce96da4eb129e5367cd6c1260ed9b8b6df6 (2 commits ahead, 0 behind); verified main ref and tree 162a7f085b01ea4487f6b6fb43d69f37bcbd43b1. Only test CI workflow present, disposable PostgreSQL 17, no deployment or live cloud credentials.
+- Evidence: https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47137010155
+
+## Accepted scope
+Six bilingual boards: level/current EXP tiebreak, current combat power, highest tower floor/time tiebreak, dungeon boss victories, independent power and balanced PvP Elo after a completed match. Weekly metrics: actual credited EXP, recorded peak power, newly cleared floors/time, dungeon boss wins, and net Elo change. UTC Monday boundary (07:00 Vietnam); competition ranking 1,1,3 with UUID for stable display only. No ranking prizes, automatic rating decay, progression reset, paid advantage or login penalty.
+Migration 009 adds weekly power peaks and time-range indexes. Read-only repeatable-read requests, strict board and period allowlist, authenticated character-only access, no writable rank endpoint. Profiles expose approved character statistics and equipped item templates/enhancements only; no account identity, credentials, Gold, inventory UUID or private trade/replay history. Suspended accounts excluded including historical results. Hall of Fame derives joint champions for four completed weeks from durable event history, no worker. Registry supports adding boards; only six implemented.
+CI verifies all six current/weekly boards, UTC boundaries, four-week window and future-week exclusion, real quest reward and concurrent duplicate claim, actual equip/unequip and power peak, actual rebirth retaining weekly EXP and power peak, high-level safe-integer ceiling, 50 distinct character rows and suspension filtering, tied ranking, signed PvP deltas, profile equipment allowlist, no-character/unauthenticated access and denial of direct rank mutation. Historical events and high-level/50-character capacity use disposable fixtures; browser tests real authenticated UI, six selections, weekly switch, profile, Hall, VI/EN/mobile/reload. No changes to EXP formula, gameplay level-cap policy or rarity weights (Eternal 0.001% conditional equipment drop).
+
+## Remaining production gates
+No live Neon migration, Render changes, deployment, paid dependencies or paid resources activated. Standard GitHub runner; actual billing and remaining free allowance unavailable. Main protection not enforced; procedural exact-tested-commit gate. Current level/power rather than lifetime maximum; Hall of Fame is rolling four weeks, not immutable lifetime archive; pre-v9 power peaks cannot be reconstructed, peak only recorded on qualifying mutation. Weekly metrics and public equipped-item visibility are provisional design choices. No actual concurrent 50-player load, physical-device testing, long-term history/aggregation performance or complete production security review. Existing technical safe-integer EXP ceiling corresponds to level 165133; no gameplay cap. Phaser bundle-size and punycode deprecation warnings remain. Backup/restore and migrations 002–009 require separate approval before live use. Phase 12 not started.
+
+Documentation-only update; executable code and tests unchanged.

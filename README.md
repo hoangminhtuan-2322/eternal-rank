@@ -1,6 +1,6 @@
-# ETERNAL RANK v0.10.0 — Global Leaderboard (candidate)
+# ETERNAL RANK v0.10.0 — Global Leaderboard (technical acceptance)
 
-Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons, server-owned loot, quests and sequential tower floors are implemented; asynchronous PvP and marketplace are implemented; crafting and global ranking remain future phases.
+Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons, server-owned loot, quests and sequential tower floors are implemented; asynchronous PvP, marketplace and six global ranking boards are implemented; crafting remains a future phase.
 
 ## Local development
 Node 22 LTS. Run npm ci, npm run check. For a disposable local Postgres 17 database set DATABASE_OWNER_URL (owner only) and run npm run db:migrate. Create a runtime LOGIN role with membership in eternal_app, no owner/superuser powers, and set DATABASE_URL to its connection string. Production URLs must use TLS. Keep all secrets in untracked .env; see .env.example. Never share owner credentials with application server.
@@ -58,5 +58,7 @@ Equipment and whole-lot ore/crystal player sell listings, exact-template/upgrade
 
 Phase 10 [CI #40](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47113192786): 134/134 checks passed. Equipment and ore/crystal lots, durable escrow and receipts, 5% Gold tax, concurrent NPC/market safety. See docs/PHASE10-ACCEPTANCE.md. No live migration or deployment.
 
-## Leaderboard candidate
+## Leaderboard
 Six bilingual all-time and UTC weekly boards, player profiles, four completed weeks of derived Hall of Fame, authoritative current power and durable weekly peak. Migration 009 additive. See docs/PHASE11-DESIGN.md. No live migration or deployment.
+
+Phase 11 [CI #43](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47137010155): 142/142 checks passed. Six all-time/weekly boards, character profiles and four completed weeks of derived Hall of Fame; 50-character capacity and rebirth retention verified. See docs/PHASE11-ACCEPTANCE.md. No live migration or deployment.
