@@ -979,5 +979,92 @@ test('account database integration and authorization',async t=>{
    assert.ok(!(await get('/season/history/1',a.cookie)).json().rows.some((r:any)=>r.id===b.id));
    await owner.query("UPDATE er.users SET status='active' WHERE username='fixture_15'");
   });
+  await app.close();app=await buildApp({db:runtime,origin,secure:true});
+  await t.test('full community boss 3600 HP through 36 actual raids and simultaneous final overkill',async()=>{
+   const {randomUUID}=await import('node:crypto');
+   const {COMMUNITY_HP}=await import('../../packages/game-core/src/season.ts');
+   const actors=[] as {cookie:string;id:string}[];
+   for(let n=17;n<=34;n++){const cookie=await login('fixture_'+n,'127.0.0.'+(140+n));actors.push({cookie,id:(await get('/me',cookie)).json().character.id});}
+   const send=(p:typeof actors[number],path:string,v:object)=>post('/season/'+path,v,p.cookie);
+   const ok=async(p:typeof actors[number],path:string,v:object)=>{const r=await send(p,path,v);assert.equal(r.statusCode,200,r.body);return r.json();};
+   const board=async(p:typeof actors[number])=>{const r=await get('/season',p.cookie);assert.equal(r.statusCode,200,r.body);return r.json();};
+   const initial=await board(actors[0]);assert.equal(initial.window.id,3);assert.equal(initial.boss.hp,COMMUNITY_HP);assert.equal(initial.mine,null);
+   assert.equal((await owner.query('SELECT count(*)::int n FROM er.season_boss WHERE season=3')).rows[0].n,0);
+   const before=await Promise.all(actors.map(async p=>(await get('/progression',p.cookie)).json().profile));
+   const moves=['skill','attack','guard','skill','attack','guard','skill','attack'];
+   let total=0,zero=0,partial=0;
+   for(let wave=0;wave<2;wave++){
+    for(let n=0;n<actors.length;n+=3){
+     const group=actors.slice(n,n+3);
+     const raids=await Promise.all(group.map(p=>ok(p,'raid/start',{requestId:randomUUID()})));
+     assert.ok(raids.every(r=>r.active&&r.state.round===0&&r.state.damage===0));
+     for(let seq=1;seq<=7;seq++){
+      const responses=await Promise.all(group.map((p,k)=>ok(p,'raid/action',{id:raids[k].id,seq,move:moves[seq-1]})));
+      assert.ok(responses.every(r=>r.active&&r.state.round===seq&&r.credited===0));
+     }
+     const commands=raids.map(r=>({id:r.id,seq:8,move:'attack'}));
+     const ended=await Promise.all([...group.map((p,k)=>ok(p,'raid/action',commands[k])),ok(group[0],'raid/action',commands[0])]);
+     assert.deepEqual(ended[0],ended[3]);
+     for(const r of ended.slice(0,3)){assert.equal(r.state.result,'complete');assert.equal(r.state.damage,108);assert.equal(r.state.frames.length,8);assert.equal(r.active,false);assert.ok(r.credited>=0&&r.credited<=108);total+=r.credited;if(r.credited===0)zero++;else if(r.credited<108)partial++;}
+     const hp=(await board(group[0])).boss.hp;assert.equal(hp,COMMUNITY_HP-total);
+    }
+   }
+   assert.equal(total,3600);assert.equal(zero,2);assert.equal(partial,1);
+   const all=await board(actors[0]);assert.equal(all.boss.hp,0);assert.equal(all.rows.length,18);assert.equal(all.rows.reduce((n:number,r:any)=>n+r.damage,0),3600);
+   const ledger=(await owner.query("SELECT count(*)::int n,sum(credited)::int damage,count(*) FILTER(WHERE credited=0)::int zero FROM er.season_raids WHERE season=3 AND state->>'result'='complete'")).rows[0];
+   assert.deepEqual(ledger,{n:36,damage:3600,zero:2});
+   for(let n=0;n<actors.length;n++){const p=actors[n],s=await board(p);assert.equal(s.boss.attempts,2);assert.equal(s.mine.damage,(await owner.query('SELECT sum(credited)::int n FROM er.season_raids WHERE season=3 AND character_id=$1',[p.id])).rows[0].n);assert.deepEqual((await get('/progression',p.cookie)).json().profile,before[n]);}
+   assert.equal((await send(actors[0],'raid/start',{requestId:randomUUID()})).json().error,'BOSS_DEFEATED');
+  });
+  await app.close();app=await buildApp({db:runtime,origin,secure:true});
+  await t.test('multi-season backlog, festival before/after, expired crossover and immutable archives',async()=>{
+   const {randomUUID}=await import('node:crypto');
+   const {DAY_MS}=await import('../../packages/game-core/src/season.ts');
+   const {xpAt}=await import('../../packages/game-core/src/progression.ts');
+   const cookie=await login('fixture_17','127.0.0.201'),id=(await get('/me',cookie)).json().character.id;
+   const other=await login('fixture_18','127.0.0.202');
+   const now=Number((await owner.query('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS ms')).rows[0].ms);
+   const advance=async(days:number)=>{await owner.query('UPDATE er.season_clock SET anchor_ms=$1 WHERE id=1',[now-days*DAY_MS]);};
+   const board=async()=>{const r=await get('/season',cookie);assert.equal(r.statusCode,200,r.body);return r.json();};
+   const send=(path:string,v:object)=>post('/season/'+path,v,cookie);
+   const ok=async(path:string,v:object)=>{const r=await send(path,v);assert.equal(r.statusCode,200,r.body);return r.json();};
+   await advance(91);let s=await board();assert.equal(s.window.id,4);assert.equal(s.boss.hp,3600);assert.equal(s.mine,null);assert.equal(s.boss.attempts,0);assert.ok(s.backlog.some((x:any)=>x.season===3&&x.cosmetic==='raid_frame'));
+   const old=(await owner.query('SELECT * FROM er.season_results WHERE season=3 ORDER BY character_id')).rows;assert.equal(old.length,18);
+   await owner.query('UPDATE er.progression SET exp=$2 WHERE character_id=$1',[id,xpAt(50)]);
+   async function floor(f:number){
+    const r=await post('/progression/battle/start',{weapon:'sword',floor:f},cookie);assert.equal(r.statusCode,200,r.body);const b=r.json(),state={...b.state,player:{x:200,y:240},target:{x:200,y:240},foe:{x:245,y:240},enemyHp:1,enemyReadyAt:b.state.now+100000};
+    await owner.query('UPDATE er.progress_battles SET state=$2 WHERE id=$1',[b.id,JSON.stringify(state)]);
+    const result=await post('/progression/battle/action',{id:b.id,seq:1,command:{kind:'attack',x:245,y:240}},cookie);assert.equal(result.statusCode,200,result.body);assert.equal(result.json().state.outcome,'victory');
+   }
+   await floor(1);s=await board();assert.equal(s.mine.points,3);assert.equal(s.mine.eventWins,0);
+   await advance(114);for(let f=2;f<=6;f++)await floor(f);s=await board();assert.equal(s.mine.points,18);assert.equal(s.mine.eventWins,5);
+   const unfinished=await ok('raid/start',{requestId:randomUUID()});await ok('raid/action',{id:unfinished.id,seq:1,move:'skill'});
+   const before=(await get('/progression',cookie)).json().profile;
+   // Advance simulated season clock in disposable owner DB only, leaving all combat state intact.
+   await advance(121);await app.close();app=await buildApp({db:runtime,origin,secure:true});s=await board();assert.equal(s.window.id,5);assert.equal(s.mine,null);assert.equal(s.boss.hp,3600);assert.equal(s.boss.attempts,0);
+   const expired=await ok('raid/action',{id:unfinished.id,seq:2,move:'attack'});assert.equal(expired.state.result,'expired');assert.equal(expired.credited,0);
+   assert.equal((await board()).boss.hp,3600);assert.deepEqual((await get('/progression',cookie)).json().profile,before);
+   assert.ok(s.backlog.some((x:any)=>x.season===4&&x.cosmetic==='event_aura'));
+   const raid=await ok('raid/start',{requestId:randomUUID()});const moves=['skill','attack','guard','skill','attack','guard','skill','attack'];
+   for(let seq=1;seq<=8;seq++)await ok('raid/action',{id:raid.id,seq,move:moves[seq-1]});
+   assert.equal((await board()).mine.points,10);
+   await advance(211);await app.close();app=await buildApp({db:runtime,origin,secure:true});s=await board();assert.equal(s.window.id,8);assert.equal(s.mine,null);assert.equal(s.boss.hp,3600);
+   for(const n of [3,4,5])assert.ok(s.backlog.some((x:any)=>x.season===n&&x.cosmetic==='participant'));
+   assert.ok(s.backlog.some((x:any)=>x.season===3&&x.cosmetic==='raid_frame'));assert.ok(s.backlog.some((x:any)=>x.season===4&&x.cosmetic==='event_aura'));
+   assert.ok(!s.backlog.some((x:any)=>x.season===5&&x.cosmetic==='raid_frame'));
+   const backlog=s.backlog as {season:number;cosmetic:string}[];
+   assert.equal((await send('claim',{season:5,cosmetic:'raid_frame'})).json().error,'NOT_EARNED');
+   for(const a of backlog){await ok('claim',a);await ok('claim',a);}
+   assert.equal((await board()).backlog.length,0);assert.equal((await board()).owned.length,backlog.length);
+   await ok('style',{kind:'title',season:5,cosmetic:'participant'});await ok('style',{kind:'appearance',season:4,cosmetic:'event_aura'});
+   const profile=(await get('/leaderboard/profile/'+id,other)).json();assert.deepEqual(profile.style,{title_season:5,title:'participant',appearance_season:4,appearance:'event_aura'});
+   await ok('style',{kind:'appearance',season:null,cosmetic:null});assert.equal((await board()).style.appearance,null);
+   const h3=(await get('/season/history/3',cookie)).json(),h4=(await get('/season/history/4',cookie)).json(),h5=(await get('/season/history/5',cookie)).json(),empty=(await get('/season/history/6',cookie)).json();
+   assert.equal(h3.bossDefeated,true);assert.equal(h3.rows.reduce((n:number,r:any)=>n+r.damage,0),3600);assert.equal(h4.bossDefeated,false);assert.equal(h4.rows.find((r:any)=>r.id===id).eventWins,5);assert.equal(h5.rows.find((r:any)=>r.id===id).points,10);assert.deepEqual(empty.rows,[]);
+   assert.deepEqual((await owner.query('SELECT * FROM er.season_results WHERE season=3 ORDER BY character_id')).rows,old);
+   assert.deepEqual((await get('/progression',cookie)).json().profile,before);
+   await assert.rejects(runtime!.query("UPDATE er.season_results SET points=0 WHERE season=3"));
+   await assert.rejects(runtime!.query("DELETE FROM er.season_cosmetics WHERE season=3"));
+  });
  }finally{await app?.close();await runtime?.end();await owner.end();}
 });
