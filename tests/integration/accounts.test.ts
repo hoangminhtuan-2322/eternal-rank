@@ -226,7 +226,7 @@ test('account database integration and authorization',async t=>{
    const state=async(cookie=playerCookie)=>{const r=await get('/economy',cookie);assert.equal(r.statusCode,200,r.body);return r.json();};
    const cmd=(v:object,cookie=playerCookie)=>post('/economy/command',v,cookie);
    assert.equal((await get('/economy')).statusCode,401);
-   const catalog=(await get('/economy/catalog',playerCookie)).json();assert.equal(catalog.items.length,60);assert.equal(catalog.shops.length,6);
+   const catalog=(await get('/economy/catalog',playerCookie)).json();assert.equal(catalog.items.length,94);assert.equal(catalog.shops.length,6);
    let p=await state();assert.equal(p.gold,1460);assert.equal(p.gear.length,0);
    const buy={requestId:randomUUID(),revision:p.revision,action:'buy',item:'staff_0',quantity:1};
    assert.equal((await cmd({...buy,price:1})).statusCode,400);
