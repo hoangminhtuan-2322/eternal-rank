@@ -851,5 +851,52 @@ test('account database integration and authorization',async t=>{
    await assert.rejects(runtime!.query('DELETE FROM er.leaderboard_peaks'));
    await assert.rejects(runtime!.query('UPDATE er.leaderboard_peaks SET period=0'));
   });
+  await app.close();app=await buildApp({db:runtime,origin,secure:true});
+  await t.test('ranking boundary receipts, rebirth retention, safe high level and full community privacy',async()=>{
+   const {randomUUID}=await import('node:crypto');
+   const {xpAt,levelFor,MAX_EXP}=await import('../../packages/game-core/src/progression.ts');
+   const {periodFor,WEEK}=await import('../../packages/game-core/src/quest-tower.ts');
+   const actor=async(n:number)=>{const cookie=await login('fixture_'+n,'127.0.0.'+(100+n));const r=await post('/characters',{name:'Boundary Hero '+n,classId:'ranger'},cookie);assert.equal(r.statusCode,201,r.body);return {cookie,id:r.json().character.id};};
+   const a=await actor(11),b=await actor(12),observer=await login('fixture_13','127.0.0.113');
+   assert.equal((await get('/leaderboard',observer)).statusCode,409);
+   assert.equal((await get('/leaderboard/hall')).statusCode,401);
+   assert.equal((await get('/leaderboard/profile/'+a.id)).statusCode,401);
+   await owner.query('INSERT INTO er.progression(character_id,exp,realm) VALUES($1,$2,4),($3,$4,0) ON CONFLICT(character_id) DO UPDATE SET exp=EXCLUDED.exp,realm=EXCLUDED.realm',[a.id,xpAt(201),b.id,MAX_EXP]);
+   const now=Number((await owner.query('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS ms')).rows[0].ms),start=periodFor('week',now);
+   for(const [ms,exp] of [[start-4*WEEK-1,9000],[start-4*WEEK,2500],[start-1,8000],[start,100],[start+WEEK,1000000]])await owner.query("INSERT INTO er.reward_ledger(character_id,source,source_id,reward,created_at) VALUES($1,'quest',$2,$3,$4)",[a.id,randomUUID(),JSON.stringify({exp}),new Date(ms)]);
+   const board=async(id:string,period='all')=>{const r=await get('/leaderboard?board='+id+'&period='+period,a.cookie);assert.equal(r.statusCode,200,r.body);return r.json();};
+   assert.equal((await board('level')).rows[0].id,b.id);assert.equal((await board('level')).rows[0].score,levelFor(MAX_EXP));assert.ok(levelFor(MAX_EXP)>100000);
+   assert.equal((await board('level','week')).rows.find((r:any)=>r.id===a.id).score,100);
+   await owner.query("INSERT INTO er.quest_counters(character_id,scope,period,metric,amount) VALUES($1,'life',-1,'hunt',1)",[a.id]);
+   const pair=await Promise.all([post('/progression/quests/claim',{questId:'m01',period:-1},a.cookie),post('/progression/quests/claim',{questId:'m01',period:-1},a.cookie)]);
+   for(const r of pair){assert.equal(r.statusCode,200,r.body);assert.equal(r.json().reward.exp,60);}
+   assert.equal((await board('level','week')).rows.find((r:any)=>r.id===a.id).score,160);
+   const before=(await get('/progression',a.cookie)).json().profile;
+   const g=(await owner.query("INSERT INTO er.inventory_gear(character_id,item_id,slot,upgrade) VALUES($1,'sword_0','weapon',3) RETURNING id",[a.id])).rows[0].id;
+   const eq=await post('/economy/command',{requestId:randomUUID(),revision:before.revision,action:'equip',gearId:g},a.cookie);assert.equal(eq.statusCode,200,eq.body);
+   const p=(await get('/progression',a.cookie)).json().profile;
+   const publicProfile=(await get('/leaderboard/profile/'+a.id,b.cookie)).json();assert.deepEqual(publicProfile.equipment,[{itemId:'sword_0',upgrade:3,slot:'weapon'}]);assert.ok(!JSON.stringify(publicProfile).includes(g));
+   const reset=await post('/progression/rebirth',{revision:p.revision},a.cookie);assert.equal(reset.statusCode,200,reset.body);assert.equal(reset.json().profile.level,1);
+   assert.equal((await board('level')).rows.find((r:any)=>r.id===a.id).score,1);
+   assert.equal((await board('level','week')).rows.find((r:any)=>r.id===a.id).score,160);
+   assert.equal((await board('power','week')).rows.find((r:any)=>r.id===a.id).score,p.power);
+   const hall=(await get('/leaderboard/hall',a.cookie)).json();
+   assert.equal(hall.weeks[0].champions.find((x:any)=>x.board==='level').rows.find((r:any)=>r.id===a.id).score,8000);
+   assert.equal(hall.weeks[3].champions.find((x:any)=>x.board==='level').rows.find((r:any)=>r.id===a.id).score,2500);
+   // Remove synthetic future receipt so fixture does not leave impossible future history.
+   await owner.query('DELETE FROM er.reward_ledger WHERE character_id=$1 AND created_at>=to_timestamp($2::double precision/1000)',[a.id,start+WEEK]);
+   // Full-capacity fixture only: existing 50 accounts each have one character.
+   await owner.query("INSERT INTO er.characters(owner_id,name,name_key,class_id) SELECT u.id,'Capacity Hero '||u.slot,'capacity hero '||u.slot,'ranger' FROM er.users u WHERE NOT EXISTS(SELECT 1 FROM er.characters c WHERE c.owner_id=u.id)");
+   assert.equal((await owner.query('SELECT count(*)::int n FROM er.characters')).rows[0].n,50);
+   await owner.query("UPDATE er.users SET status='active' WHERE username='fixture_10'");
+   const full=await board('level');assert.equal(full.rows.length,50);assert.equal(new Set(full.rows.map((r:any)=>r.id)).size,50);
+   assert.ok(full.rows.every((r:any)=>Object.keys(r).sort().join(',')==='classId,id,name,rank,score'));
+   const allPower=await board('power');assert.equal(allPower.rows.length,50);assert.ok(allPower.rows.every((r:any)=>Number.isSafeInteger(r.score)));
+   await owner.query("UPDATE er.users SET status='suspended' WHERE username='fixture_12'");
+   const filtered=await board('level');assert.equal(filtered.rows.length,49);assert.ok(!filtered.rows.some((r:any)=>r.id===b.id));
+   assert.equal((await get('/leaderboard/profile/'+b.id,a.cookie)).statusCode,404);
+   assert.equal((await get('/leaderboard',b.cookie)).statusCode,401);
+   await owner.query("UPDATE er.users SET status='active' WHERE username='fixture_12'");
+  });
  }finally{await app?.close();await runtime?.end();await owner.end();}
 });
