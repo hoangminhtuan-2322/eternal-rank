@@ -24,7 +24,7 @@ test('real hunt progress, quest claim, tower clear and durable bilingual record'
    const now=Number((await owner.query('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS ms')).rows[0].ms);
    const state={...b.state,now,simAt:now,player:{x:200,y:240},target:{x:200,y:240},foe:{x:245,y:240},enemyHp:1,enemyReadyAt:now+100000};
    await owner.query('UPDATE er.progress_battles SET state=$2 WHERE id=$1',[b.id,JSON.stringify(state)]);
-   await expect(hunt.getByTestId('spatial-canvas')).toHaveAttribute('data-enemy-x','245');
+   await expect.poll(async()=>{const canvas=hunt.getByTestId('spatial-canvas');const x=Number(await canvas.getAttribute('data-enemy-x')),y=Number(await canvas.getAttribute('data-enemy-y')),px=Number(await canvas.getAttribute('data-x'));return px===200&&y===240&&x>200&&x<=245;}).toBe(true);await expect(hunt.getByRole('progressbar',{name:'HP quái',exact:true})).toHaveAttribute('aria-valuenow','1');
    await hunt.getByRole('button',{name:'1 · Tấn công bản đồ',exact:true}).click();await expect(hunt.getByTestId('spatial-outcome')).toHaveText('Chiến thắng');return b;
   }
   await win();await expect(first.getByRole('progressbar')).toHaveAttribute('aria-valuenow','1');await expect(first.getByRole('button')).toBeEnabled();await first.getByRole('button',{name:'Nhận thưởng'}).click();await expect(journal.getByTestId('quest-receipt')).toContainText('+60 EXP · +40 Gold');await expect(first.getByRole('button')).toHaveText('Đã nhận');

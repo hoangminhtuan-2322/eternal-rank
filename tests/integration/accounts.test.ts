@@ -20,12 +20,16 @@ test('account database integration and authorization',async t=>{
   await migrate(owner,4);
   const historical=(await owner.query("INSERT INTO er.progress_battles(character_id,state,active,completed_at) VALUES($1,'{\"outcome\":\"victory\"}',false,clock_timestamp()) RETURNING id",[legacy.id])).rows[0].id;
   await owner.query("INSERT INTO er.reward_ledger(character_id,source,source_id,reward) VALUES($1,'battle',$2,'{\"exp\":40,\"gold\":20,\"loot\":{\"gear\":null,\"material\":{\"ore\":2}}}')",[legacy.id,historical]);
+  await migrate(owner,5);
+  await owner.query('UPDATE er.progression SET exp=152100 WHERE character_id=$1',[legacy.id]);
   await migrate(owner);await migrate(owner);
+  assert.equal((await owner.query('SELECT exp FROM er.progression WHERE character_id=$1',[legacy.id])).rows[0].exp,'206100');
+  await owner.query('UPDATE er.progression SET exp=400 WHERE character_id=$1',[legacy.id]);
   assert.deepEqual((await owner.query("SELECT metric,amount FROM er.quest_counters WHERE character_id=$1 AND scope='life' ORDER BY metric",[legacy.id])).rows,[{metric:'hunt',amount:'1'},{metric:'ore',amount:'2'}]);
   assert.equal((await owner.query('SELECT count(*)::int n FROM er.quest_counters WHERE character_id=$1',[legacy.id])).rows[0].n,6);
   await owner.query('DELETE FROM er.quest_counters WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.reward_ledger WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.progress_battles WHERE id=$1',[historical]);
   assert.deepEqual((await owner.query('SELECT exp,gold FROM er.progression WHERE character_id=$1',[legacy.id])).rows[0],{exp:'400',gold:'123'});
-  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2,3,4,5]);
+  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2,3,4,5,6]);
   await owner.query('DELETE FROM er.progression WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.characters WHERE id=$1',[legacy.id]);
   await assert.rejects(bootstrap(owner,'second_admin',password));
   await owner.query("CREATE ROLE er_ci_login LOGIN PASSWORD 'ephemeral-ci-only-password' IN ROLE eternal_app");
@@ -207,7 +211,7 @@ test('account database integration and authorization',async t=>{
    assert.equal(abandoned.statusCode,200,abandoned.body);assert.equal(abandoned.json().state.outcome,'abandoned');assert.equal(abandoned.json().reward,null);
    assert.equal((await owner.query('SELECT count(*)::int n FROM er.reward_ledger WHERE character_id=$1',[cid])).rows[0].n,0);
    // Seed a high-level test character only in isolated PostgreSQL, not through public API.
-   await owner.query("UPDATE er.progression SET exp=980100,gold=110000,attrs=$2,class_xp=400,weapon_xp=$3,skill_xp=$4,unlocked=3 WHERE character_id=$1",[cid,JSON.stringify({strength:12,vitality:20,intellect:5,agility:3}),JSON.stringify({bow:900}),JSON.stringify({bow:400})]);
+   await owner.query("UPDATE er.progression SET exp=2438100,gold=110000,attrs=$2,class_xp=400,weapon_xp=$3,skill_xp=$4,unlocked=3 WHERE character_id=$1",[cid,JSON.stringify({strength:12,vitality:20,intellect:5,agility:3}),JSON.stringify({bow:900}),JSON.stringify({bow:400})]);
    let p=(await get('/progression',second)).json().profile;
    assert.equal(p.level,100);assert.equal(p.points,257);
    const first={revision:p.revision};
@@ -308,7 +312,7 @@ test('account database integration and authorization',async t=>{
    const second=await login('player_two','127.0.0.13'),cid=(await owner.query("SELECT c.id FROM er.characters c JOIN er.users u ON u.id=c.owner_id WHERE u.username='player_two'")).rows[0].id;
    assert.equal((await get('/progression/dungeons')).statusCode,401);
    const locked=await post('/progression/battle/start',{weapon:'sword',boss:'moss_king'},second);assert.equal(locked.json().error,'BOSS_LOCKED');
-   await owner.query('UPDATE er.progression SET exp=152100 WHERE character_id=$1',[cid]);
+   await owner.query('UPDATE er.progression SET exp=206100 WHERE character_id=$1',[cid]);
    assert.equal((await post('/progression/battle/start',{weapon:'sword',boss:'moonfang'},second)).json().error,'BOSS_LOCKED');
    assert.equal((await post('/progression/battle/start',{weapon:'sword',boss:'moss_king',rarity:9},second)).statusCode,400);
    await owner.query("UPDATE er.inventory_materials SET quantity=998 WHERE character_id=$1 AND item_id='ore'",[cid]);
@@ -400,6 +404,14 @@ test('account database integration and authorization',async t=>{
    assert.equal((await owner.query('SELECT count(*)::int n FROM er.tower_clears WHERE character_id=$1',[cid])).rows[0].n,1);
    assert.equal((await owner.query("SELECT count(*)::int n FROM er.reward_ledger WHERE source='battle' AND source_id=$1",[battle.id])).rows[0].n,1);
    await assert.rejects(runtime!.query('DELETE FROM er.tower_clears'));
+  });
+  await t.test('level above 100 persists through account and progression API',async()=>{
+   const {xpAt}=await import('../../packages/game-core/src/progression.ts');
+   const cid=(await owner.query('SELECT id FROM er.characters WHERE owner_id=$1',[playerId])).rows[0].id;
+   await owner.query('UPDATE er.progression SET exp=$2 WHERE character_id=$1',[cid,xpAt(150)]);
+   const p=(await get('/progression',playerCookie)).json().profile;assert.equal(p.level,150);assert.equal(p.exp,xpAt(150));
+   const me=(await get('/me',playerCookie)).json().character;assert.equal(me.level,150);assert.equal(me.exp,String(xpAt(150)));assert.ok(p.points>=0);
+   await assert.rejects(owner.query('UPDATE er.progression SET exp=9007199254740992 WHERE character_id=$1',[cid]));
   });
   await t.test('session rotation, logout, expiration, suspension',async()=>{
    const r=await post('/login',{username:'player_one',password},playerCookie);assert.equal(r.statusCode,200);const fresh=String(r.headers['set-cookie']).split(';')[0];
