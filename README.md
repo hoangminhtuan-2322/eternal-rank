@@ -1,6 +1,6 @@
-# ETERNAL RANK v0.5.0 — Shop & Economy (candidate)
+# ETERNAL RANK v0.5.0 — Shop & Economy (technical acceptance)
 
-Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training combat and spatial Phaser combat are implemented; loot, progression, shop and ranking remain future phases.
+Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory and NPC shops are implemented; live loot, crafting, marketplace and ranking remain future phases.
 
 ## Local development
 Node 22 LTS. Run npm ci, npm run check. For a disposable local Postgres 17 database set DATABASE_OWNER_URL (owner only) and run npm run db:migrate. Create a runtime LOGIN role with membership in eternal_app, no owner/superuser powers, and set DATABASE_URL to its connection string. Production URLs must use TLS. Keep all secrets in untracked .env; see .env.example. Never share owner credentials with application server.
@@ -28,10 +28,12 @@ Open Map Combat after creating a character. Select a weapon and opponent, click/
 
 Phase 04 [CI #15](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47046342767): 63/63 checks passed. See docs/PHASE04-ACCEPTANCE.md for test evidence and remaining production gates.
 
-## Progression and Idle candidate
+## Progression and Idle
 Separate rewarded map hunts persist server-owned battle state and atomically grant EXP, Gold, mastery and zone unlocks. Profile, attributes, realms, optional rebirth and capped idle claims use migration 002. Run migrations only against an isolated local/test database at this stage. Existing training modes remain reward-free. See docs/PHASE05-DESIGN.md; technically accepted; not deployed.
 
 Phase 05 CI #19: 74/74 checks passed. See docs/PHASE05-ACCEPTANCE.md. Migration 002 has been tested only on disposable PostgreSQL; do not apply it to live Neon without the owner's separate approval.
 
-## NPC economy candidate
+## NPC economy
 94 item templates, 10 rarities, 6 shops, inventory, weapon/armor/relic equipment, ore/crystal and guaranteed enhancement +10. All purchases use earned Gold; no paid features. Migration 003 adds inventory and append-only transaction receipts. Test migration only on isolated PostgreSQL; no live migration or deployment. See docs/PHASE06-DESIGN.md.
+
+Phase 06 [CI #24](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47055626705): 84/84 checks passed. Ten rarities; Eternal conditional equipment-drop chance 0.001% (not active loot generation). See docs/PHASE06-ACCEPTANCE.md. Migrations 002 and 003 remain unapproved for live Neon. No deployment.
