@@ -1,6 +1,6 @@
-# ETERNAL RANK v0.8.0 — Marketplace (candidate)
+# ETERNAL RANK v0.9.0 — Marketplace (technical acceptance)
 
-Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons, server-owned loot, quests and sequential tower floors are implemented; crafting, marketplace and ranking remain future phases.
+Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons, server-owned loot, quests and sequential tower floors are implemented; asynchronous PvP and marketplace are implemented; crafting and global ranking remain future phases.
 
 ## Local development
 Node 22 LTS. Run npm ci, npm run check. For a disposable local Postgres 17 database set DATABASE_OWNER_URL (owner only) and run npm run db:migrate. Create a runtime LOGIN role with membership in eternal_app, no owner/superuser powers, and set DATABASE_URL to its connection string. Production URLs must use TLS. Keep all secrets in untracked .env; see .env.example. Never share owner credentials with application server.
@@ -53,5 +53,7 @@ Opt-in asynchronous turn-based duels against player snapshots controlled by AI, 
 
 Phase 09 [CI #36](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47075713232): 125/125 checks passed. Opt-in asynchronous power and balanced arenas, durable ratings and replay; not live multiplayer. See docs/PHASE09-ACCEPTANCE.md. No live migration or deployment.
 
-## Marketplace candidate
+## Marketplace
 Equipment and whole-lot ore/crystal player sell listings, exact-template/upgrade buy orders, 24-hour equipment auctions and targeted equipment direct sale. Gold-only escrow, 5% tax, persistent item/Gold inbox, request receipts and price history. Migration 008 additive; disposable PostgreSQL only. See docs/PHASE10-DESIGN.md. No live migration or deployment.
+
+Phase 10 [CI #40](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47113192786): 134/134 checks passed. Equipment and ore/crystal lots, durable escrow and receipts, 5% Gold tax, concurrent NPC/market safety. See docs/PHASE10-ACCEPTANCE.md. No live migration or deployment.
