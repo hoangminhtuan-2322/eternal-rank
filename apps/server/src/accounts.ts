@@ -29,10 +29,11 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
   });
   api.setErrorHandler((error,req,reply)=>{
    if(error instanceof Rejected)return err(reply,409,'REGISTRATION_REJECTED');
-   if(error.message==='AUTH_BUSY')return err(reply,429,'TRY_LATER');
-   if((error as {code?:string}).code==='23505')return err(reply,409,'CONFLICT');
-   if(error.statusCode&&error.statusCode<500)return err(reply,error.statusCode,'INVALID_INPUT');
-   req.log.error({code:(error as {code?:string}).code||'INTERNAL'},'Account request failed');
+   if(error instanceof Error&&error.message==='AUTH_BUSY')return err(reply,429,'TRY_LATER');
+   const info=error&&typeof error==='object'?error as {code?:unknown;statusCode?:unknown}:{};
+   if(info.code==='23505')return err(reply,409,'CONFLICT');
+   if(typeof info.statusCode==='number'&&Number.isInteger(info.statusCode)&&info.statusCode>=400&&info.statusCode<500)return err(reply,info.statusCode,'INVALID_INPUT');
+   req.log.error({code:typeof info.code==='string'?info.code:'INTERNAL'},'Account request failed');
    return err(reply,503,'DATABASE_UNAVAILABLE');
   });
   api.post('/register',async(req,reply)=>{

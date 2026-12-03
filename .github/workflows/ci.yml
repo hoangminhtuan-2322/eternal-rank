@@ -36,11 +36,8 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - name: Resolve phase 02 dependencies
-        run: npm install --no-audit --no-fund
-      - name: Export lockfile for review
-        run: |
-          node --input-type=module -e 'import fs from "node:fs"; const s=JSON.stringify(JSON.parse(fs.readFileSync("package-lock.json","utf8"))); for(let i=0;i<s.length;i+=900) console.log("ETERNAL_LOCK_"+(i/900)+":"+s.slice(i,i+900)); console.log("ETERNAL_LOCK_END:"+s.length)'
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
       - run: npm run audit:dependencies
       - run: npm run check
       - run: npm run test:db
