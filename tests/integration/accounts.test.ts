@@ -589,5 +589,38 @@ test('account database integration and authorization',async t=>{
    assert.equal((await register('overflow',losing.invite,'127.0.0.9')).statusCode,409);
    assert.equal((await owner.query('SELECT count(*)::int n FROM er.audit_events')).rows[0].n>=8,true);
   });
+  await app.close();app=await buildApp({db:runtime,origin,secure:true});
+  await t.test('five match daily cap counts both roles and both modes; capped defenders excluded',async()=>{
+   const {randomUUID}=await import('node:crypto');
+   // Reuse accounts created by the disposable capacity test, not external accounts.
+   await owner.query('UPDATE er.pvp_profiles SET enabled=false');
+   const players:{cookie:string;id:string}[]=[];
+   for(let n=4;n<=7;n++){
+    const cookie=await login('fixture_'+n,'127.0.0.'+(30+n));
+    const made=await post('/characters',{name:'Cap Hero '+n,classId:'ranger'},cookie);assert.equal(made.statusCode,201,made.body);
+    players.push({cookie,id:made.json().character.id});
+   }
+   const [target,first,...rest]=players;
+   const profile=async(p:typeof target,mode:string,enabled=true)=>{const r=await post('/pvp/profile',{mode,enabled,weapon:'sword',tactic:'attack'},p.cookie);assert.equal(r.statusCode,200,r.body);};
+   const start=(mode:string)=>({requestId:randomUUID(),mode,weapon:'sword'});
+   await profile(target,'balanced');await profile(target,'power');await profile(first,'balanced');
+   const incoming=await post('/pvp/start',start('balanced'),first.cookie);assert.equal(incoming.statusCode,200,incoming.body);
+   assert.equal((await get('/pvp',target.cookie)).json().active.role,'defender');
+   assert.equal((await post('/pvp/abandon',{id:incoming.json().id},first.cookie)).statusCode,200);
+   await profile(first,'power');for(const p of rest){await profile(p,'balanced');await profile(p,'power');}
+   for(const mode of ['balanced','balanced','power','power']){
+    const r=await post('/pvp/start',start(mode),target.cookie);assert.equal(r.statusCode,200,r.body);
+    const ended=await post('/pvp/abandon',{id:r.json().id},target.cookie);assert.equal(ended.statusCode,200,ended.body);assert.equal(ended.json().receipt.defenderDelta,0);
+   }
+   for(const mode of ['balanced','power'])assert.equal((await post('/pvp/start',start(mode),target.cookie)).json().error,'DAILY_CAP');
+   const rows=(await owner.query("SELECT challenger,defender,mode FROM er.pvp_matches WHERE challenger=$1 OR defender=$1",[target.id])).rows;
+   assert.equal(rows.length,5);assert.equal(rows.filter(m=>m.defender===target.id).length,1);
+   const used=new Set(rows.filter(m=>m.mode==='power').map(m=>m.challenger===target.id?m.defender:m.challenger));
+   const remaining=players.slice(1).find(p=>!used.has(p.id))!;assert.ok(remaining);
+   for(const p of players.slice(1))if(p.id!==remaining.id)await profile(p,'power',false);
+   assert.equal((await post('/pvp/start',start('power'),remaining.cookie)).json().error,'NO_OPPONENT');
+   const board=(await get('/pvp',target.cookie)).json();assert.equal(board.history.length,5);assert.equal(board.profiles.find((p:any)=>p.mode==='balanced').rating,976);assert.equal(board.profiles.find((p:any)=>p.mode==='power').rating,976);
+   const me=(await get('/me',target.cookie)).json().character;assert.equal(me.exp,'0');assert.equal(me.gold,'0');
+  });
  }finally{await app?.close();await runtime?.end();await owner.end();}
 });

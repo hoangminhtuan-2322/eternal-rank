@@ -54,3 +54,8 @@ export function ratingDelta(a:number,b:number,result:DuelResult){
  const raw=Math.round(24*(score-expected)),delta=Math.max(-Math.min(a,RATING_MAX-b),Math.min(raw,b,RATING_MAX-a));
  return delta===0?{a:0,b:0}:{a:delta,b:-delta};
 }
+
+export function resultForRole(result:DuelResult,role:'challenger'|'defender'):DuelResult|'opponentAbandoned'|'opponentExpired'{
+ if(role==='challenger')return result;
+ return result==='win'?'loss':result==='loss'?'win':result==='abandoned'?'opponentAbandoned':result==='expired'?'opponentExpired':result;
+}
