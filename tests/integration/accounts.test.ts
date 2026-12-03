@@ -264,6 +264,39 @@ test('account database integration and authorization',async t=>{
    await assert.rejects(runtime!.query('DELETE FROM er.economy_ledger'));
    await assert.rejects(runtime!.query("UPDATE er.inventory_materials SET quantity=-1 WHERE character_id=$1",[c]));
   });
+  await t.test('inventory and wallet caps, concurrent distinct commands, slot replacement and persistent receipts',async()=>{
+   const {randomUUID}=await import('node:crypto');
+   const second=await login('player_two','127.0.0.12');
+   const cid=(await owner.query("SELECT c.id FROM er.characters c JOIN er.users u ON u.id=c.owner_id WHERE u.username='player_two'")).rows[0].id;
+   // Only disposable test fixtures; normal runtime cannot grant itself Gold via HTTP.
+   await owner.query('UPDATE er.progression SET gold=1000 WHERE character_id=$1',[cid]);
+   await owner.query("INSERT INTO er.inventory_gear(character_id,item_id,slot) SELECT $1,'bow_0','weapon' FROM generate_series(1,119)",[cid]);
+   await owner.query("INSERT INTO er.inventory_materials(character_id,item_id,quantity) VALUES($1,'ore',998),($1,'crystal',20)",[cid]);
+   const state=async()=>{const r=await get('/economy',second);assert.equal(r.statusCode,200,r.body);return r.json();};
+   let p=await state();
+   const send=(v:object)=>post('/economy/command',v,second);
+   const cmd=(v:object)=>({requestId:randomUUID(),revision:p.revision,...v});
+   const race=await Promise.all([send(cmd({action:'buy',item:'sword_0',quantity:1})),send(cmd({action:'buy',item:'dagger_0',quantity:1}))]);
+   assert.deepEqual(race.map(r=>r.statusCode).sort(),[200,409]);p=await state();assert.equal(p.gear.length,120);assert.equal(p.gold,900);
+   assert.equal((await send(cmd({action:'buy',item:'staff_0',quantity:1}))).json().error,'BAG_FULL');
+   assert.equal((await send(cmd({action:'buy',item:'ore',quantity:2}))).json().error,'BAG_FULL');
+   const mat=await send(cmd({action:'buy',item:'ore',quantity:1}));assert.equal(mat.statusCode,200,mat.body);p=mat.json().snapshot;assert.equal(p.materials.ore,999);assert.equal(p.gold,880);
+   const one=p.gear[0].id,two=p.gear[1].id;
+   for(const gearId of [one,two]){const r=await send(cmd({action:'equip',gearId}));assert.equal(r.statusCode,200,r.body);p=r.json().snapshot;}
+   assert.deepEqual(p.gear.filter((g:any)=>g.equipped).map((g:any)=>g.id),[two]);
+   await owner.query('UPDATE er.inventory_gear SET upgrade=9 WHERE id=$1',[two]);
+   p=await state();const enhance=cmd({action:'upgrade',gearId:two});const r=await send(enhance);assert.equal(r.statusCode,200,r.body);p=r.json().snapshot;assert.equal(p.gear.find((g:any)=>g.id===two).upgrade,10);assert.equal(p.materials.ore,989);assert.equal(p.materials.crystal,17);assert.equal(p.gold,630);
+   assert.equal((await send(cmd({action:'upgrade',gearId:two}))).json().error,'UPGRADE_CAP');
+   const restarted=await buildApp({db:runtime,origin,secure:true});try{const replay=await restarted.inject({method:'POST',url:'/api/economy/command',payload:enhance,headers:{origin,cookie:second}});assert.equal(replay.statusCode,200,replay.body);assert.deepEqual(replay.json().receipt,r.json().receipt);assert.equal(replay.json().snapshot.gold,630);}finally{await restarted.close();}
+   await owner.query('UPDATE er.progression SET gold=1000000000000 WHERE character_id=$1',[cid]);p=await state();const count=p.gear.length;
+   assert.equal((await send(cmd({action:'sell',gearId:one}))).json().error,'GOLD_CAP');assert.equal((await send(cmd({action:'sellMaterial',item:'ore',quantity:1}))).json().error,'GOLD_CAP');p=await state();assert.equal(p.gear.length,count);assert.equal(p.materials.ore,989);
+   await owner.query('UPDATE er.progression SET gold=100 WHERE character_id=$1',[cid]);p=await state();
+   const sell=cmd({action:'sell',gearId:one});const sales=await Promise.all([send(sell),send(sell)]);for(const result of sales){assert.equal(result.statusCode,200,result.body);assert.equal(result.json().snapshot.gold,140);assert.equal(result.json().snapshot.gear.length,119);}
+   p=await state();const buy=cmd({action:'buy',item:'sword_0',quantity:1});assert.equal((await post('/economy/command',buy,second,'127.0.0.12','https://foreign.invalid')).statusCode,403);
+   const final=await send(buy);assert.equal(final.statusCode,200,final.body);p=final.json().snapshot;assert.equal(p.gold,40);assert.equal(p.gear.length,120);
+   assert.equal((await send(cmd({action:'buy',item:'ore',quantity:3}))).json().error,'NOT_ENOUGH_GOLD');
+   assert.equal((await owner.query('SELECT count(*)::int n FROM er.economy_ledger WHERE character_id=$1',[cid])).rows[0].n,7);
+  });
   await t.test('session rotation, logout, expiration, suspension',async()=>{
    const r=await post('/login',{username:'player_one',password},playerCookie);assert.equal(r.statusCode,200);const fresh=String(r.headers['set-cookie']).split(';')[0];
    assert.equal((await get('/me',playerCookie)).statusCode,401);assert.equal((await get('/me',fresh)).statusCode,200);
