@@ -83,7 +83,7 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
   });
   api.get('/me',async(req,reply)=>{
    const user=await auth(req);if(!user)return err(reply,401,'UNAUTHORIZED');
-   const c=(await db!.query('SELECT c.id,c.name,c.class_id,COALESCE(LEAST(100,1+floor(sqrt(p.exp::numeric/100)))::int,c.level) AS level,COALESCE(p.exp,c.exp) AS exp,COALESCE(p.gold,c.gold) AS gold FROM er.characters c LEFT JOIN er.progression p ON p.character_id=c.id WHERE c.owner_id=$1',[user.id])).rows[0]||null;
+   const c=(await db!.query('SELECT c.id,c.name,c.class_id,CASE WHEN p.character_id IS NULL THEN c.level ELSE LEAST(100,1+floor(sqrt(p.exp::numeric/100)))::int END AS level,COALESCE(p.exp,c.exp) AS exp,COALESCE(p.gold,c.gold) AS gold FROM er.characters c LEFT JOIN er.progression p ON p.character_id=c.id WHERE c.owner_id=$1',[user.id])).rows[0]||null;
    return {user,character:c};
   });
   api.post('/characters',async(req,reply)=>{

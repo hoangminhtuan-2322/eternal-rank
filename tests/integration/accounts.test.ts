@@ -66,7 +66,7 @@ test('account database integration and authorization',async t=>{
    const c=await post('/characters',{name:'Mage One',classId:'elementalist'},playerCookie);assert.equal(c.statusCode,201,c.body);assert.equal(c.json().character.gold,'0');assert.equal(c.json().character.exp,'0');assert.equal(c.json().character.level,1);
    assert.equal((await post('/characters',{name:'Another',classId:'ranger'},playerCookie)).statusCode,409);
    const second=await login('player_two');assert.equal((await post('/characters',{name:'mage one',classId:'ranger'},second)).statusCode,409);
-   assert.equal((await get('/me',playerCookie)).json().character.name,'Mage One');assert.equal((await get('/me',second)).json().character,null);
+   assert.equal((await get('/me',playerCookie)).json().character.name,'Mage One');assert.equal((await get('/me',playerCookie)).json().character.level,1);assert.equal((await get('/me',second)).json().character,null);
    await assert.rejects(runtime!.query('UPDATE er.characters SET gold=999'));
   });
   await t.test('authenticated training rejects forged state and isolates encounters',async()=>{
