@@ -83,7 +83,8 @@ export function installLeaderboard(api:FastifyInstance,db:Db|undefined,auth:(req
    const start=periodFor('week',now),data=await weekly(tx,start,start+WEEK);
    // Deliberate allowlist; no account identifiers, inventory IDs, Gold, credentials, private history or AI defense.
    const {exp,...profile}=p;
-   return {...profile,ranks:boards.map(b=>({board:b.id,all:ranked(allRows(ps,b.id)).find(r=>r.id===p.id)?.rank??null,week:ranked(weekRows(ps,data,b.id,start)).find(r=>r.id===p.id)?.rank??null}))};
+   const style=(await tx.query('SELECT title_season,title,appearance_season,appearance FROM er.season_style WHERE character_id=$1',[p.id])).rows[0]??{title_season:null,title:null,appearance_season:null,appearance:null};
+   return {...profile,style,ranks:boards.map(b=>({board:b.id,all:ranked(allRows(ps,b.id)).find(r=>r.id===p.id)?.rank??null,week:ranked(weekRows(ps,data,b.id,start)).find(r=>r.id===p.id)?.rank??null}))};
   });
  });
  api.get('/leaderboard/hall',(req,reply)=>route(req,reply,async(tx,_viewer,now)=>{

@@ -1,5 +1,6 @@
 import type {FastifyInstance,FastifyRequest,FastifyReply} from 'fastify';
 import {transaction,type Db,type Tx} from './db.ts';
+import {recordSeasonActivity} from './season-activity.ts';
 import {recordPowerPeak} from './leaderboard-peaks.ts';
 import {readGear} from './economy.ts';
 import {grantLoot} from './loot.ts';
@@ -44,6 +45,8 @@ async function grant(tx:Tx,r:Row,source:'battle'|'idle'|'quest',id:string,reward
  if(state?.tower){const elapsed=Math.min(120000,Math.max(0,([...state.events].reverse().find(e=>e.kind==='victory')?.at??state.now)-state.tower.startedAt));await tx.query('INSERT INTO er.tower_clears(character_id,floor,battle_id,elapsed_ms) VALUES($1,$2,$3,$4)',[r.character_id,state.tower.floor,id,elapsed]);}
  else if(state?.dungeon)await tx.query('INSERT INTO er.boss_clears(character_id,boss_id,battle_id) VALUES($1,$2,$3)',[r.character_id,state.dungeon.id,id]);
  if(source!=='quest')await recordQuestMetrics(tx,r.character_id,Number(inserted.rows[0].ms),{hunt:state&&!state.dungeon&&!state.tower?1:0,boss:state?.dungeon&&!state.tower?1:0,tower:state?.tower?1:0,idle:idleMinutes,gear:loot?.gear?1:0,ore:loot?.material.ore??0});
+ if(source==='quest')await recordSeasonActivity(tx,r.character_id,'quest');
+ else if(source==='battle'&&state)await recordSeasonActivity(tx,r.character_id,state.tower?'tower':state.dungeon?'boss':'hunt');
  const saved=await save(tx,r,next);if(loot)saved.gear=await readGear(tx,r.character_id);return {row:saved,reward:actual};
 }
 async function finish(tx:Tx,r:Row,b:Battle,state:SpatialState){

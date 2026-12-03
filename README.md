@@ -1,4 +1,4 @@
-# ETERNAL RANK v0.10.0 — Global Leaderboard (technical acceptance)
+# ETERNAL RANK v0.11.0 — Season & Event (candidate)
 
 Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons, server-owned loot, quests and sequential tower floors are implemented; asynchronous PvP, marketplace and six global ranking boards are implemented; crafting remains a future phase.
 
@@ -62,3 +62,6 @@ Phase 10 [CI #40](https://github.com/hoangminhtuan-2322/eternal-rank/actions/run
 Six bilingual all-time and UTC weekly boards, player profiles, four completed weeks of derived Hall of Fame, authoritative current power and durable weekly peak. Migration 009 additive. See docs/PHASE11-DESIGN.md. No live migration or deployment.
 
 Phase 11 [CI #43](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47137010155): 142/142 checks passed. Six all-time/weekly boards, character profiles and four completed weeks of derived Hall of Fame; 50-character capacity and rebirth retention verified. See docs/PHASE11-ACCEPTANCE.md. No live migration or deployment.
+
+## Season & Event candidate
+Consecutive 30-day seasons, separate season score, final-seven-day festival, normalized turn-based shared-HP community boss, durable season archives and cosmetic-only claims/vanity. No progression reset. Migration 010 additive; isolated PostgreSQL only. See docs/PHASE12-DESIGN.md. No live migration or deployment.

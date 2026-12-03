@@ -25,6 +25,7 @@ test('account database integration and authorization',async t=>{
   await migrate(owner,6);
   await migrate(owner,7);
   await migrate(owner,8);
+  await migrate(owner,9);
   await migrate(owner);await migrate(owner);
   assert.equal((await owner.query('SELECT exp FROM er.progression WHERE character_id=$1',[legacy.id])).rows[0].exp,'206100');
   await owner.query('UPDATE er.progression SET exp=400 WHERE character_id=$1',[legacy.id]);
@@ -32,7 +33,7 @@ test('account database integration and authorization',async t=>{
   assert.equal((await owner.query('SELECT count(*)::int n FROM er.quest_counters WHERE character_id=$1',[legacy.id])).rows[0].n,6);
   await owner.query('DELETE FROM er.quest_counters WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.reward_ledger WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.progress_battles WHERE id=$1',[historical]);
   assert.deepEqual((await owner.query('SELECT exp,gold FROM er.progression WHERE character_id=$1',[legacy.id])).rows[0],{exp:'400',gold:'123'});
-  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2,3,4,5,6,7,8,9]);
+  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2,3,4,5,6,7,8,9,10]);
   await owner.query('DELETE FROM er.progression WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.characters WHERE id=$1',[legacy.id]);
   await assert.rejects(bootstrap(owner,'second_admin',password));
   await owner.query("CREATE ROLE er_ci_login LOGIN PASSWORD 'ephemeral-ci-only-password' IN ROLE eternal_app");
@@ -841,7 +842,7 @@ test('account database integration and authorization',async t=>{
     for(const mode of ['pvp_power','pvp_balanced']){const v=await board(mode,period);assert.equal(v.rows.find((r:any)=>r.id===a.id).score,period==='all'?988:-12);assert.equal(v.rows.find((r:any)=>r.id===b.id).score,period==='all'?1000:0);}
    }
    const profile=await get('/leaderboard/profile/'+a.id,b.cookie);assert.equal(profile.statusCode,200,profile.body);const p=profile.json();assert.equal(p.level,1200);assert.equal(p.power,current);assert.equal(p.ranks.length,6);assert.deepEqual(p.equipment,[]);
-   assert.deepEqual(Object.keys(p).sort(),['id','name','classId','level','power','realm','rebirth','tower','towerMs','boss','pvpPower','pvpBalanced','equipment','ranks'].sort());
+   assert.deepEqual(Object.keys(p).sort(),['id','name','classId','level','power','realm','rebirth','tower','towerMs','boss','pvpPower','pvpBalanced','equipment','style','ranks'].sort());
    assert.equal((await get('/leaderboard/profile/'+c.id,b.cookie)).statusCode,404);
    assert.equal((await get('/leaderboard/profile/not-a-uuid',b.cookie)).statusCode,400);
    assert.equal((await post('/leaderboard',{board:'level',score:9999},b.cookie)).statusCode,404);
@@ -897,6 +898,86 @@ test('account database integration and authorization',async t=>{
    assert.equal((await get('/leaderboard/profile/'+b.id,a.cookie)).statusCode,404);
    assert.equal((await get('/leaderboard',b.cookie)).statusCode,401);
    await owner.query("UPDATE er.users SET status='active' WHERE username='fixture_12'");
+  });
+  await app.close();app=await buildApp({db:runtime,origin,secure:true});
+  await t.test('season reward receipts, festival milestones, community raid concurrency, archive and cosmetic claims',async()=>{
+   const {randomUUID}=await import('node:crypto');
+   const {xpAt}=await import('../../packages/game-core/src/progression.ts');
+   const {DAY_MS,SEASON_MS,ATTEMPT_CAP}=await import('../../packages/game-core/src/season.ts');
+   const actor=async(n:number)=>{const cookie=await login('fixture_'+n,'127.0.0.'+(120+n));return {cookie,id:(await get('/me',cookie)).json().character.id};};
+   const a=await actor(14),b=await actor(15),c=await actor(16);
+   for(const p of [a,b,c])await owner.query('INSERT INTO er.progression(character_id,exp,gold) VALUES($1,$2,1000) ON CONFLICT(character_id) DO UPDATE SET exp=EXCLUDED.exp,gold=1000',[p.id,xpAt(50)]);
+   // Move only the disposable owner clock anchor into the festival window.
+   const now=Number((await owner.query('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS ms')).rows[0].ms);
+   await owner.query('UPDATE er.season_clock SET anchor_ms=$1 WHERE id=1',[now-24*DAY_MS]);
+   const board=async(p:typeof a)=>{const r=await get('/season',p.cookie);assert.equal(r.statusCode,200,r.body);return r.json();};
+   const send=(p:typeof a,path:string,v:object)=>post('/season/'+path,v,p.cookie);
+   const ok=async(p:typeof a,path:string,v:object)=>{const r=await send(p,path,v);assert.equal(r.statusCode,200,r.body);return r.json();};
+   const init=await board(a);assert.equal(init.window.id,1);assert.equal(init.window.end-init.window.start,SEASON_MS);assert.ok(init.asOf>=init.window.eventStart);assert.equal(init.mine,null);
+   assert.equal((await get('/season')).statusCode,401);
+   assert.equal((await send(a,'claim',{season:1,cosmetic:'participant'})).statusCode,400);
+   assert.equal((await send(a,'raid/start',{requestId:randomUUID(),damage:3600})).statusCode,400);
+   assert.equal((await post('/season/raid/start',{requestId:randomUUID()},a.cookie,'127.0.0.134','https://foreign.invalid')).statusCode,403);
+   // Each of five new floors uses a real terminal command from an isolated near-victory fixture.
+   for(let floor=1;floor<=5;floor++){
+    const r=await post('/progression/battle/start',{weapon:'sword',floor},a.cookie);assert.equal(r.statusCode,200,r.body);const fight=r.json();
+    const state={...fight.state,player:{x:200,y:240},target:{x:200,y:240},foe:{x:245,y:240},enemyHp:1,enemyReadyAt:fight.state.now+100000};
+    await owner.query('UPDATE er.progress_battles SET state=$2 WHERE id=$1',[fight.id,JSON.stringify(state)]);
+    const cmd={id:fight.id,seq:1,command:{kind:'attack',x:245,y:240}};
+    const pair=await Promise.all([post('/progression/battle/action',cmd,a.cookie),post('/progression/battle/action',cmd,a.cookie)]);
+    for(const r of pair){assert.equal(r.statusCode,200,r.body);assert.equal(r.json().state.outcome,'victory');}
+    assert.deepEqual(pair[0].json().reward,pair[1].json().reward);
+   }
+   let progress=(await board(a)).mine;assert.equal(progress.points,15);assert.equal(progress.eventWins,5);
+   await owner.query("INSERT INTO er.quest_counters(character_id,scope,period,metric,amount) VALUES($1,'life',-1,'hunt',1) ON CONFLICT DO NOTHING",[a.id]);
+   const q={questId:'m01',period:-1};
+   for(const r of await Promise.all([post('/progression/quests/claim',q,a.cookie),post('/progression/quests/claim',q,a.cookie)]))assert.equal(r.statusCode,200,r.body);
+   progress=(await board(a)).mine;assert.equal(progress.points,17);assert.equal(progress.eventWins,5);
+   const before=(await get('/progression',a.cookie)).json().profile;
+   // Seed only remaining shared HP, then both actors fight the full normalized eight rounds.
+   await owner.query('INSERT INTO er.season_boss(season,hp) VALUES(1,150)');
+   const start={requestId:randomUUID()},starts=await Promise.all([ok(a,'raid/start',start),ok(a,'raid/start',start)]);
+   assert.equal(starts[0].id,starts[1].id);assert.equal((await board(a)).boss.attempts,1);
+   const ar=starts[0],br=await ok(b,'raid/start',{requestId:randomUUID()});
+   assert.equal((await send(b,'raid/action',{id:ar.id,seq:1,move:'attack'})).statusCode,404);
+   assert.equal((await send(a,'raid/action',{id:ar.id,seq:1,move:'skill',damage:999999})).statusCode,400);
+   assert.equal((await send(a,'raid/action',{id:ar.id,seq:2,move:'skill'})).json().error,'STALE_ACTION');
+   const sequence=['skill','attack','guard','skill','attack','guard','skill','attack'];
+   for(let n=0;n<7;n++){const [x,y]=await Promise.all([ok(a,'raid/action',{id:ar.id,seq:n+1,move:sequence[n]}),ok(b,'raid/action',{id:br.id,seq:n+1,move:sequence[n]})]);assert.equal(x.state.round,n+1);assert.equal(y.state.round,n+1);}
+   const finishA={id:ar.id,seq:8,move:'attack'},finishB={id:br.id,seq:8,move:'attack'};
+   const result=await Promise.all([ok(a,'raid/action',finishA),ok(b,'raid/action',finishB),ok(a,'raid/action',finishA)]);
+   assert.equal(result[0].credited,result[2].credited);assert.equal(result[0].credited+result[1].credited,150);assert.ok(result[0].credited>0&&result[1].credited>0);
+   assert.equal((await board(a)).boss.hp,0);assert.equal((await board(b)).mine.damage,result[1].credited);
+   assert.equal((await send(c,'raid/start',{requestId:randomUUID()})).json().error,'BOSS_DEFEATED');
+   assert.deepEqual((await get('/progression',a.cookie)).json().profile,before);
+   // Equal standings fixture verifies shared first rank and stable immutable archive.
+   await owner.query('UPDATE er.season_scores SET points=1000000 WHERE season=1 AND character_id=ANY($1::uuid[])',[[a.id,b.id]]);
+   assert.equal((await board(a)).mine.rank,1);assert.equal((await board(b)).mine.rank,1);
+   await owner.query('UPDATE er.season_clock SET anchor_ms=$1 WHERE id=1',[now-61*DAY_MS]);
+   const rolled=await board(a);assert.equal(rolled.window.id,3);assert.equal(rolled.mine,null);assert.equal(rolled.boss.hp,3600);
+   assert.deepEqual(new Set(rolled.backlog.filter((x:any)=>x.season===1).map((x:any)=>x.cosmetic)),new Set(['participant','champion','event_aura','raid_frame']));
+   assert.deepEqual((await get('/progression',a.cookie)).json().profile,before);
+   const hist=(await get('/season/history/1',a.cookie)).json();assert.equal(hist.bossDefeated,true);assert.equal(hist.rows.find((r:any)=>r.id===a.id).rank,1);assert.equal(hist.rows.find((r:any)=>r.id===b.id).rank,1);
+   assert.equal((await get('/season/history/3',a.cookie)).statusCode,400);
+   assert.equal((await send(c,'claim',{season:1,cosmetic:'champion'})).json().error,'NOT_EARNED');
+   assert.equal((await send(a,'style',{kind:'title',season:1,cosmetic:'champion'})).json().error,'NOT_OWNED');
+   const title={season:1,cosmetic:'champion'},claims=await Promise.all([ok(a,'claim',title),ok(a,'claim',title)]);assert.deepEqual(claims[0],claims[1]);
+   for(const cosmetic of ['participant','event_aura','raid_frame'])await ok(a,'claim',{season:1,cosmetic});
+   await ok(a,'style',{kind:'title',season:1,cosmetic:'champion'});await ok(a,'style',{kind:'appearance',season:1,cosmetic:'raid_frame'});
+   const styled=(await get('/leaderboard/profile/'+a.id,b.cookie)).json();assert.deepEqual(styled.style,{title_season:1,title:'champion',appearance_season:1,appearance:'raid_frame'});
+   assert.deepEqual((await get('/progression',a.cookie)).json().profile,before);
+   assert.equal((await board(a)).backlog.length,0);assert.equal((await board(a)).owned.length,4);
+   assert.equal((await owner.query('SELECT count(*)::int n FROM er.season_cosmetics WHERE character_id=$1',[a.id])).rows[0].n,4);
+   // Attempts do not reset daily; abandoned or expired attempts do not damage boss.
+   for(let n=0;n<ATTEMPT_CAP;n++){const r=await ok(c,'raid/start',{requestId:randomUUID()});if(n===0){await owner.query("UPDATE er.season_raids SET deadline=clock_timestamp()-interval '1 second' WHERE id=$1",[r.id]);const ended=await ok(c,'raid/action',{id:r.id,seq:1,move:'attack'});assert.equal(ended.state.result,'expired');}else{const ended=await ok(c,'raid/abandon',{id:r.id});assert.equal(ended.state.result,'abandoned');assert.equal(ended.credited,0);}}
+   assert.equal((await send(c,'raid/start',{requestId:randomUUID()})).json().error,'ATTEMPT_CAP');assert.equal((await board(c)).boss.hp,3600);assert.equal((await board(c)).mine,null);
+   assert.deepEqual((await get('/season/history/1',a.cookie)).json(),hist);
+   await assert.rejects(runtime!.query('DELETE FROM er.season_results'));
+   await assert.rejects(runtime!.query('UPDATE er.season_archives SET boss_defeated=false'));
+   await assert.rejects(runtime!.query('UPDATE er.season_clock SET anchor_ms=0'));
+   await owner.query("UPDATE er.users SET status='suspended' WHERE username='fixture_15'");
+   assert.ok(!(await get('/season/history/1',a.cookie)).json().rows.some((r:any)=>r.id===b.id));
+   await owner.query("UPDATE er.users SET status='active' WHERE username='fixture_15'");
   });
  }finally{await app?.close();await runtime?.end();await owner.end();}
 });
