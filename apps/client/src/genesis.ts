@@ -1,24 +1,50 @@
 import Phaser from 'phaser';
-class GenesisScene extends Phaser.Scene {
-  constructor(private readonly onReady: () => void) { super('Genesis'); }
-  create() {
-    const g = this.add.graphics();
-    g.fillGradientStyle(0x111a35,0x24244e,0x4c5e86,0x344b70,1).fillRect(0,0,800,360);
-    g.fillStyle(0xffe2b1,1).fillCircle(603,93,43);
-    g.fillStyle(0x686d9f,1).fillTriangle(0,282,180,72,345,282).fillTriangle(255,282,480,92,699,282);
-    g.fillStyle(0x394a70,1).fillTriangle(0,330,140,180,340,330).fillTriangle(400,330,660,140,800,330);
-    g.fillStyle(0x1c334a,1).fillRect(0,305,800,55);
-    g.fillStyle(0x243e53,1).fillEllipse(400,318,700,80);
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    for(let i=0;i<16;i++) {
-      const x=(i*137+31)%800, y=(i*67+22)%280;
-      const star=this.add.circle(x,y, i%3===0?2:1,0xfbe1bb,.7);
-      if(!reduced) this.tweens.add({targets:star,y:y-12,alpha:.2,duration:1800+i*110,yoyo:true,repeat:-1});
-    }
-    this.game.events.once(Phaser.Core.Events.POST_RENDER, this.onReady);
+import {WORLD,VIEW,obstacles,move,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
+import {drawTerrain,drawProp,createHero} from './world-art.ts';
+export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas'};
+export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;onFrame:(value:Telemetry)=>void;onReady:()=>void};
+class GenesisScene extends Phaser.Scene{
+ private hero!:ReturnType<typeof createHero>;
+ private motes:Phaser.GameObjects.Arc[]=[];
+ private position:Point;
+ private lastReport=-1000;
+ private gait=0;
+ private frames=0;
+ private sampleStart=0;
+ private measuredFps=0;
+ constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
+ create(){
+  drawTerrain(this);for(const o of obstacles)drawProp(this,o);
+  this.hero=createHero(this,this.options.kind);
+  this.hero.root.setPosition(this.position.x,this.position.y).setDepth(this.position.y);
+  this.cameras.main.setBounds(0,0,WORLD.width,WORLD.height);
+  const c=cameraFor(this.position);this.cameras.main.setScroll(c.x,c.y);
+  this.cameras.main.startFollow(this.hero.root,true,1,1);
+  if(!this.options.settings.reduced&&this.options.settings.quality==='high'){
+   for(let i=0;i<36;i++){const x=100+(i*137)%1400,y=80+(i*173)%940;
+    this.motes.push(this.add.circle(x,y,1.5+i%3*.4,i%2?0xc5f6b7:0xf7e1a1,.65).setDepth(3000));
+   }
   }
+  this.game.events.once(Phaser.Core.Events.POST_RENDER,this.options.onReady);
+ }
+ update(time:number,delta:number){
+  const next=move(this.position,this.options.input(),delta);
+  const dx=next.x-this.position.x,dy=next.y-this.position.y,moving=Math.abs(dx)+Math.abs(dy)>.001;
+  this.position=next;this.hero.root.setPosition(next.x,next.y).setDepth(next.y);
+  if(dx!==0)this.hero.body.scaleX=dx<0?-1:1;
+  const animate=!this.options.settings.reduced;
+  this.gait=moving&&animate?this.gait+Math.min(delta,50)*.016:0;
+  const swing=Math.sin(this.gait)*.35;this.hero.left.rotation=swing;this.hero.right.rotation=-swing;
+  this.hero.body.y=animate?(moving?-Math.abs(Math.sin(this.gait))*3:Math.sin(time*.003)*1.2):0;
+  for(let i=0;i<this.motes.length;i++){const m=this.motes[i];m.y=80+(i*173)%940+Math.sin(time*.001+i)*9;m.alpha=.4+Math.sin(time*.002+i)*.25;}
+  if(!this.sampleStart)this.sampleStart=time;
+  this.frames++;if(time-this.sampleStart>=1000){this.measuredFps=Math.round(this.frames*1000/(time-this.sampleStart));this.frames=0;this.sampleStart=time;}
+  if(time-this.lastReport>=160){
+   this.lastReport=time;const camera=cameraFor(next);
+   this.options.onFrame({x:Math.round(next.x*10)/10,y:Math.round(next.y*10)/10,cameraX:Math.round(camera.x),cameraY:Math.round(camera.y),fps:this.measuredFps,moving,particles:this.motes.length,renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas'});
+  }
+ }
 }
-
-export function mountGenesis(parent: HTMLDivElement, onReady:()=>void) {
- return new Phaser.Game({type:Phaser.AUTO,parent,width:800,height:360,backgroundColor:'#11182b',scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[new GenesisScene(onReady)]});
+export function mountGenesis(parent:HTMLDivElement,options:WorldOptions){
+ return new Phaser.Game({type:options.settings.quality==='low'?Phaser.CANVAS:Phaser.AUTO,parent,width:VIEW.width,height:VIEW.height,backgroundColor:'#254d49',render:{antialias:options.settings.quality==='high',roundPixels:true},fps:{target:60,limit:options.settings.fps,smoothStep:false},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[new GenesisScene(options)]});
 }

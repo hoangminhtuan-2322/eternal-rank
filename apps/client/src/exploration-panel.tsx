@@ -1,0 +1,84 @@
+import {useEffect,useRef,useState,type KeyboardEvent,type PointerEvent} from 'react';
+import type {Locale} from '../../../packages/shared/src/config.ts';
+import {WORLD,VIEW,obstacles,keyDirection,parseSettings,type GraphicsSettings,type Direction,type HeroClass,type Point} from '../../../packages/game-core/src/exploration.ts';
+import type {Telemetry} from './genesis.ts';
+export type Avatar={name:string;class_id:string;level:number;exp:string;gold:string};
+const strings={
+ vi:{title:'Thánh địa Khởi Nguyên',subtitle:'Khu khám phá thử nghiệm · không tính tiến trình',guest:'Nhân vật thử nghiệm',guide:'Chạm vào sân chơi, dùng WASD hoặc phím mũi tên. Trên điện thoại, giữ nút hướng để di chuyển.',stage:'Khu vực điều khiển nhân vật',settings:'Đồ họa & hiệu năng',fps:'Giới hạn FPS',auto:'Theo màn hình',quality:'Chất lượng',high:'Cao · hiệu ứng',low:'Tiết kiệm · Canvas',reduced:'Giảm chuyển động',reset:'Về điểm xuất phát',map:'Bản đồ',health:'HP',mana:'Mana',preview:'Chỉ số HP / Mana minh họa, chưa có chiến đấu',level:'Cấp',gold:'Gold',exp:'EXP',weapon:'Vũ khí hiển thị',sword:'Đại kiếm',bow:'Cung',staff:'Trượng phép',skills:'Kỹ năng — mở ở giai đoạn chiến đấu',slots:'Vị trí trang bị',main:'Tay chính',off:'Tay phụ',armor:'Giáp',empty:'Chưa mở',up:'Lên',down:'Xuống',left:'Trái',right:'Phải',loading:'Đang tải thế giới',failed:'Không thể tải thế giới. Hãy thử lại.',retry:'Tải lại thế giới',fpsReading:'FPS đo tại thiết bị',local:'Vị trí chỉ lưu trong phiên khám phá cục bộ; không gửi lên máy chủ.',classPreview:'Chọn mẫu nhân vật',berserker:'Cuồng chiến binh',ranger:'Cung thủ',elementalist:'Pháp sư nguyên tố'},
+ en:{title:'Origin Sanctuary',subtitle:'Exploration preview · no progression rewards',guest:'Preview hero',guide:'Focus the playfield, use WASD or arrow keys. On mobile, hold a direction button.',stage:'Character playfield',settings:'Graphics & performance',fps:'FPS limit',auto:'Display rate',quality:'Quality',high:'High · effects',low:'Economy · Canvas',reduced:'Reduced motion',reset:'Return to spawn',map:'Map',health:'HP',mana:'Mana',preview:'Illustrative HP / Mana; combat not implemented',level:'Level',gold:'Gold',exp:'EXP',weapon:'Visual weapon',sword:'Greatsword',bow:'Bow',staff:'Staff',skills:'Skills — unlocked in combat phase',slots:'Equipment slots',main:'Main hand',off:'Off hand',armor:'Armor',empty:'Not unlocked',up:'Up',down:'Down',left:'Left',right:'Right',loading:'Loading world',failed:'World could not start. Try again.',retry:'Reload world',fpsReading:'Measured device FPS',local:'Position stays in the local exploration session; it is not sent to the server.',classPreview:'Preview hero class',berserker:'Berserker',ranger:'Ranger',elementalist:'Elementalist'}
+} as const;
+function loadSettings(){const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;try{return parseSettings(JSON.parse(localStorage.getItem('er.graphics.v1')||'null'),reduced);}catch{return parseSettings(null,reduced);}}
+const initial:Telemetry={x:WORLD.spawn.x,y:WORLD.spawn.y,cameraX:400,cameraY:410,fps:0,moving:false,particles:0,renderer:'canvas'};
+const arrows:Record<Direction,string>={up:'↑',down:'↓',left:'←',right:'→'};
+const validClass=(v:string):HeroClass=>v==='ranger'||v==='elementalist'?v:'berserker';
+export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|null}){
+ const t=strings[locale];
+ const [settings,setSettings]=useState(loadSettings);
+ const [previewClass,setPreviewClass]=useState<HeroClass>('berserker');
+ const kind=avatar?validClass(avatar.class_id):previewClass;
+ const [generation,setGeneration]=useState(0);
+ const [status,setStatus]=useState<'loading'|'ready'|'unavailable'>('loading');
+ const [telemetry,setTelemetry]=useState<Telemetry>(initial);
+ const [active,setActive]=useState<Direction[]>([]);
+ const host=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null);
+ const position=useRef<Point>({...WORLD.spawn});
+ const keys=useRef(new Map<string,Direction>()),pointers=useRef(new Map<number,Direction>());
+ const input=useRef(new Set<Direction>());
+ function sync(){input.current=new Set([...keys.current.values(),...pointers.current.values()]);setActive([...input.current]);}
+ function clear(){keys.current.clear();pointers.current.clear();sync();}
+ useEffect(()=>{try{localStorage.setItem('er.graphics.v1',JSON.stringify(settings));}catch{}},[settings]);
+ useEffect(()=>{
+  const release=(e:globalThis.KeyboardEvent)=>{if(keys.current.delete(e.code))sync();};
+  const hidden=()=>{if(document.hidden)clear();};
+  window.addEventListener('keyup',release);window.addEventListener('blur',clear);document.addEventListener('visibilitychange',hidden);
+  return()=>{window.removeEventListener('keyup',release);window.removeEventListener('blur',clear);document.removeEventListener('visibilitychange',hidden);};
+ },[]);
+ useEffect(()=>{
+  const parent=host.current;if(!parent)return;
+  clear();setStatus('loading');
+  let disposed=false;let game:{destroy(removeCanvas:boolean):void}|undefined;
+  // Isolate canvas nodes so asynchronous Phaser destruction cannot remove a replacement.
+  const mount=document.createElement('div');mount.className='worldMount';parent.appendChild(mount);
+  const timeout=window.setTimeout(()=>{if(!disposed)setStatus('unavailable');},12000);
+  import('./genesis.ts').then(({mountGenesis})=>{
+   if(disposed)return;
+   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,onFrame:value=>{if(!disposed){position.current={x:value.x,y:value.y};setTelemetry(value);}},onReady:()=>{if(!disposed){clearTimeout(timeout);setStatus('ready');}}});
+  }).catch(()=>{if(!disposed){clearTimeout(timeout);setStatus('unavailable');}});
+  return()=>{disposed=true;clearTimeout(timeout);game?.destroy(true);mount.remove();};
+ },[kind,settings,generation]);
+ function keyDown(e:KeyboardEvent<HTMLDivElement>){
+  if(e.target!==stage.current)return;
+  const direction=keyDirection(e.key);if(!direction)return;e.preventDefault();keys.current.set(e.code,direction);sync();
+ }
+ function touchDown(e:PointerEvent<HTMLButtonElement>,direction:Direction){
+  if(e.button!==0&&e.pointerType==='mouse')return;
+  e.preventDefault();stage.current?.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,direction);sync();
+ }
+ function touchEnd(e:PointerEvent<HTMLButtonElement>){if(pointers.current.delete(e.pointerId))sync();}
+ const visualWeapon=kind==='berserker'?t.sword:kind==='ranger'?t.bow:t.staff;
+ return <section className="exploration" aria-label={t.title}>
+  <div className="worldHeader"><div><span className="eyebrow">01 / ORIGIN REALM</span><h2>{t.title}</h2><p>{t.subtitle}</p></div><span className="worldTag">EXPLORATION · LOCAL</span></div>
+  <div className="worldLayout">
+   <div className="playArea">
+    <div className="worldStage" ref={stage} tabIndex={0} aria-label={t.stage} onKeyDown={keyDown} onBlur={clear} onPointerDown={()=>stage.current?.focus({preventScroll:true})}>
+     <div className="scene" ref={host} data-scene={status} data-x={telemetry.x} data-y={telemetry.y} data-camera-x={telemetry.cameraX} data-camera-y={telemetry.cameraY} data-moving={String(telemetry.moving)} data-particles={telemetry.particles} data-renderer={telemetry.renderer} data-fps-limit={settings.fps} aria-hidden="true"/>
+     {status!=='ready'&&<div className="worldOverlay">{status==='loading'?t.loading:t.failed}{status==='unavailable'&&<button onClick={()=>setGeneration(x=>x+1)}>{t.retry}</button>}</div>}
+     <div className="worldCompass" aria-hidden="true">✦ N</div>
+    </div>
+    <div className="controlDeck"><div className="dpad" aria-label={t.stage}>{(['up','left','down','right'] as Direction[]).map(d=><button key={d} className={'direction '+d} aria-label={t[d]} aria-pressed={active.includes(d)} onPointerDown={e=>touchDown(e,d)} onPointerUp={touchEnd} onPointerCancel={touchEnd} onLostPointerCapture={touchEnd} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();keys.current.set(e.code,d);sync();}}} onBlur={clear}>{arrows[d]}</button>)}</div><div className="controlText"><p>{t.guide}</p><button onClick={()=>{position.current={...WORLD.spawn};setGeneration(x=>x+1);}}>{t.reset}</button></div></div>
+   </div>
+   <aside className="worldSide">
+    <div className="heroHud"><span className="eyebrow">HERO / STATUS</span><strong>{avatar?.name||t.guest}</strong><span>{t[kind]} · {t.level} {avatar?.level??1}</span>
+     <div className="hudBar hp" aria-label={t.health+' 100/100'}><span>{t.health} 100 / 100</span></div>
+     <div className="hudBar mana" aria-label={t.mana+' 50/50'}><span>{t.mana} 50 / 50</span></div>
+     <small>{t.preview}</small><div className="hudNumbers"><span>{t.exp} <b>{avatar?.exp??'0'}</b></span><span>{t.gold} <b>{avatar?.gold??'0'}</b></span></div>
+    </div>
+    <div className="mapCard"><strong>{t.map}</strong><svg viewBox="0 0 1600 1100" role="img" aria-label={t.map}><rect width="1600" height="1100" rx="40" fill="#254d49"/><path d="M800 0 V1100" stroke="#a9a88a" strokeWidth="80"/><ellipse cx="800" cy="330" rx="185" ry="140" fill="#7d9381"/>{obstacles.map((o,i)=><circle key={i} cx={o.x} cy={o.y} r={o.r} fill={o.kind==='tree'?'#173f38':'#a3d2cd'}/>)}<rect x={telemetry.cameraX} y={telemetry.cameraY} width={VIEW.width} height={VIEW.height} stroke="#f6dba3" strokeWidth="10" fill="none"/><circle cx={telemetry.x} cy={telemetry.y} r="27" fill="#fff4bd" stroke="#172233" strokeWidth="8"/></svg><small data-testid="world-fps">{t.fpsReading}: {telemetry.fps||'—'} · {telemetry.renderer.toUpperCase()}</small></div>
+    {!avatar&&<label className="worldField">{t.classPreview}<select value={previewClass} onChange={e=>setPreviewClass(validClass(e.target.value))}>{(['berserker','ranger','elementalist'] as const).map(c=><option key={c} value={c}>{t[c]}</option>)}</select></label>}
+   </aside>
+  </div>
+  <div className="worldBottom"><div className="slotPanel"><span className="eyebrow">{t.skills}</span><div className="slotRow">{['1','2','3','4','R'].map(n=><span key={n} aria-label={t.empty+' '+n}>{n}<small>◇</small></span>)}</div></div><div className="slotPanel"><span className="eyebrow">{t.slots}</span><div className="slotRow gear"><span>{t.main}<small>{visualWeapon}</small></span><span>{t.off}<small>{t.empty}</small></span><span>{t.armor}<small>{t.empty}</small></span></div></div></div>
+  <details className="worldSettings"><summary>{t.settings}</summary><div className="settingGrid"><label className="worldField">{t.fps}<select value={settings.fps} onChange={e=>setSettings(s=>parseSettings({...s,fps:Number(e.target.value)}))}><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="120">120 FPS</option><option value="0">{t.auto}</option></select></label><label className="worldField">{t.quality}<select value={settings.quality} onChange={e=>setSettings(s=>parseSettings({...s,quality:e.target.value}))}><option value="high">{t.high}</option><option value="low">{t.low}</option></select></label><label className="motionToggle"><input type="checkbox" checked={settings.reduced} onChange={e=>setSettings(s=>({...s,reduced:e.target.checked}))}/>{t.reduced}</label></div></details>
+  <p className="localNotice">{t.local}</p>
+ </section>;
+}

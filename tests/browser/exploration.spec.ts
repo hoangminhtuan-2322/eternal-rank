@@ -1,0 +1,48 @@
+import {test,expect} from '@playwright/test';
+import type {Page} from '@playwright/test';
+const scene=(page:Page)=>page.locator('[data-scene]');
+async function ready(page:Page){await expect(scene(page)).toHaveAttribute('data-scene','ready',{timeout:15000});await expect(scene(page).locator('canvas')).toHaveCount(1);}
+async function coord(page:Page,axis:'x'|'y'|'camera-x'|'camera-y'){return Number(await scene(page).getAttribute('data-'+axis));}
+test('WASD, camera follow, key release and focus loss',async({page})=>{
+ await page.goto('/');await ready(page);
+ const stage=page.getByLabel('Khu vực điều khiển nhân vật',{exact:true}).first();
+ await stage.focus();const x=await coord(page,'x'),camera=await coord(page,'camera-x');
+ await page.keyboard.down('d');await expect.poll(()=>coord(page,'x')).toBeGreaterThan(x+35);await page.keyboard.up('d');
+ await expect(scene(page)).toHaveAttribute('data-moving','false');expect(await coord(page,'camera-x')).toBeGreaterThan(camera);
+ const stopped=await coord(page,'x');await page.waitForTimeout(350);expect(await coord(page,'x')).toBe(stopped);
+ const y=await coord(page,'y');await page.keyboard.down('w');await expect.poll(()=>coord(page,'y')).toBeLessThan(y-20);
+ await page.getByRole('button',{name:'EN',exact:true}).focus();
+ await expect(scene(page)).toHaveAttribute('data-moving','false');await page.keyboard.up('w');
+ const stoppedY=await coord(page,'y');await page.waitForTimeout(350);expect(await coord(page,'y')).toBe(stoppedY);
+});
+test('mobile pointer controls move and stop, no horizontal overflow',async({page})=>{
+ await page.setViewportSize({width:360,height:780});await page.goto('/');await ready(page);
+ const button=page.getByRole('button',{name:'Phải',exact:true});await button.scrollIntoViewIfNeeded();
+ const box=(await button.boundingBox())!;const x=await coord(page,'x');
+ await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
+ await expect.poll(()=>coord(page,'x')).toBeGreaterThan(x+30);await page.mouse.up();await expect(scene(page)).toHaveAttribute('data-moving','false');
+ const stopped=await coord(page,'x');await page.waitForTimeout(300);expect(await coord(page,'x')).toBe(stopped);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});
+test('graphics options change renderer, effects and FPS limit; persist on reload',async({page})=>{
+ await page.goto('/');await ready(page);await page.getByText('Đồ họa & hiệu năng',{exact:true}).click();
+ await page.getByLabel('Giảm chuyển động').uncheck();await ready(page);
+ await expect(scene(page)).toHaveAttribute('data-particles','36');
+ await page.getByLabel('Chất lượng',{exact:true}).selectOption('low');await ready(page);
+ await expect(scene(page)).toHaveAttribute('data-renderer','canvas');await expect(scene(page)).toHaveAttribute('data-particles','0');
+ await page.getByLabel('Giới hạn FPS').selectOption('30');await ready(page);
+ await expect(scene(page)).toHaveAttribute('data-fps-limit','30');await expect(page.getByTestId('world-fps')).toContainText(/\d+ · CANVAS/,{timeout:8000});
+ await page.getByLabel('Giảm chuyển động').check();await ready(page);
+ await page.reload();await ready(page);await page.getByText('Đồ họa & hiệu năng',{exact:true}).click();
+ await expect(page.getByLabel('Giới hạn FPS')).toHaveValue('30');await expect(page.getByLabel('Chất lượng',{exact:true})).toHaveValue('low');await expect(page.getByLabel('Giảm chuyển động')).toBeChecked();
+});
+test('preview classes, reset spawn and localized HUD; no gameplay writes',async({page})=>{
+ const writes:string[]=[];page.on('request',r=>{if(r.method()!=='GET'&&r.method()!=='OPTIONS')writes.push(r.url());});
+ await page.goto('/');await ready(page);
+ await page.getByLabel('Chọn mẫu nhân vật').selectOption('ranger');await ready(page);await expect(page.getByText('Cung',{exact:true})).toBeVisible();
+ await page.getByLabel('Chọn mẫu nhân vật').selectOption('elementalist');await ready(page);await expect(page.getByText('Trượng phép',{exact:true})).toBeVisible();
+ const stage=page.getByLabel('Khu vực điều khiển nhân vật',{exact:true}).first();await stage.focus();await page.keyboard.down('ArrowDown');await expect.poll(()=>coord(page,'y')).toBeGreaterThan(680);await page.keyboard.up('ArrowDown');
+ await page.getByRole('button',{name:'Về điểm xuất phát'}).click();await ready(page);await expect.poll(()=>coord(page,'y')).toBe(650);
+ await page.getByRole('button',{name:'EN',exact:true}).click();await expect(page.getByRole('heading',{name:'Origin Sanctuary'})).toBeVisible();await expect(page.getByText('Staff',{exact:true})).toBeVisible();
+ expect(writes).toEqual([]);
+});

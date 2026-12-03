@@ -16,8 +16,9 @@ async function api<T>(path:string,data?:object):Promise<T>{
  if(!response.ok)throw Error(payload?.error||'NETWORK');
  return payload as T;
 }
-export function AccountPanel({locale}:{locale:Locale}){
+export function AccountPanel({locale,onCharacter}:{locale:Locale;onCharacter:(character:Character|null)=>void}){
  const t=labels[locale];const [profile,setProfile]=useState<Profile|null>(null);const [mode,setMode]=useState<'login'|'register'>('login');const [username,setUsername]=useState('');const [password,setPassword]=useState('');const [invite,setInvite]=useState('');const [name,setName]=useState('');const [classId,setClassId]=useState<'berserker'|'ranger'|'elementalist'>('berserker');const [busy,setBusy]=useState(false);const [checking,setChecking]=useState(true);const [error,setError]=useState<ErrorCode|null>(null);const [notice,setNotice]=useState<'registered'|'revoked'|'copied'|'copyFailed'|null>(null);const [issued,setIssued]=useState<{id:string;invite:string}|null>(null);
+ useEffect(()=>{onCharacter(profile?.character??null);},[profile,onCharacter]);
  function fail(e:unknown){const code=e instanceof Error?e.message:'NETWORK';setError(Object.hasOwn(t.errors,code)?code as ErrorCode:'NETWORK');if(code==='UNAUTHORIZED'){setProfile(null);setIssued(null);}}
  useEffect(()=>{let active=true;api<Profile>('/me').then(p=>{if(active)setProfile(p);}).catch(e=>{if(active&&e.message!=='UNAUTHORIZED')fail(e);}).finally(()=>{if(active)setChecking(false);});return()=>{active=false;};},[]);
  async function perform(work:()=>Promise<void>){if(busy)return;setBusy(true);setError(null);setNotice(null);try{await work();}catch(e){fail(e);}finally{setBusy(false);}}

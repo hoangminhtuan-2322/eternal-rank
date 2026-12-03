@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {WORLD,VIEW,obstacles,move,canStand,cameraFor,keyDirection,parseSettings,type Direction} from '../packages/game-core/src/exploration.ts';
+const dirs=(...v:Direction[])=>new Set(v);
+const distance=(a:{x:number;y:number},b:{x:number;y:number})=>Math.hypot(a.x-b.x,a.y-b.y);
+test('spawn is valid and world uses stable collision geometry',()=>{assert.ok(canStand(WORLD.spawn));for(const o of obstacles)assert.equal(canStand(o),false);assert.ok(!canStand({x:NaN,y:100}));});
+test('cardinal and diagonal movement same speed',()=>{const a=move(WORLD.spawn,dirs('right'),20),b=move(WORLD.spawn,dirs('right','up'),20);assert.ok(Math.abs(distance(a,WORLD.spawn)-distance(b,WORLD.spawn))<.0001);assert.ok(a.x>WORLD.spawn.x);assert.ok(b.y<WORLD.spawn.y);});
+test('invalid delta and opposite keys do not move; long frame capped',()=>{for(const dt of [NaN,-1,Infinity,0])assert.deepEqual(move(WORLD.spawn,dirs('right'),dt),WORLD.spawn);assert.deepEqual(move(WORLD.spawn,dirs('right','left'),30),WORLD.spawn);assert.deepEqual(move(WORLD.spawn,dirs('right'),5000),move(WORLD.spawn,dirs('right'),50));});
+test('world edges clamp movement',()=>{const p={x:WORLD.radius,y:100};assert.deepEqual(move(p,dirs('left'),40),p);assert.deepEqual(move({x:WORLD.width-WORLD.radius,y:100},dirs('right'),40),{x:WORLD.width-WORLD.radius,y:100});});
+test('collision blocks a pillar and slides tangentially',()=>{const o=obstacles.find(o=>o.kind==='pillar')!;const p={x:o.x-o.r-WORLD.radius,y:o.y};assert.ok(canStand(p));assert.deepEqual(move(p,dirs('right'),50),p);const q=move(p,dirs('right','down'),50);assert.equal(q.x,p.x);assert.ok(q.y>p.y);assert.ok(canStand(q));});
+test('camera clamps to world and follows center',()=>{assert.deepEqual(cameraFor({x:0,y:0}),{x:0,y:0});assert.deepEqual(cameraFor({x:WORLD.width,y:WORLD.height}),{x:WORLD.width-VIEW.width,y:WORLD.height-VIEW.height});assert.deepEqual(cameraFor(WORLD.spawn),{x:400,y:410});});
+test('key mapping and graphics preferences reject invalid values',()=>{assert.equal(keyDirection('W'),'up');assert.equal(keyDirection('ArrowLeft'),'left');assert.equal(keyDirection('Enter'),undefined);assert.deepEqual(parseSettings({fps:999,quality:'ultra',reduced:'bad'},true),{fps:60,quality:'high',reduced:true});assert.deepEqual(parseSettings({fps:30,quality:'low',reduced:false}),{fps:30,quality:'low',reduced:false});});
