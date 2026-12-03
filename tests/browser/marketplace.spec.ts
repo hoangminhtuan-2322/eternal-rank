@@ -22,7 +22,19 @@ test('real marketplace listing, purchase, delivery, seller payout and reload',as
   const shop=page.getByRole('region',{name:'Kho đồ & cửa hàng NPC',exact:true});await shop.getByRole('button',{name:'Mở cửa hàng',exact:true}).click();await expect(shop.getByTestId('gear-row')).toHaveCount(1);await expect(shop.getByTestId('gear-row')).toContainText('+2');
   await useBrowserActor(page,seller);await page.reload();await open();
   await expect(panel.getByTestId('market-credit')).toContainText('190 Gold');await panel.getByTestId('market-credit').getByRole('button',{name:'Nhận Gold',exact:true}).click();await expect(panel.getByTestId('market-gold')).toHaveText('190');await expect(panel.getByTestId('market-credit')).toHaveCount(0);
-  await expect(panel.getByTestId('market-history')).toHaveCount(1);await page.getByRole('button',{name:'EN',exact:true}).click();await expect(page.getByRole('region',{name:'Player marketplace',exact:true})).toBeVisible();
+  await expect(panel.getByTestId('market-history')).toHaveCount(1);
+  await owner.query("INSERT INTO er.inventory_materials(character_id,item_id,quantity) VALUES($1,'ore',8)",[seller.id]);
+  await panel.getByRole('button',{name:'Đồng bộ chợ'}).click();
+  await panel.getByLabel('Tạo lệnh',{exact:true}).selectOption('sellMaterial');
+  await panel.getByLabel('Mẫu trang bị',{exact:true}).selectOption('ore');await panel.getByLabel('Số lượng',{exact:true}).fill('5');await panel.getByLabel('Giá Gold',{exact:true}).fill('100');
+  const lotResponse=page.waitForResponse(r=>r.url().endsWith('/api/marketplace/command')&&r.request().method()==='POST');await panel.getByRole('button',{name:'Tạo lệnh',exact:true}).click();const lotR=await lotResponse;expect(lotR.status()).toBe(200);const lot=(await lotR.json()).receipt.orderId;
+  await useBrowserActor(page,buyer);await page.reload();await open();
+  await panel.getByTestId('market-order-'+lot).getByRole('button',{name:'Mua ngay',exact:true}).click();await expect(panel.getByTestId('market-gold')).toHaveText('700');
+  await panel.getByTestId('market-delivery').getByRole('button',{name:'Nhận nguyên liệu',exact:true}).click();await expect(panel.getByTestId('market-delivery')).toHaveCount(0);
+  await expect(panel.getByTestId('market-history')).toHaveCount(2);
+  expect((await owner.query("SELECT quantity FROM er.inventory_materials WHERE character_id=$1 AND item_id='ore'",[buyer.id])).rows[0].quantity).toBe(5);
+  expect((await owner.query("SELECT quantity FROM er.inventory_materials WHERE character_id=$1 AND item_id='ore'",[seller.id])).rows[0].quantity).toBe(3);
+  await page.getByRole('button',{name:'EN',exact:true}).click();await expect(page.getByRole('region',{name:'Player marketplace',exact:true})).toBeVisible();
   await page.setViewportSize({width:360,height:780});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   const g=(await owner.query('SELECT character_id,upgrade FROM er.inventory_gear WHERE id=$1',[gear])).rows;expect(g).toEqual([{character_id:buyer.id,upgrade:2}]);expect((await owner.query('SELECT count(*)::int n FROM er.market_trades WHERE order_id=$1',[order])).rows[0].n).toBe(1);
  }finally{await owner.end();}

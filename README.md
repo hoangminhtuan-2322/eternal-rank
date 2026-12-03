@@ -54,4 +54,4 @@ Opt-in asynchronous turn-based duels against player snapshots controlled by AI, 
 Phase 09 [CI #36](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47075713232): 125/125 checks passed. Opt-in asynchronous power and balanced arenas, durable ratings and replay; not live multiplayer. See docs/PHASE09-ACCEPTANCE.md. No live migration or deployment.
 
 ## Marketplace candidate
-Equipment-only player sell listings, exact-template/upgrade buy orders, 24-hour auctions and targeted direct sale. Gold-only escrow, 5% tax, persistent item/Gold inbox, request receipts and price history. Migration 008 additive; disposable PostgreSQL only. See docs/PHASE10-DESIGN.md. No live migration or deployment.
+Equipment and whole-lot ore/crystal player sell listings, exact-template/upgrade buy orders, 24-hour equipment auctions and targeted equipment direct sale. Gold-only escrow, 5% tax, persistent item/Gold inbox, request receipts and price history. Migration 008 additive; disposable PostgreSQL only. See docs/PHASE10-DESIGN.md. No live migration or deployment.

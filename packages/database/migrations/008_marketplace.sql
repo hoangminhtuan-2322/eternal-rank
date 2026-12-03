@@ -2,9 +2,11 @@ CREATE TABLE er.market_assets (
  id uuid PRIMARY KEY,
  character_id uuid NOT NULL REFERENCES er.characters(id),
  item_id text NOT NULL,
- slot text NOT NULL CHECK(slot IN ('weapon','armor','relic')),
+ slot text NOT NULL CHECK(slot IN ('weapon','armor','relic','material')),
+ quantity integer NOT NULL DEFAULT 1 CHECK(quantity BETWEEN 1 AND 99),
  upgrade integer NOT NULL CHECK(upgrade BETWEEN 0 AND 10),
  ready boolean NOT NULL DEFAULT false,
+ CHECK((slot='material' AND item_id IN ('ore','crystal') AND upgrade=0) OR (slot<>'material' AND item_id NOT IN ('ore','crystal') AND quantity=1)),
  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 -- @split
@@ -16,6 +18,8 @@ CREATE TABLE er.market_orders (
  kind text NOT NULL CHECK(kind IN ('sell','buy','auction','direct')),
  item_id text NOT NULL,
  upgrade integer NOT NULL CHECK(upgrade BETWEEN 0 AND 10),
+ quantity integer NOT NULL DEFAULT 1 CHECK(quantity BETWEEN 1 AND 99),
+ CHECK((item_id IN ('ore','crystal') AND upgrade=0 AND kind IN ('sell','buy')) OR (item_id NOT IN ('ore','crystal') AND quantity=1)),
  asset_id uuid,
  target_id uuid REFERENCES er.characters(id),
  bidder_id uuid REFERENCES er.characters(id),
@@ -42,6 +46,8 @@ CREATE TABLE er.market_trades (
  asset_id uuid NOT NULL,
  item_id text NOT NULL,
  upgrade integer NOT NULL CHECK(upgrade BETWEEN 0 AND 10),
+ quantity integer NOT NULL DEFAULT 1 CHECK(quantity BETWEEN 1 AND 99),
+ CHECK((item_id IN ('ore','crystal') AND upgrade=0 AND kind IN ('sell','buy')) OR (item_id NOT IN ('ore','crystal') AND quantity=1)),
  price bigint NOT NULL CHECK(price BETWEEN 20 AND 1000000000000),
  tax bigint NOT NULL CHECK(tax>0 AND tax<price),
  kind text NOT NULL CHECK(kind IN ('sell','buy','auction','direct')),
