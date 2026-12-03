@@ -9,7 +9,8 @@ export const spatialWeapons:Record<WeaponId,{range:number;speed:number;radius:nu
 export type SpatialCommand={kind:'move'|'attack'|'skill';x:number;y:number}|{kind:'guard'};
 export type SpatialEvent={id:number;kind:'attack'|'skill'|'hit'|'enemy_hit'|'enemy_shot'|'miss'|'guard'|'victory'|'defeat'|'draw'|'abandon';x:number;y:number;at:number;amount?:number;tx?:number;ty?:number};
 export type Shot={id:number;owner:'hero'|'enemy';x:number;y:number;vx:number;vy:number;remaining:number;radius:number;power:number};
-export type SpatialState={kind:HeroClass;weapon:WeaponId;enemy:EnemyId;player:Point;target:Point;foe:Point;hp:number;maxHp:number;mana:number;maxMana:number;enemyHp:number;enemyMaxHp:number;outcome:'active'|'victory'|'defeat'|'draw'|'abandoned';seq:number;now:number;simAt:number;deadline:number;nextActionAt:number;skillReadyAt:number;guardUntil:number;enemyReadyAt:number;manaAt:number;eventId:number;shotId:number;events:SpatialEvent[];shots:Shot[]};
+export type CombatBonuses={hp:number;mana:number;attack:number;skill:number;armor:number;resist:number};
+export type SpatialState={bonuses?:CombatBonuses;usedSkill?:boolean;kind:HeroClass;weapon:WeaponId;enemy:EnemyId;player:Point;target:Point;foe:Point;hp:number;maxHp:number;mana:number;maxMana:number;enemyHp:number;enemyMaxHp:number;outcome:'active'|'victory'|'defeat'|'draw'|'abandoned';seq:number;now:number;simAt:number;deadline:number;nextActionAt:number;skillReadyAt:number;guardUntil:number;enemyReadyAt:number;manaAt:number;eventId:number;shotId:number;events:SpatialEvent[];shots:Shot[]};
 export function validPoint(p:unknown):p is Point{if(!p||typeof p!=='object')return false;const v=p as Point;return Number.isFinite(v.x)&&Number.isFinite(v.y)&&v.x>=0&&v.x<=ARENA.width&&v.y>=0&&v.y<=ARENA.height;}
 export function parseCommand(v:unknown):SpatialCommand|null{
  if(!v||typeof v!=='object'||Array.isArray(v))return null;
@@ -30,9 +31,9 @@ function walk(p:Point,target:Point,speed:number):Point{const d=dist(p,target);if
 function copy(s:SpatialState):SpatialState{return {...s,player:{...s.player},foe:{...s.foe},target:{...s.target},shots:s.shots.map(p=>({...p})),events:[...s.events]};}
 function ev(s:SpatialState,kind:SpatialEvent['kind'],p:Point,at:number,amount?:number,target?:Point){s.events=[...s.events,{id:++s.eventId,kind,x:p.x,y:p.y,at,...(amount===undefined?{}:{amount}),...(target?{tx:target.x,ty:target.y}:{})}].slice(-24);}
 function end(s:SpatialState,result:SpatialState['outcome'],at:number){s.outcome=result;s.shots=[];ev(s,result==='abandoned'?'abandon':result as 'victory'|'defeat'|'draw',s.player,at);}
-export function createSpatial(kind:HeroClass,weapon:WeaponId,enemy:EnemyId,now:number):SpatialState{
+export function createSpatial(kind:HeroClass,weapon:WeaponId,enemy:EnemyId,now:number,bonuses?:CombatBonuses):SpatialState{
  if(!Number.isSafeInteger(now)||now<0)throw Error('Invalid clock');const h=createCombat(kind,weapon,enemy),player={x:175,y:240};
- return {kind,weapon,enemy,player,target:{...player},foe:{x:605,y:240},hp:h.hp,maxHp:h.maxHp,mana:h.mana,maxMana:h.maxMana,enemyHp:h.enemyHp,enemyMaxHp:h.enemyMaxHp,outcome:'active',seq:0,now,simAt:now,deadline:now+COMBAT_DURATION,nextActionAt:now,skillReadyAt:now,guardUntil:0,enemyReadyAt:now+ai[enemy].interval,manaAt:now+2000,eventId:0,shotId:0,events:[],shots:[]};
+ return {kind,weapon,enemy,...(bonuses?{bonuses,usedSkill:false}:{}),player,target:{...player},foe:{x:605,y:240},hp:h.hp+(bonuses?.hp??0),maxHp:h.maxHp+(bonuses?.hp??0),mana:h.mana+(bonuses?.mana??0),maxMana:h.maxMana+(bonuses?.mana??0),enemyHp:h.enemyHp,enemyMaxHp:h.enemyMaxHp,outcome:'active',seq:0,now,simAt:now,deadline:now+COMBAT_DURATION,nextActionAt:now,skillReadyAt:now,guardUntil:0,enemyReadyAt:now+ai[enemy].interval,manaAt:now+2000,eventId:0,shotId:0,events:[],shots:[]};
 }
 function hit(s:SpatialState,owner:Shot['owner'],power:number,at:number){
  if(owner==='hero'){const n=Math.min(s.enemyHp,power);s.enemyHp-=n;ev(s,'hit',s.foe,at,n);if(!s.enemyHp)end(s,'victory',at);}
@@ -44,7 +45,7 @@ function simulate(s:SpatialState,at:number){
  const e=ai[s.enemy],en=trainingEnemies[s.enemy],h=armor[s.kind];
  if(dist(s.foe,s.player)>e.range*.82)s.foe=walk(s.foe,s.player,e.speed*ARENA.step/1000);
  if(dist(s.foe,s.player)<=e.range&&at>=s.enemyReadyAt){
-  s.enemyReadyAt=at+e.interval;const power=damage(en.power,en.damage,h.armor,h.resist);
+  s.enemyReadyAt=at+e.interval;const power=damage(en.power,en.damage,h.armor+(s.bonuses?.armor??0),h.resist+(s.bonuses?.resist??0));
   if(s.enemy==='training_sentinel'){shoot(s,'enemy',s.foe,s.player,245,270,10,power);ev(s,'enemy_shot',s.foe,at,undefined,s.player);}
   else hit(s,'enemy',power,at);
  }
@@ -78,9 +79,9 @@ export function commandSpatial(prev:SpatialState,raw:unknown,now:number):{ok:boo
  if(skill&&now<s.skillReadyAt)return fail('COOLDOWN');if(skill&&s.mana<w.manaCost)return fail('NO_MANA');
  const d=dist(s.player,c);if(d<1)return fail('INVALID_INPUT');if(p.speed&&s.shots.length>=32)return fail('ACTION_WAIT');
  const endpoint={x:s.player.x+(c.x-s.player.x)/d*p.range,y:s.player.y+(c.y-s.player.y)/d*p.range};
- const en=trainingEnemies[s.enemy],power=damage(skill?w.skillPower:w.power,w.damage,en.armor,en.resist);
+ const en=trainingEnemies[s.enemy],power=damage((skill?w.skillPower:w.power)+(s.bonuses?.attack??0)+(skill?(s.bonuses?.skill??0):0),w.damage,en.armor,en.resist);
  s.seq++;s.nextActionAt=now+(skill?Math.max(650,ATTACK_MS[s.weapon]):ATTACK_MS[s.weapon]);
- if(skill){s.mana-=w.manaCost;s.skillReadyAt=now+w.cooldown*1500;}
+ if(skill){if(s.bonuses)s.usedSkill=true;s.mana-=w.manaCost;s.skillReadyAt=now+w.cooldown*1500;}
  ev(s,c.kind,s.player,now,undefined,endpoint);
  if(p.speed)shoot(s,'hero',s.player,c,p.speed,p.range,p.radius+(skill?4:0),power);
  else{const t=segmentCircle(s.player,endpoint,s.foe,16+p.radius+(skill?8:0)),blocked=Math.min(...pillars.map(o=>segmentCircle(s.player,endpoint,o,o.r)??Infinity));if(t!==null&&t<blocked)hit(s,'hero',power,now);else ev(s,'miss',endpoint,now);}

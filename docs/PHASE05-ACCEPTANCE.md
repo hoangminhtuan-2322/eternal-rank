@@ -1,0 +1,2 @@
+# Phase 05 — candidate
+Prior main CI #16 succeeded. Migration v2, durable rewards, progression and idle UI implemented on feature branch. Acceptance pending observed full locked CI on exact candidate commit. Do not apply migration to live Neon, deploy or promote main until verification. Actual device and 50-concurrent-player load, production migration/backup and balance are later gates. No live data changes.

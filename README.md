@@ -1,4 +1,4 @@
-# ETERNAL RANK v0.3.0 — Combat & Weapon (technical acceptance)
+# ETERNAL RANK v0.4.0 — Progression & Idle (candidate)
 
 Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training combat and spatial Phaser combat are implemented; loot, progression, shop and ranking remain future phases.
 
@@ -27,3 +27,6 @@ After signing in and creating a character, select one of eight loaned weapons an
 Open Map Combat after creating a character. Select a weapon and opponent, click/tap the map or use WASD/arrow steps; keys 1–3 attack, skill and guard. Server validates movement and aim and simulates projectiles, pillars, enemy pursuit and damage. Map mode uses a separate memory-only practice encounter, no EXP/Gold. It is not open-world multiplayer combat. Phase 04 is technically accepted; no deployment.
 
 Phase 04 [CI #15](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47046342767): 63/63 checks passed. See docs/PHASE04-ACCEPTANCE.md for test evidence and remaining production gates.
+
+## Progression and Idle candidate
+Separate rewarded map hunts persist server-owned battle state and atomically grant EXP, Gold, mastery and zone unlocks. Profile, attributes, realms, optional rebirth and capped idle claims use migration 002. Run migrations only against an isolated local/test database at this stage. Existing training modes remain reward-free. See docs/PHASE05-DESIGN.md; candidate is not deployed or accepted.

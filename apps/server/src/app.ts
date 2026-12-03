@@ -12,7 +12,7 @@ export async function buildApp(options:{db?:Db;origin?:string;secure?:boolean;lo
  app.get('/ready',async(_req,reply)=>{
   reply.header('Cache-Control','no-store');
   if(!options.db)return reply.code(503).send({status:'not-configured'});
-  try{const r=await options.db.query('SELECT version FROM er.schema_migrations WHERE version=1');return r.rowCount?{status:'ready'}:reply.code(503).send({status:'not-ready'});}
+  try{const r=await options.db.query('SELECT version FROM er.schema_migrations WHERE version=2');return r.rowCount?{status:'ready'}:reply.code(503).send({status:'not-ready'});}
   catch{return reply.code(503).send({status:'not-ready'});}
  });
  installAccounts(app,options.db,origin,options.secure??false);

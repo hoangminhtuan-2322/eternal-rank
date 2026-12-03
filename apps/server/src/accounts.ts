@@ -3,6 +3,7 @@ import { transaction,type Db } from './db.ts';
 import { installTraining } from './training.ts';
 import { installActiveTraining } from './active-training.ts';
 import { installSpatialTraining } from './spatial-training.ts';
+import {installProgression} from './progression.ts';
 import { hashPassword,verifyPassword,randomToken,tokenHash,isToken,username,passwordOk,characterName } from './crypto.ts';
 class Rejected extends Error{}
 const cookieName='er_session';
@@ -42,6 +43,7 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
   installTraining(api,db,auth);
   installActiveTraining(api,db,auth);
   installSpatialTraining(api,db,auth);
+  installProgression(api,db,auth);
   api.post('/register',async(req,reply)=>{
    if(limited(req,'register',6))return err(reply,429,'TRY_LATER');
    const data=body(req),name=username(data.username),password=data.password,invite=data.invite;
@@ -81,7 +83,7 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
   });
   api.get('/me',async(req,reply)=>{
    const user=await auth(req);if(!user)return err(reply,401,'UNAUTHORIZED');
-   const c=(await db!.query('SELECT id,name,class_id,level,exp,gold FROM er.characters WHERE owner_id=$1',[user.id])).rows[0]||null;
+   const c=(await db!.query('SELECT c.id,c.name,c.class_id,COALESCE(LEAST(100,1+floor(sqrt(p.exp::numeric/100)))::int,c.level) AS level,COALESCE(p.exp,c.exp) AS exp,COALESCE(p.gold,c.gold) AS gold FROM er.characters c LEFT JOIN er.progression p ON p.character_id=c.id WHERE c.owner_id=$1',[user.id])).rows[0]||null;
    return {user,character:c};
   });
   api.post('/characters',async(req,reply)=>{

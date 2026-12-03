@@ -1,16 +1,19 @@
-import { readFile } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
-import { openDb,transaction,type Db } from './db.ts';
-export async function migrationStatements(){return (await readFile(new URL('../../../packages/database/migrations/001_accounts.sql',import.meta.url),'utf8')).split('-- @split').map(x=>x.trim()).filter(Boolean);}
-export async function migrate(db:Db){
+import {readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+import {openDb,transaction,type Db} from './db.ts';
+const names=['001_accounts.sql','002_progression.sql'];
+export async function migrationStatements(version=1){const name=names[version-1];if(!name)throw Error('Unknown migration');return (await readFile(new URL('../../../packages/database/migrations/'+name,import.meta.url),'utf8')).split('-- @split').map(x=>x.trim()).filter(Boolean);}
+export async function migrate(db:Db,target=names.length){
+ if(!Number.isInteger(target)||target<1||target>names.length)throw Error('Invalid migration target');
  await transaction(db,async tx=>{
   await tx.query('SELECT pg_advisory_xact_lock(874301)');
   const r=await tx.query("SELECT to_regclass('er.schema_migrations') AS existing");
-  if(r.rows[0].existing){const v=await tx.query('SELECT version FROM er.schema_migrations ORDER BY version');if(v.rows.length!==1||v.rows[0].version!==1)throw Error('Unsupported migration state');return;}
-  for(const statement of await migrationStatements())await tx.query(statement);
+  const versions=r.rows[0].existing?(await tx.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(x=>x.version):[];
+  if(versions.length>target||versions.some((v,i)=>v!==i+1))throw Error('Unsupported migration state');
+  for(let v=versions.length+1;v<=target;v++)for(const statement of await migrationStatements(v))await tx.query(statement);
  });
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const url=process.env.DATABASE_OWNER_URL;if(!url)throw Error('DATABASE_OWNER_URL required');const db=openDb(url);
- try{await migrate(db);console.log('Account migration v1 verified');}finally{await db.end();}
+ try{await migrate(db);console.log('Migrations through v2 verified');}finally{await db.end();}
 }

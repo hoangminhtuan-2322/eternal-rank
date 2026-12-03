@@ -12,8 +12,13 @@ const origin='http://localhost:5173',password='testing-password-123';
 test('account database integration and authorization',async t=>{
  let runtime:ReturnType<typeof openDb>|undefined;let app:Awaited<ReturnType<typeof buildApp>>|undefined;
  try{
-  await migrate(owner);await migrate(owner);
+  await migrate(owner,1);
   const admin=await bootstrap(owner,'admin_test',password);
+  const legacy=(await owner.query("INSERT INTO er.characters(owner_id,name,name_key,class_id,level,exp,gold) VALUES($1,'Legacy Hero','legacy hero','ranger',3,400,123) RETURNING id",[admin.id])).rows[0];
+  await migrate(owner);await migrate(owner);
+  assert.deepEqual((await owner.query('SELECT exp,gold FROM er.progression WHERE character_id=$1',[legacy.id])).rows[0],{exp:'400',gold:'123'});
+  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2]);
+  await owner.query('DELETE FROM er.progression WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.characters WHERE id=$1',[legacy.id]);
   await assert.rejects(bootstrap(owner,'second_admin',password));
   await owner.query("CREATE ROLE er_ci_login LOGIN PASSWORD 'ephemeral-ci-only-password' IN ROLE eternal_app");
   runtime=openDb('postgresql://er_ci_login:ephemeral-ci-only-password@127.0.0.1:5432/eternal_test');
@@ -135,6 +140,47 @@ test('account database integration and authorization',async t=>{
    assert.equal((await get('/spatial-training',adminCookie)).statusCode,404);
    assert.equal((await post('/spatial-training/abandon',{id:b.id},playerCookie)).json().state.outcome,'abandoned');
    assert.equal((await get('/me',playerCookie)).json().character.gold,'0');
+  });
+  await t.test('durable reward battle, offline cap, duplicate claim, attribute and prestige gates',async()=>{
+   const start={weapon:'staff',enemy:'training_slime'};
+   assert.equal((await get('/progression')).statusCode,401);
+   assert.equal((await post('/progression/battle/start',{...start,exp:999},playerCookie)).statusCode,400);
+   assert.equal((await post('/progression/idle/start',{zone:0},playerCookie)).statusCode,409);
+   assert.equal((await post('/progression/battle/start',{...start,enemy:'training_sentinel'},playerCookie)).statusCode,409);
+   const started=await post('/progression/battle/start',start,playerCookie);assert.equal(started.statusCode,200,started.body);
+   const b=started.json();assert.equal(b.rewardsEnabled,true);
+   assert.equal((await post('/progression/idle/start',{zone:0},playerCookie)).json().error,'BATTLE_ACTIVE');
+   assert.equal((await post('/progression/battle/action',{id:b.id,seq:1,command:{kind:'attack',x:600,y:240},damage:999},playerCookie)).statusCode,400);
+   const c=(await owner.query('SELECT id FROM er.characters WHERE owner_id=$1',[playerId])).rows[0].id;
+   // Disposable test owner sets near-victory state to exercise genuine final-hit path without wall-clock delays.
+   const state={...b.state,player:{x:200,y:240},target:{x:200,y:240},foe:{x:250,y:240},enemyHp:1};
+   await owner.query('UPDATE er.progress_battles SET state=$2 WHERE id=$1',[b.id,JSON.stringify(state)]);
+   const command={id:b.id,seq:1,command:{kind:'skill',x:250,y:240}};
+   const pair=await Promise.all([post('/progression/battle/action',command,playerCookie),post('/progression/battle/action',command,playerCookie)]);
+   for(const v of pair){assert.equal(v.statusCode,200,v.body);assert.equal(v.json().state.seq,1);}
+   await new Promise(resolve=>setTimeout(resolve,350));
+   const finish=await Promise.all([get('/progression/battle',playerCookie),get('/progression/battle',playerCookie)]);
+   for(const v of finish){assert.equal(v.statusCode,200,v.body);assert.equal(v.json().state.outcome,'victory');assert.equal(v.json().reward.exp,40);}
+   const restarted=await buildApp({db:runtime,origin,secure:true});const saved=await restarted.inject({method:'GET',url:'/api/progression/battle',headers:{cookie:playerCookie}});assert.equal(saved.json().reward.gold,20);await restarted.close();
+   assert.equal((await owner.query("SELECT count(*)::int n FROM er.reward_ledger WHERE source='battle' AND character_id=$1",[c])).rows[0].n,1);
+   const idle=await post('/progression/idle/start',{zone:0},playerCookie);assert.equal(idle.statusCode,200,idle.body);const id=idle.json().id;
+   assert.equal((await post('/progression/battle/start',start,playerCookie)).json().error,'IDLE_ACTIVE');
+   assert.equal((await post('/progression/idle/start',{zone:0},playerCookie)).json().id,id);
+   assert.equal((await post('/progression/idle/claim',{id,minutes:9999},playerCookie)).statusCode,400);
+   await owner.query("UPDATE er.idle_runs SET started_at=clock_timestamp()-interval '20 hours' WHERE id=$1",[id]);
+   const claims=await Promise.all([post('/progression/idle/claim',{id},playerCookie),post('/progression/idle/claim',{id},playerCookie)]);
+   for(const v of claims){assert.equal(v.statusCode,200,v.body);assert.equal(v.json().minutes,720);assert.equal(v.json().reward.exp,2160);assert.equal(v.json().profile.exp,2200);assert.equal(v.json().profile.gold,1460);}
+   assert.equal((await owner.query("SELECT count(*)::int n FROM er.reward_ledger WHERE source='idle' AND character_id=$1",[c])).rows[0].n,1);
+   const p=(await get('/progression',playerCookie)).json().profile;
+   assert.equal(p.level,5);assert.equal(p.weaponXp.staff,8);assert.equal(p.skillXp.staff,5);
+   const a={revision:p.revision,attribute:'strength',count:1};
+   const alloc=await Promise.all([post('/progression/allocate',a,playerCookie),post('/progression/allocate',a,playerCookie)]);
+   assert.deepEqual(alloc.map(r=>r.statusCode).sort(),[200,409]);
+   const fresh=(await get('/progression',playerCookie)).json().profile;assert.equal(fresh.attrs.strength,1);
+   assert.equal((await post('/progression/ascend',{revision:fresh.revision},playerCookie)).statusCode,409);
+   assert.equal((await post('/progression/rebirth',{revision:fresh.revision},playerCookie)).statusCode,409);
+   const profile=(await get('/me',playerCookie)).json().character;assert.equal(profile.exp,'2200');assert.equal(profile.gold,'1460');assert.equal(profile.level,5);
+   await assert.rejects(runtime!.query('DELETE FROM er.reward_ledger'));
   });
   await t.test('session rotation, logout, expiration, suspension',async()=>{
    const r=await post('/login',{username:'player_one',password},playerCookie);assert.equal(r.statusCode,200);const fresh=String(r.headers['set-cookie']).split(';')[0];
