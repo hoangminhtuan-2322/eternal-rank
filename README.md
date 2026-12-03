@@ -1,4 +1,4 @@
-# ETERNAL RANK v0.2.0 — Engine & Graphics (candidate)
+# ETERNAL RANK v0.2.0 — Engine & Graphics (technical acceptance)
 
 Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Combat, loot, shop and ranking are future phases.
 
@@ -17,3 +17,5 @@ npm run check; npm run audit:dependencies. npm run test:db requires a fresh disp
 
 ## Exploration preview
 The new Origin Sanctuary is a local, non-rewarding playable preview. Focus the game area and use WASD/arrow keys or hold direction controls on touch devices. Settings support FPS limit, Canvas economy, and reduced motion. Existing account and invite features remain in the same application. Logged-in saved character data is displayed in the HUD; position and preview HP/Mana are not server-authoritative gameplay. No new dependencies or paid assets. See docs/PHASE03-DESIGN.md and docs/PHASE03-ACCEPTANCE.md.
+
+Phase 03 CI #10: 35/35 passing checks; see docs/PHASE03-ACCEPTANCE.md. Subsequent work uses separate branches.
