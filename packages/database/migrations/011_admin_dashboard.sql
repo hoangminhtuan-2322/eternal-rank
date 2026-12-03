@@ -54,8 +54,7 @@ BEGIN
  PERFORM pg_advisory_xact_lock(874312);
  SELECT u.id INTO actor FROM er.sessions s JOIN er.users u ON u.id=s.user_id WHERE s.token_hash=session_hash AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() AND u.status='active' AND u.role='admin';
  IF actor IS NULL THEN RETURN QUERY SELECT 'FORBIDDEN'::text,NULL::uuid,NULL::timestamptz; RETURN; END IF;
- IF operation='issue' AND target IS NULL AND new_hash IS NOT NULL AND new_hash ~ '^[0-9a-f]{64}
- THEN
+ IF operation='issue' AND target IS NULL AND new_hash IS NOT NULL AND length(new_hash)=64 AND new_hash !~ '[^0-9a-f]' THEN
   INSERT INTO er.invites AS i(token_hash,issued_by,expires_at) VALUES(new_hash,actor,clock_timestamp()+interval '7 days') RETURNING i.id,i.expires_at INTO iid,exp_at;
   INSERT INTO er.audit_events(actor_id,action,target_id) VALUES(actor,'invite_issued',iid);
  ELSIF operation='revoke' AND target IS NOT NULL AND new_hash IS NULL THEN
