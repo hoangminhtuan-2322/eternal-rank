@@ -1,6 +1,6 @@
-# ETERNAL RANK v0.7.0 — Quest & Infinity Tower (candidate)
+# ETERNAL RANK v0.7.0 — Quest & Infinity Tower (technical acceptance)
 
-Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons and server-owned loot are implemented; crafting, marketplace and ranking remain future phases.
+Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons, server-owned loot, quests and sequential tower floors are implemented; crafting, marketplace and ranking remain future phases.
 
 ## Local development
 Node 22 LTS. Run npm ci, npm run check. For a disposable local Postgres 17 database set DATABASE_OWNER_URL (owner only) and run npm run db:migrate. Create a runtime LOGIN role with membership in eternal_app, no owner/superuser powers, and set DATABASE_URL to its connection string. Production URLs must use TLS. Keep all secrets in untracked .env; see .env.example. Never share owner credentials with application server.
@@ -43,5 +43,7 @@ Rewarded hunt now offers monster loot and five sequential solo dungeons. Each du
 
 Phase 07 [CI #27](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47063438618): 98/98 checks passed. Five dungeons, three rooms, three boss phases, ten loot rarities, Eternal 0.001% conditional equipment drop chance. See docs/PHASE07-ACCEPTANCE.md. No live migration or deployment.
 
-## Quest and tower candidate
-30 bilingual quests (10 main, 8 side, 6 daily, 6 weekly), server-confirmed lifetime and UTC period counters, retained earned backlog, atomic quest claims. Sequential 100 floors, boss every tenth, first-clear rewards and durable clear records. Migration 005 additive tables and historical counters; isolated PostgreSQL only. See docs/PHASE08-DESIGN.md. Not deployed or accepted.
+## Quest and tower
+30 bilingual quests (10 main, 8 side, 6 daily, 6 weekly), server-confirmed lifetime and UTC period counters, retained earned backlog, atomic quest claims. Sequential 100 floors, boss every tenth, first-clear rewards and durable clear records. Migration 005 additive tables and historical counters; isolated PostgreSQL only. See docs/PHASE08-DESIGN.md. Technically accepted; not deployed.
+
+Phase 08 [CI #31](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47071194018): 112/112 checks passed. New increasing XP curve, no gameplay level cap (technical safe-integer bound remains), optional rebirth from Lv100. Ten rarities; Eternal 0.001% conditional gear drop. See docs/PHASE08-ACCEPTANCE.md. Migrations 002–006 remain unapproved for live Neon. No deployment.

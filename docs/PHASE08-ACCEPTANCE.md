@@ -1,6 +1,21 @@
-# Phase 08 — candidate
-Prior main CI #28 passed 98/98. Quest and tower candidate requires full locked CI on exact commit. No main promotion or live migration/deployment yet.
+# Phase 08 — Quest & Infinity Tower — v0.7.0 technical acceptance
 
-CI #29: 69 unit +20 DB pass, 16/17 browser pass, failure exact foe coordinate (245 vs 241.25 due to AI movement). Fix fixture assertion and implement owner-requested new XP curve and no gameplay level cap, migration 006. Full CI required.
+**PASS — development acceptance, not production release (2026-12-03).**
 
-CI #30 passed 109/109 (71 unit,21 DB,17 browser); expanded candidate adds all 100 floors simulated with a strong build, every quest claim via API, final milestone floor 100 and duplicate loot receipt with seeded history. Exact final CI required.
+## Evidence
+- Prior main CI #28 run 47063930671: 98/98 success.
+- CI #29 (d306d108fb434f4038ebd2f8e9812c0780238f2e, run 47066990162, job 144116441201): 69 unit +20 PostgreSQL +16/17 Chromium/API = 105/106. Browser assertion expected foe x=245 but authoritative movement produced 241.25. Fixed fixture readiness to require in-range position and HP=1, retaining real final attack and reward assertions. No test disabled.
+- CI #30 (60e9445b8833d60964f3447fbabf72778a206652, run 47068919397, job 144123008662): 71 unit +21 PostgreSQL +17 Chromium/API = 109/109 success. Owner-requested XP curve and removal of level 100 gameplay cap, migration 006, above-100 API checks.
+- CI #31 (516884aea43d80ab8fa81f46cf876da0902b6511, run 47071194018, job 144130750511): 72 unit +23 PostgreSQL integration (parent/subtests) +17 Chromium/API = 112/112, zero failures or skipped tests. Locked install, npm audit 0 reported vulnerabilities, TypeScript and builds successful. Browser suite 1.8m; quest/tower browser test 9.8s. Added tests for all 100 floors through simulated ordinary combat using a strong synthetic build, all 30 quest claims via API and final boss floor 100 with durable replay.
+- Exact CI #31 commit promoted to main via non-force fast-forward from 3456566 (3 commits ahead, 0 behind); verified main ref. Only .github/workflows/ci.yml (test-only, disposable PG17, no cloud credentials/deploy) present.
+- Evidence: https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47071194018
+
+## Accepted scope
+30 bilingual quests (10 main, 8 side, 6 daily, 6 weekly), authoritative activity counters, prerequisite claim chain, UTC day and Monday week periods, preserved earned backlog after absence. Incomplete repeatable quests reset without deduction or streak penalty. Claims have unique character/quest/period and durable reward ledger receipt; same transaction lock as progression and loot. Historical counters backfilled from prior reward receipts. All 30 reward amounts tested via isolated seeded counters; browser tests real hunt final hit, automatic progress, claim, first floor clear, reload, bilingual UI and record persistence.
+100 sequential first-clear floors, ten boss milestones, 120s each, scaling stats, level gates, no reward for defeat/abandonment, personal highest floor and sum of successful durations, no replay of cleared floors. All floors simulated with strong synthetic stats, not natural leveling; final-floor API test uses seeded prior records and near-victory, actual final hit, concurrent reward replay, one gear receipt, max record and no dungeon gate advancement. Ten conditional gear rarity weights unchanged [44500,27000,15000,8000,3500,1500,400,80,19,1] out of 100000; Eternal 0.001%, no paid advantage. Existing NPC availability unchanged.
+Cumulative XP curve 100n^2+2max(0,n-9)^3 (n=level-1), first ten levels unchanged, Lv100 2438100 XP, Lv1000 2040398100 XP. No gameplay level cap at 100 or other design milestone; technical safe-integer XP ceiling 9007199254740991 corresponds to level 165133. Future arbitrary precision required before exceeding it. Rebirth optional from level 100 with existing realm gate; 3 attribute points per level. Migration 006 remaps legacy XP to preserve prior level and fractional progress rounded down; Gold and attributes preserved. Migrations 001–006 tested on disposable PostgreSQL, including historical receipt backfill and rerun.
+
+## Remaining production gates
+No live Neon migration, Render modification, deployment, paid dependency or service activated. GitHub Actions allowance/billing not visible. Main branch protection not enforced; procedural exact-tested-commit gate. No natural 100-floor or long-term high-level grind balance test, physical-device test, 50-player concurrent load, global ranking or final art. Reward rates and tower gates provisional. Quest backlog and history retention/load need further validation; historical earned rewards never intentionally expire. Existing Phaser bundle size warning and punycode deprecation remain. Production backup/restore and migration rehearsal require separate approval before applying migrations 002–006. Phase 09 not started.
+
+Documentation-only update; executable code and tests unchanged.
