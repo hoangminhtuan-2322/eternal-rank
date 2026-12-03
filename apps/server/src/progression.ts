@@ -1,9 +1,12 @@
 import type {FastifyInstance,FastifyRequest,FastifyReply} from 'fastify';
 import {transaction,type Db,type Tx} from './db.ts';
+import {readGear} from './economy.ts';
+import {equipmentBonuses,equipmentPower,type Gear} from '../../../packages/game-core/src/economy.ts';
+import {itemById} from '../../../packages/content/src/items.ts';
 import {isHero,isWeapon,isEnemy,type WeaponId} from '../../../packages/game-core/src/combat.ts';
 import {createSpatial,tickSpatial,commandSpatial,abandonSpatial,parseCommand,type SpatialState} from '../../../packages/game-core/src/spatial-combat.ts';
 import {levelFor,availablePoints,combatPower,combatBonuses,applyReward,idleReward,allocate,ascend,rebirth,rewards,type Progress,type Reward} from '../../../packages/game-core/src/progression.ts';
-type Row={character_id:string;exp:string;gold:string;attrs:Progress['attrs'];class_xp:number;weapon_xp:Progress['weaponXp'];skill_xp:Progress['skillXp'];realm:number;rebirth:number;unlocked:number;revision:number;class_id:string};
+type Row={gear:Gear[];character_id:string;exp:string;gold:string;attrs:Progress['attrs'];class_xp:number;weapon_xp:Progress['weaponXp'];skill_xp:Progress['skillXp'];realm:number;rebirth:number;unlocked:number;revision:number;class_id:string};
 type Battle={id:string;state:SpatialState;last_command:string|null;active:boolean};
 type Idle={id:string;zone:number;started_ms:string;minutes:number|null};
 type Conflict={conflict:true;body:object};
@@ -12,16 +15,16 @@ const payload=(r:FastifyRequest)=>r.body&&typeof r.body==='object'&&!Array.isArr
 const exact=(v:Record<string,unknown>,keys:string[])=>Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const progress=(r:Row):Progress=>({exp:Number(r.exp),gold:Number(r.gold),attrs:r.attrs,classXp:r.class_xp,weaponXp:r.weapon_xp,skillXp:r.skill_xp,realm:r.realm,rebirth:r.rebirth,unlocked:r.unlocked});
-const profile=(r:Row)=>{const p=progress(r);return {...p,level:levelFor(p.exp),points:availablePoints(p),power:combatPower(p),revision:r.revision};};
+const profile=(r:Row)=>{const p=progress(r);return {...p,level:levelFor(p.exp),points:availablePoints(p),power:combatPower(p)+equipmentPower(equipmentBonuses(r.gear,itemById(r.gear.find(g=>g.equipped&&g.slot==='weapon')?.item_id)?.weapon??'sword')),revision:r.revision};};
 const clock=async(tx:Tx)=>Number((await tx.query('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS ms')).rows[0].ms);
 async function lockProgress(tx:Tx,user:string):Promise<Row>{
  const c=(await tx.query('SELECT id,class_id FROM er.characters WHERE owner_id=$1',[user])).rows[0];
  if(!c)throw new Problem('CHARACTER_REQUIRED');
  await tx.query('INSERT INTO er.progression(character_id) VALUES($1) ON CONFLICT DO NOTHING',[c.id]);
- const r=(await tx.query('SELECT * FROM er.progression WHERE character_id=$1 FOR UPDATE',[c.id])).rows[0];return {...r,class_id:c.class_id};
+ const r=(await tx.query('SELECT * FROM er.progression WHERE character_id=$1 FOR UPDATE',[c.id])).rows[0];return {...r,class_id:c.class_id,gear:await readGear(tx,c.id)};
 }
 async function save(tx:Tx,r:Row,p:Progress):Promise<Row>{
- const v=(await tx.query('UPDATE er.progression SET exp=$2,gold=$3,attrs=$4,class_xp=$5,weapon_xp=$6,skill_xp=$7,realm=$8,rebirth=$9,unlocked=$10,revision=revision+1 WHERE character_id=$1 RETURNING *',[r.character_id,p.exp,p.gold,JSON.stringify(p.attrs),p.classXp,JSON.stringify(p.weaponXp),JSON.stringify(p.skillXp),p.realm,p.rebirth,p.unlocked])).rows[0];return {...v,class_id:r.class_id};
+ const v=(await tx.query('UPDATE er.progression SET exp=$2,gold=$3,attrs=$4,class_xp=$5,weapon_xp=$6,skill_xp=$7,realm=$8,rebirth=$9,unlocked=$10,revision=revision+1 WHERE character_id=$1 RETURNING *',[r.character_id,p.exp,p.gold,JSON.stringify(p.attrs),p.classXp,JSON.stringify(p.weaponXp),JSON.stringify(p.skillXp),p.realm,p.rebirth,p.unlocked])).rows[0];return {...v,class_id:r.class_id,gear:r.gear};
 }
 async function activeBattle(tx:Tx,r:Row):Promise<Battle|undefined>{return (await tx.query('SELECT id,state,last_command,active FROM er.progress_battles WHERE character_id=$1 AND active',[r.character_id])).rows[0];}
 async function activeIdle(tx:Tx,r:Row):Promise<Idle|undefined>{return (await tx.query('SELECT id,zone,floor(extract(epoch FROM started_at)*1000)::bigint AS started_ms,minutes FROM er.idle_runs WHERE character_id=$1 AND claimed_at IS NULL',[r.character_id])).rows[0];}
@@ -87,7 +90,8 @@ export function installProgression(api:FastifyInstance,db:Db|undefined,auth:(req
   const old=await activeBattle(tx,r);if(old){const state=tickSpatial(old.state,Math.max(old.state.now,now));if(state.outcome==='active')return view(old.id,state);r=(await finish(tx,r,old,state)).row;}
   if(rewards[v.enemy].unlock>r.unlocked+1)throw new Problem('ZONE_LOCKED');
   if(!isHero(r.class_id))throw Error('Invalid character class');
-  const state=createSpatial(r.class_id,v.weapon,v.enemy,now,combatBonuses(progress(r),v.weapon as WeaponId));
+  const base= combatBonuses(progress(r),v.weapon as WeaponId),gear=equipmentBonuses(r.gear,v.weapon);for(const k of ['hp','mana','attack','skill','armor','resist'] as const)base[k]+=gear[k];
+  const state=createSpatial(r.class_id,v.weapon,v.enemy,now,base);
   const b=(await tx.query('INSERT INTO er.progress_battles(character_id,state) VALUES($1,$2) RETURNING id',[r.character_id,JSON.stringify(state)])).rows[0];return view(b.id,state);
  }));
  api.get('/progression/battle',(req,reply)=>route(req,reply,async(tx,r,now)=>{

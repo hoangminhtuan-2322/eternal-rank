@@ -1,4 +1,4 @@
-# ETERNAL RANK v0.4.0 — Progression & Idle (technical acceptance)
+# ETERNAL RANK v0.5.0 — Shop & Economy (candidate)
 
 Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training combat and spatial Phaser combat are implemented; loot, progression, shop and ranking remain future phases.
 
@@ -32,3 +32,6 @@ Phase 04 [CI #15](https://github.com/hoangminhtuan-2322/eternal-rank/actions/run
 Separate rewarded map hunts persist server-owned battle state and atomically grant EXP, Gold, mastery and zone unlocks. Profile, attributes, realms, optional rebirth and capped idle claims use migration 002. Run migrations only against an isolated local/test database at this stage. Existing training modes remain reward-free. See docs/PHASE05-DESIGN.md; technically accepted; not deployed.
 
 Phase 05 CI #19: 74/74 checks passed. See docs/PHASE05-ACCEPTANCE.md. Migration 002 has been tested only on disposable PostgreSQL; do not apply it to live Neon without the owner's separate approval.
+
+## NPC economy candidate
+60 item templates, 8 rarities, 6 shops, inventory, weapon/armor/relic equipment, ore/crystal and guaranteed enhancement +10. All purchases use earned Gold; no paid features. Migration 003 adds inventory and append-only transaction receipts. Test migration only on isolated PostgreSQL; no live migration or deployment. See docs/PHASE06-DESIGN.md.

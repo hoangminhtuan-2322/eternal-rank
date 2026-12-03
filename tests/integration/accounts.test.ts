@@ -15,9 +15,10 @@ test('account database integration and authorization',async t=>{
   await migrate(owner,1);
   const admin=await bootstrap(owner,'admin_test',password);
   const legacy=(await owner.query("INSERT INTO er.characters(owner_id,name,name_key,class_id,level,exp,gold) VALUES($1,'Legacy Hero','legacy hero','ranger',3,400,123) RETURNING id",[admin.id])).rows[0];
+  await migrate(owner,2);
   await migrate(owner);await migrate(owner);
   assert.deepEqual((await owner.query('SELECT exp,gold FROM er.progression WHERE character_id=$1',[legacy.id])).rows[0],{exp:'400',gold:'123'});
-  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2]);
+  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2,3]);
   await owner.query('DELETE FROM er.progression WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.characters WHERE id=$1',[legacy.id]);
   await assert.rejects(bootstrap(owner,'second_admin',password));
   await owner.query("CREATE ROLE er_ci_login LOGIN PASSWORD 'ephemeral-ci-only-password' IN ROLE eternal_app");
@@ -219,6 +220,49 @@ test('account database integration and authorization',async t=>{
    const after=await post('/progression/battle/start',{weapon:'bow',enemy:'training_slime'},second);assert.equal(after.statusCode,200,after.body);assert.ok(after.json().state.maxHp>battle.json().state.maxHp);
    await post('/progression/battle/abandon',{id:after.json().id},second);
    assert.equal((await get('/me',playerCookie)).json().character.gold,'1460');
+  });
+  await t.test('economy transactions, ownership, replay, upgrade rollback and combat bonuses',async()=>{
+   const {randomUUID}=await import('node:crypto');
+   const state=async(cookie=playerCookie)=>{const r=await get('/economy',cookie);assert.equal(r.statusCode,200,r.body);return r.json();};
+   const cmd=(v:object,cookie=playerCookie)=>post('/economy/command',v,cookie);
+   assert.equal((await get('/economy')).statusCode,401);
+   const catalog=(await get('/economy/catalog',playerCookie)).json();assert.equal(catalog.items.length,60);assert.equal(catalog.shops.length,6);
+   let p=await state();assert.equal(p.gold,1460);assert.equal(p.gear.length,0);
+   const buy={requestId:randomUUID(),revision:p.revision,action:'buy',item:'staff_0',quantity:1};
+   assert.equal((await cmd({...buy,price:1})).statusCode,400);
+   const pair=await Promise.all([cmd(buy),cmd(buy)]);
+   for(const r of pair){assert.equal(r.statusCode,200,r.body);assert.equal(r.json().snapshot.gold,1360);assert.equal(r.json().snapshot.gear.length,1);}
+   assert.deepEqual(pair[0].json().receipt,pair[1].json().receipt);
+   assert.equal((await cmd({...buy,item:'sword_0'})).json().error,'REQUEST_CONFLICT');
+   assert.equal((await cmd({...buy,requestId:randomUUID()})).json().error,'STALE_PROGRESS');
+   p=await state();const id=p.gear[0].id;
+   const second=await login('player_two','127.0.0.11');const their=await state(second);
+   assert.equal((await cmd({requestId:randomUUID(),revision:their.revision,action:'sell',gearId:id},second)).statusCode,404);
+   const mutate=async(v:object)=>{const r=await cmd({requestId:randomUUID(),revision:p.revision,...v});assert.equal(r.statusCode,200,r.body);p=r.json().snapshot;return r.json().receipt;};
+   await mutate({action:'equip',gearId:id});assert.ok(p.equipmentPower>0);
+   assert.equal((await cmd({requestId:randomUUID(),revision:p.revision,action:'sell',gearId:id})).json().error,'UNEQUIP_FIRST');
+   const poor=await cmd({requestId:randomUUID(),revision:p.revision,action:'buy',item:'relic_eternal',quantity:1});assert.equal(poor.json().error,'NOT_ENOUGH_GOLD');
+   assert.equal((await cmd({requestId:randomUUID(),revision:p.revision,action:'upgrade',gearId:id})).json().error,'MATERIAL_REQUIRED');
+   await mutate({action:'buy',item:'ore',quantity:6});assert.equal(p.materials.ore,6);assert.equal(p.gold,1240);
+   const upgrade={requestId:randomUUID(),revision:p.revision,action:'upgrade',gearId:id};
+   const upgraded=await Promise.all([cmd(upgrade),cmd(upgrade)]);
+   for(const r of upgraded){assert.equal(r.statusCode,200,r.body);assert.equal(r.json().snapshot.gear[0].upgrade,1);assert.equal(r.json().snapshot.materials.ore,5);assert.equal(r.json().snapshot.gold,1215);}
+   p=await state();
+   await mutate({action:'buy',item:'armor_0',quantity:1});const armor=p.gear.find((g:any)=>g.slot==='armor').id;
+   await mutate({action:'equip',gearId:armor});assert.ok(p.equipmentPower>0);
+   const arena=await post('/progression/battle/start',{weapon:'staff',enemy:'training_slime'},playerCookie);assert.equal(arena.statusCode,200,arena.body);assert.ok(arena.json().state.maxHp>=102);assert.ok(arena.json().state.bonuses.attack>=3);
+   assert.equal((await cmd({requestId:randomUUID(),revision:p.revision,action:'unequip',gearId:id})).json().error,'BATTLE_ACTIVE');
+   await post('/progression/battle/abandon',{id:arena.json().id},playerCookie);
+   const c=(await owner.query('SELECT id FROM er.characters WHERE owner_id=$1',[playerId])).rows[0].id;
+   await owner.query('UPDATE er.inventory_gear SET upgrade=4 WHERE id=$1',[id]);
+   const before=await state();const failed=await cmd({requestId:randomUUID(),revision:before.revision,action:'upgrade',gearId:id});assert.equal(failed.json().error,'MATERIAL_REQUIRED');
+   p=await state();assert.equal(p.gold,before.gold);assert.equal(p.revision,before.revision);assert.equal(p.materials.ore,before.materials.ore);assert.equal(p.gear.find((g:any)=>g.id===id).upgrade,4);
+   await mutate({action:'unequip',gearId:id});const receipt=await mutate({action:'sell',gearId:id});assert.equal(receipt.goldDelta,40);assert.equal(p.gear.some((g:any)=>g.id===id),false);
+   await mutate({action:'sellMaterial',item:'ore',quantity:1});assert.equal(p.materials.ore,4);assert.equal(p.gold,1163);
+   assert.equal((await get('/me',playerCookie)).json().character.gold,String(p.gold));
+   assert.equal((await owner.query('SELECT count(*)::int n FROM er.economy_ledger WHERE character_id=$1',[c])).rows[0].n,9);
+   await assert.rejects(runtime!.query('DELETE FROM er.economy_ledger'));
+   await assert.rejects(runtime!.query("UPDATE er.inventory_materials SET quantity=-1 WHERE character_id=$1",[c]));
   });
   await t.test('session rotation, logout, expiration, suspension',async()=>{
    const r=await post('/login',{username:'player_one',password},playerCookie);assert.equal(r.statusCode,200);const fresh=String(r.headers['set-cookie']).split(';')[0];
