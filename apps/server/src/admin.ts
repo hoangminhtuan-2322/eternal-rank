@@ -10,13 +10,15 @@ export async function adminScope(tx:Tx,id:string):Promise<AdminScope|null>{
  const r=(await tx.query("SELECT u.role,s.scope FROM er.users u LEFT JOIN er.admin_staff s ON s.user_id=u.id WHERE u.id=$1 AND u.status='active'",[id])).rows[0];return !r?null:r.role==='admin'?'owner':r.scope??null;
 }
 export async function adminLock(tx:Tx){await tx.query('SELECT pg_advisory_xact_lock(874312)');}
-export function installAdmin(api:FastifyInstance,db:Db|undefined,auth:(req:FastifyRequest)=>Promise<{id:string}|null>){
+export function installAdmin(api:FastifyInstance,db:Db|undefined,auth:(req:FastifyRequest,tx?:Tx)=>Promise<{id:string}|null>,sessionHash:(req:FastifyRequest)=>string|null){
  const limits=new Map<string,{n:number;until:number}>();
  async function route(req:FastifyRequest,reply:FastifyReply,action:Parameters<typeof canManage>[1],work:(tx:Tx,id:string,scope:AdminScope)=>Promise<{status?:number;body:unknown}>){
   const u=await auth(req);if(!u)return reply.code(401).send({error:'UNAUTHORIZED'});
   const t=Date.now();for(const [k,b] of limits)if(b.until<=t)limits.delete(k);let b=limits.get(u.id);if(!b){if(limits.size>=50)return reply.code(429).send({error:'TRY_LATER'});b={n:0,until:t+10000};limits.set(u.id,b);}if(++b.n>30)return reply.code(429).send({error:'TRY_LATER'});
   const result=await transaction(db!,async tx=>{
-   await adminLock(tx);const scope=await adminScope(tx,u.id);
+   await adminLock(tx);const fresh=await auth(req,tx);
+   if(!fresh||fresh.id!==u.id)return {status:401,body:{error:'UNAUTHORIZED'}};
+   const scope=await adminScope(tx,fresh.id);
    if(!scope||!canManage(scope,action))return {status:403,body:{error:'FORBIDDEN'}};
    return work(tx,u.id,scope);
   });return reply.code(result.status??200).send(result.body);
@@ -68,14 +70,14 @@ export function installAdmin(api:FastifyInstance,db:Db|undefined,auth:(req:Fasti
   const q=req.query as Record<string,unknown>;if(Object.keys(q).some(k=>k!=='before')||(q.before!==undefined&&(typeof q.before!=='string'||!(/^[1-9][0-9]{0,18}$/).test(q.before)||BigInt(q.before)>9223372036854775807n)))return {status:400,body:{error:'INVALID_INPUT'}};
   const rows=(await tx.query('SELECT id::text,actor_id,action,target_id,created_at,detail FROM er.audit_events WHERE ($1::bigint IS NULL OR id<$1::bigint) ORDER BY er.audit_events.id DESC LIMIT 51',[q.before??null])).rows;return {body:{rows:rows.slice(0,50),next:rows.length>50?rows[49].id:null}};
  }));
- for(const action of ['status','staff'] as const)api.post('/admin/players/:id/'+action,(req,reply)=>route(req,reply,action,async(tx,id)=>{
+ for(const action of ['status','staff'] as const)api.post('/admin/players/:id/'+action,(req,reply)=>route(req,reply,action,async(tx)=>{
   const target=(req.params as {id?:unknown}).id,v=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body as Record<string,unknown>:{};
   const value=v.value,reason=v.reason;
   const op=action==='status'?value==='suspended'?'suspend':value==='active'?'restore':null:value==='none'?'remove':value==='moderator'||value==='auditor'?'grant':null;
   if(!uuid(target)||Object.keys(v).length!==2||!op||!validReason(op,reason))return {status:400,body:{error:'INVALID_INPUT'}};
   // Finalize elapsed seasons before moderation changes archive eligibility.
   if(action==='status')await closeOld(tx,await seasonClock(tx));
-  const result=(await tx.query('SELECT er.admin_change($1,$2,$3,$4,$5) AS code',[id,target,action,value,reason])).rows[0].code;
+  const result=(await tx.query('SELECT er.admin_change($1,$2,$3,$4,$5) AS code',[sessionHash(req),target,action,value,reason])).rows[0].code;
   return result==='OK'||result==='UNCHANGED'?{body:{ok:true,changed:result==='OK'}}:{status:result==='NOT_FOUND'?404:result==='INVALID_INPUT'?400:403,body:{error:result}};
  }));
 }

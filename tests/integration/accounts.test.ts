@@ -1123,5 +1123,88 @@ test('account database integration and authorization',async t=>{
    await assert.rejects(runtime!.query('DELETE FROM er.audit_events'));
    assert.equal((await owner.query('SELECT used FROM er.account_capacity WHERE id=1')).rows[0].used,50);
   });
+  await app.close();app=await buildApp({db:runtime,origin,secure:true});
+  await t.test('admin lock races reject stale sessions after grant, revoke, logout and suspension',async()=>{
+   const actor=async(n:number)=>{const name='fixture_'+n,cookie=await login(name,'127.0.0.'+(220+n-39)),me=(await get('/me',cookie)).json();return {name,cookie,id:me.user.id,char:me.character.id};};
+   const a=await actor(39),b=await actor(40),adminSession=await login('admin_test','127.0.0.219'),hash=(cookie:string)=>tokenHash(cookie.slice('er_session='.length));
+   const ownerHash=hash(adminSession);
+   // Hold the same lock used by HTTP routes. Verify the runtime is actually
+   // blocked in PostgreSQL before changing status/session in the fixture.
+   async function race<T>(request:()=>Promise<T>,change:(client:import('../../apps/server/src/db.ts').Tx)=>Promise<void>){
+    const hold=await owner.connect();let pending:Promise<T>|undefined;
+    try{
+     await hold.query('BEGIN');await hold.query('SELECT pg_advisory_xact_lock(874312)');
+     pending=request();
+     let waiting=false;for(let n=0;n<150;n++){const r=await owner.query("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid=874312 AND objsubid=1 AND NOT granted) AS waiting");if(r.rows[0].waiting){waiting=true;break;}await new Promise(resolve=>setTimeout(resolve,20));}
+     assert.equal(waiting,true,'runtime must be waiting on actual DB lock');
+     await change(hold);await hold.query('COMMIT');
+     return await pending;
+    }finally{await hold.query('ROLLBACK');hold.release();if(pending)await pending.catch(()=>{});}
+   }
+   const change=async(tx:any,id:string,op:string,value:string,reason:string)=>assert.equal((await tx.query('SELECT er.admin_change($1,$2,$3,$4,$5) AS code',[ownerHash,id,op,value,reason])).rows[0].code,'OK');
+   const queued=await race(()=>get('/admin/players',a.cookie),tx=>change(tx,a.id,'staff','moderator','staff_assignment'));
+   assert.equal(queued.statusCode,401);assert.equal((await get('/me',a.cookie)).statusCode,401);
+   a.cookie=await login(a.name,'127.0.0.220');assert.equal((await get('/admin/players',a.cookie)).statusCode,200);
+   const rejected=await race(()=>post('/admin/players/'+b.id+'/status',{value:'suspended',reason:'security_review'},a.cookie),tx=>change(tx,a.id,'staff','none','staff_removal'));
+   assert.equal(rejected.statusCode,401);assert.equal((await get('/me',b.cookie)).statusCode,200);
+   const other=await login(b.name,'127.0.0.221');
+   const racingLogin=await race(()=>post('/login',{username:b.name,password},undefined,'127.0.0.221'),tx=>change(tx,b.id,'status','suspended','security_review'));
+   assert.equal(racingLogin.statusCode,401);assert.equal(racingLogin.json().error,'INVALID_CREDENTIALS');assert.equal(racingLogin.headers['set-cookie'],undefined);
+   assert.equal((await get('/me',b.cookie)).statusCode,401);assert.equal((await get('/me',other)).statusCode,401);
+   const n=(await owner.query('SELECT count(*)::int n FROM er.sessions WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>now()',[b.id])).rows[0].n;assert.equal(n,0);
+   assert.equal((await post('/admin/players/'+b.id+'/status',{value:'active',reason:'appeal_resolved'},adminSession)).statusCode,200);
+   assert.equal((await get('/me',other)).statusCode,401);b.cookie=await login(b.name,'127.0.0.221');
+   const admin2=await login('admin_test','127.0.0.219');
+   const issueBefore=(await owner.query("SELECT count(*)::int n FROM er.audit_events WHERE action='invite_issued'")).rows[0].n;
+   const queuedInvite=await race(()=>post('/admin/invites',{},admin2,'127.0.0.219'),async tx=>{await tx.query('UPDATE er.sessions SET revoked_at=clock_timestamp() WHERE token_hash=$1',[hash(admin2)]);});
+   assert.equal(queuedInvite.statusCode,401);assert.equal((await owner.query("SELECT count(*)::int n FROM er.audit_events WHERE action='invite_issued'")).rows[0].n,issueBefore);
+   const sqlCode=async(h:string|null,id:string,op:string,v:string|null,r:string|null)=>(await runtime!.query('SELECT er.admin_change($1,$2,$3,$4,$5) AS code',[h,id,op,v,r])).rows[0].code;
+   assert.equal(await sqlCode(hash(b.cookie),a.id,'staff','moderator','staff_assignment'),'FORBIDDEN');
+   assert.equal(await sqlCode(hash(admin2),a.id,'status','suspended','security_review'),'FORBIDDEN');
+   assert.equal(await sqlCode(null,a.id,'status','suspended','security_review'),'FORBIDDEN');
+   assert.equal(await sqlCode(ownerHash,a.id,'status','suspended',null),'INVALID_INPUT');
+   assert.equal(await sqlCode(ownerHash,a.id,'staff',null,'staff_assignment'),'INVALID_INPUT');
+   assert.equal((await runtime!.query("SELECT code FROM er.admin_invite($1,'issue',NULL,$2)",[hash(b.cookie),'a'.repeat(64)])).rows[0].code,'FORBIDDEN');
+   await assert.rejects(runtime!.query("INSERT INTO er.audit_events(actor_id,action,target_id) VALUES($1,'account_suspended',$2)",[admin.id,a.id]));
+   await assert.rejects(runtime!.query("INSERT INTO er.invites(token_hash,issued_by,expires_at) VALUES($1,$2,now()+interval '7 days')",['b'.repeat(64),admin.id]));
+   await assert.rejects(runtime!.query("UPDATE er.invites SET revoked_at=now()"));
+   const issued=await post('/admin/invites',{},adminSession,'127.0.0.219');assert.equal(issued.statusCode,201,issued.body);const invite=issued.json();
+   assert.match(invite.invite,/^[A-Za-z0-9_-]{43}$/);
+   const pair=await Promise.all([post('/admin/invites/'+invite.id+'/revoke',{},adminSession),post('/admin/invites/'+invite.id+'/revoke',{},adminSession)]);assert.deepEqual(pair.map(r=>r.statusCode).sort(),[200,404]);
+   const rows=(await owner.query('SELECT action,detail FROM er.audit_events WHERE target_id=$1 ORDER BY id',[invite.id])).rows;assert.deepEqual(rows,[{action:'invite_issued',detail:{}},{action:'invite_revoked',detail:{}}]);
+   const list=(await get('/admin/invites',adminSession)).json();assert.equal(list.rows.find((r:any)=>r.id===invite.id).status,'revoked');assert.ok(!JSON.stringify(list).includes(invite.invite)&&!JSON.stringify(list).includes(tokenHash(invite.invite)));
+   // Audit cursor must return the remaining rows without duplication or secrets.
+   const all=[] as string[];let cursor:string|null=null;do{const r=await get('/admin/audit'+(cursor?'?before='+cursor:''),adminSession);assert.equal(r.statusCode,200,r.body);const v=r.json();assert.ok(!JSON.stringify(v).includes(invite.invite));all.push(...v.rows.map((x:any)=>x.id));cursor=v.next;}while(cursor);
+   assert.equal(new Set(all).size,all.length);assert.equal(all.length,(await owner.query('SELECT count(*)::int n FROM er.audit_events')).rows[0].n);assert.ok(all.length>50);
+  });
+  await app.close();app=await buildApp({db:runtime,origin,secure:true});
+  await t.test('admin monitoring detects seeded anomalies and reports exact economic totals without mutation',async()=>{
+   const {randomUUID}=await import('node:crypto');
+   const adminSession=await login('admin_test','127.0.0.230');
+   const a=(await owner.query("SELECT c.id FROM er.characters c JOIN er.users u ON u.id=c.owner_id WHERE u.username='fixture_41'")).rows[0].id;
+   const b=(await owner.query("SELECT c.id FROM er.characters c JOIN er.users u ON u.id=c.owner_id WHERE u.username='fixture_42'")).rows[0].id;
+   const view=async()=>{const r=await get('/admin/overview',adminSession);assert.equal(r.statusCode,200,r.body);assert.equal(r.headers['cache-control'],'no-store');return r.json();};
+   const baseline=await view();
+   const g=(await owner.query("INSERT INTO er.inventory_gear(character_id,item_id,slot) VALUES($1,'sword_0','weapon') RETURNING id",[a])).rows[0].id;
+   await owner.query("INSERT INTO er.market_assets(id,character_id,item_id,slot,upgrade) VALUES($1,$2,'sword_0','weapon',0)",[g,a]);
+   const auction=(await owner.query("INSERT INTO er.market_orders(owner_id,kind,item_id,upgrade,asset_id,price,end_at) VALUES($1,'auction','sword_0',0,$2,100,clock_timestamp()-interval '1 second') RETURNING id",[a,randomUUID()])).rows[0].id;
+   const orders=[] as string[];
+   for(let n=0;n<5;n++){
+    const asset=randomUUID(),order=(await owner.query("INSERT INTO er.market_orders(owner_id,kind,item_id,upgrade,asset_id,price,status) VALUES($1,'sell','sword_0',0,$2,100,'filled') RETURNING id",[a,asset])).rows[0].id;orders.push(order);
+    await owner.query("INSERT INTO er.market_trades(order_id,seller_id,buyer_id,asset_id,item_id,upgrade,price,tax,kind) VALUES($1,$2,$3,$4,'sword_0',0,100,5,'sell')",[order,a,b,asset]);
+   }
+   await owner.query("INSERT INTO er.reward_ledger(character_id,source,source_id,reward) SELECT $1,'quest',gen_random_uuid(),'{\"exp\":0}'::jsonb FROM generate_series(1,100)",[a]);
+   const old=(await owner.query("SELECT * FROM er.pvp_matches WHERE NOT active LIMIT 1")).rows[0];
+   assert.ok(old);
+   const pv=(await owner.query("INSERT INTO er.pvp_matches(request_id,challenger,defender,mode,weapon,day,state,defense_tactic,challenger_rating,defender_rating,deadline) VALUES($1,$2,$3,'balanced','sword',999999,$4,'attack',1000,1000,clock_timestamp()-interval '1 second') RETURNING id",[randomUUID(),a,b,JSON.stringify(old.state)])).rows[0].id;
+   const signal=await view();for(const k of ['overdue_auctions','overdue_pvp','repeated_trade_pairs','high_reward_rate','duplicate_asset_ids','escrow_mismatch'])assert.equal(signal.signals[k],baseline.signals[k]+1,k);
+   assert.equal(BigInt(signal.metrics.volume_24h)-BigInt(baseline.metrics.volume_24h),500n);assert.equal(BigInt(signal.metrics.tax_total)-BigInt(baseline.metrics.tax_total),25n);assert.equal(signal.metrics.trades_24h-baseline.metrics.trades_24h,5);
+   const totals=(await owner.query("SELECT (SELECT COALESCE(sum(gold),0)::text FROM er.progression) AS wallet_gold,(SELECT COALESCE(sum(price),0)::text FROM er.market_orders WHERE status='open' AND (kind='buy' OR kind='auction' AND bidder_id IS NOT NULL)) AS escrow_gold,(SELECT COALESCE(sum(amount),0)::text FROM er.market_gold WHERE claimed_at IS NULL) AS pending_gold")).rows[0];
+   for(const k of Object.keys(totals))assert.equal(signal.metrics[k],totals[k]);
+   assert.equal((await owner.query('SELECT status FROM er.users u JOIN er.characters c ON c.owner_id=u.id WHERE c.id=$1',[a])).rows[0].status,'active');
+   assert.deepEqual((await view()).signals,signal.signals);
+   await owner.query('DELETE FROM er.pvp_matches WHERE id=$1',[pv]);await owner.query("DELETE FROM er.reward_ledger WHERE character_id=$1 AND source='quest'",[a]);await owner.query('DELETE FROM er.market_trades WHERE order_id=ANY($1::uuid[])',[orders]);await owner.query('DELETE FROM er.market_orders WHERE id=ANY($1::uuid[])',[[auction,...orders]]);await owner.query('DELETE FROM er.market_assets WHERE id=$1',[g]);await owner.query('DELETE FROM er.inventory_gear WHERE id=$1',[g]);
+   assert.deepEqual((await view()).signals,baseline.signals);
+  });
  }finally{await app?.close();await runtime?.end();await owner.end();}
 });
