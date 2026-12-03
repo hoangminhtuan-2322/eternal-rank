@@ -1,0 +1,29 @@
+name: Foundation CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run check
+      - name: HTTP smoke test
+        shell: bash
+        run: |
+          npm run dev:server > /tmp/eternal-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; cat /tmp/eternal-server.log' EXIT
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://localhost:3001/health > /tmp/health.json
+          node -e 'const assert=require("node:assert/strict"); const h=require("/tmp/health.json"); assert.equal(h.status,"ok"); assert.equal(h.service,"eternal-rank"); assert.equal(h.database,"not-configured")'
+          curl --fail -s -D /tmp/headers -o /dev/null -H "Origin: http://localhost:5173" http://localhost:3001/health
+          grep -i '^access-control-allow-origin: http://localhost:5173' /tmp/headers
+# No deployment workflow; deployment requires owner's explicit approval.

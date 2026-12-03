@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { project, messages } from '../packages/shared/src/config.ts';
+import { offlineSeconds, marketFee, validatePlayerLimit } from '../packages/game-core/src/rules.ts';
+import { weapons } from '../packages/content/src/weapons.ts';
+import { health } from '../apps/server/src/health.ts';
+test('confirmed project constraints',()=>{assert.equal(project.maxPlayers,50);assert.equal(project.budgetVnd,0);assert.equal(project.access,'invite-only');assert.equal(project.deployment,'manual-approval');assert.equal(project.style,'Anime Fantasy');});
+test('translations match keys',()=>{assert.deepEqual(Object.keys(messages.vi),Object.keys(messages.en));assert.equal(messages.vi.modules.length,messages.en.modules.length);});
+test('player capacity boundaries',()=>{assert.equal(validatePlayerLimit(49),true);assert.equal(validatePlayerLimit(50),false);assert.equal(validatePlayerLimit(51),false);assert.throws(()=>validatePlayerLimit(-1));});
+test('offline capped at 12 hours',()=>{assert.equal(offlineSeconds(0,20*3600000),43200);assert.equal(offlineSeconds(0,3600000),3600);});
+test('offline clock skew and invalid inputs',()=>{assert.equal(offlineSeconds(2000,1000),0);assert.throws(()=>offlineSeconds(NaN,0));assert.throws(()=>offlineSeconds(0,1,25));});
+test('market fees integer rounding',()=>{assert.equal(marketFee(1000n),50n);assert.equal(marketFee(1n),1n);assert.equal(marketFee(100000000000000000n),5000000000000000n);});
+test('market rejects invalid input',()=>{assert.throws(()=>marketFee(0n));assert.throws(()=>marketFee(1n,-1));assert.throws(()=>marketFee(1n,10001));});
+test('weapon IDs unique, all planned attack modes represented',()=>{assert.equal(new Set(weapons.map(x=>x.id)).size,weapons.length);assert.deepEqual(new Set(weapons.map(x=>x.damage)),new Set(['physical','magical','hybrid']));assert.deepEqual(new Set(weapons.map(x=>x.range)),new Set(['melee','mid','ranged']));});
+test('health does not claim database readiness',()=>{assert.equal(health().database,'not-configured');assert.equal(health().version,'0.0.1');assert.equal(health().status,'ok');});

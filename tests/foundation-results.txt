@@ -1,0 +1,4 @@
+Local Node.js v22.16.0 — npm test
+9 tests passed, 0 failed. Re-run confirmed in local environment after repository creation.
+Tests: project constraints, translation keys, capacity boundaries, offline cap, invalid offline input, fee rounding, invalid trade, weapon catalog, health contract.
+No dependency build, HTTP smoke, browser or load test is asserted by this record.

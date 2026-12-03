@@ -1,0 +1,11 @@
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import { health } from './health.ts';
+const app = Fastify({ logger: true, bodyLimit: 16384 });
+const allowedOrigin = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
+await app.register(cors, { origin: allowedOrigin, methods: ['GET'] });
+app.get('/health', async (_request, reply) => reply.header('Cache-Control','no-store').send(health()));
+const port = Number(process.env.PORT ?? 3001);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');
+await app.listen({ port, host: '0.0.0.0' });
+for (const signal of ['SIGINT','SIGTERM'] as const) process.once(signal, () => { void app.close().catch((error) => { app.log.error(error); process.exitCode = 1; }); });
