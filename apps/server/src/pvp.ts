@@ -36,7 +36,7 @@ export function installPvp(api:FastifyInstance,db:Db|undefined,auth:(req:Fastify
  async function route(req:FastifyRequest,reply:FastifyReply,work:(tx:Tx,id:string,now:number)=>Promise<unknown>){
   const user=await auth(req);if(!user)return reply.code(401).send({error:'UNAUTHORIZED'});
   const time=Date.now();for(const [k,v] of limits)if(v.until<=time)limits.delete(k);let b=limits.get(user.id);if(!b){if(limits.size>=50)return reply.code(429).send({error:'TRY_LATER'});b={count:0,until:time+10000};limits.set(user.id,b);}if(++b.count>45)return reply.code(429).send({error:'TRY_LATER'});
-  try{return await transaction(db!,async tx=>{
+  try{const result=await transaction<{ok:true;value:unknown}|{ok:false;code:string;status:number}>(db!,async tx=>{
    // Single short transaction lock for the 50-account private arena. No network or sleeps inside.
    await tx.query('SELECT pg_advisory_xact_lock(874309)');
    const c=(await tx.query("SELECT c.id FROM er.characters c JOIN er.users u ON u.id=c.owner_id WHERE c.owner_id=$1 AND u.status='active'",[user.id])).rows[0];if(!c)throw new Problem('CHARACTER_REQUIRED');
@@ -44,8 +44,8 @@ export function installPvp(api:FastifyInstance,db:Db|undefined,auth:(req:Fastify
    await expire(tx,now);
    // Commit expiry independently of ordinary request rejection (no partial command changes).
    await tx.query('SAVEPOINT pvp_command');
-   try{return await work(tx,c.id,now);}catch(e){if(!(e instanceof Problem))throw e;await tx.query('ROLLBACK TO SAVEPOINT pvp_command');return {rejected:e.code,status:e.status};}
-  }).then(v=>v&&typeof v==='object'&&'rejected' in v?reply.code(Number(v.status)).send({error:v.rejected}):v);}catch(e){if(e instanceof Problem)return reply.code(e.status).send({error:e.code});throw e;}
+   try{return {ok:true,value:await work(tx,c.id,now)};}catch(e){if(!(e instanceof Problem))throw e;await tx.query('ROLLBACK TO SAVEPOINT pvp_command');return {ok:false,code:e.code,status:e.status};}
+  });return result.ok?result.value:reply.code(result.status).send({error:result.code});}catch(e){if(e instanceof Problem)return reply.code(e.status).send({error:e.code});throw e;}
  }
  api.get('/pvp',(req,reply)=>route(req,reply,async(tx,id)=>{
   const rows=(await tx.query('SELECT mode,enabled,weapon,tactic,rating FROM er.pvp_profiles WHERE character_id=$1',[id])).rows;

@@ -533,6 +533,38 @@ test('account database integration and authorization',async t=>{
    assert.equal((await get('/pvp',second)).json().profiles.find((p:any)=>p.mode==='power').enabled,false);
    assert.equal((await owner.query('SELECT count(*)::int n FROM er.pvp_matches WHERE active AND (challenger=$1 OR defender=$2)',[a,b])).rows[0].n,0);
   });
+  await app.close();app=await buildApp({db:runtime,origin,secure:true});
+  await t.test('real power victory, immutable snapshots, third-party privacy and distinct start race',async()=>{
+   const {randomUUID}=await import('node:crypto');
+   const second=await login('player_two','127.0.0.19'),a=(await get('/me',playerCookie)).json().character.id,b=(await get('/me',second)).json().character.id;
+   const adminChar=await post('/characters',{name:'Arena Observer',classId:'ranger'},adminCookie);assert.equal(adminChar.statusCode,201,adminChar.body);
+   // Reopen the pair on a different UTC day in this disposable fixture.
+   await owner.query("UPDATE er.pvp_matches SET day=day-86400000 WHERE mode='power' AND (challenger=$1 OR defender=$1)",[a]);
+   await owner.query('UPDATE er.progression SET exp=9000000000000 WHERE character_id=$1',[a]);
+   assert.equal((await post('/pvp/profile',{mode:'power',enabled:true,weapon:'sword',tactic:'attack'},second)).statusCode,200);
+   // A rating gap above 400 disqualifies the otherwise opted-in defender.
+   await owner.query("UPDATE er.pvp_profiles SET rating=2000 WHERE character_id=$1 AND mode='power'",[b]);
+   const start=()=>({requestId:randomUUID(),mode:'power',weapon:'sword'});
+   assert.equal((await post('/pvp/start',start(),playerCookie)).json().error,'NO_OPPONENT');
+   await owner.query("UPDATE er.pvp_profiles SET rating=1000 WHERE character_id=$1 AND mode='power'",[b]);
+   const before=(await get('/pvp',playerCookie)).json().profiles.find((p:any)=>p.mode==='power').rating;
+   const race=await Promise.all([post('/pvp/start',start(),playerCookie),post('/pvp/start',start(),second)]);
+   assert.deepEqual(race.map(r=>r.statusCode).sort(),[200,409]);
+   const index=race.findIndex(r=>r.statusCode===200),cookie=index===0?playerCookie:second,m=race[index].json();
+   assert.equal((await get('/pvp/match/'+m.id,adminCookie)).statusCode,404);
+   assert.equal((await post('/pvp/abandon',{id:m.id},adminCookie)).statusCode,404);
+   assert.equal((await get('/pvp',adminCookie)).json().history.length,0);
+   const snapshot=m.state;
+   await owner.query('UPDATE er.progression SET exp=0 WHERE character_id=$1',[a]);
+   const reread=(await get('/pvp/match/'+m.id,cookie)).json();assert.deepEqual(reread.state,snapshot);
+   let duel=m;
+   for(let n=1;n<=24&&duel.active;n++){const r=await post('/pvp/action',{id:m.id,seq:n,action:'attack'},cookie);assert.equal(r.statusCode,200,r.body);duel=r.json();}
+   assert.equal(duel.active,false);assert.equal(duel.state.result,index===0?'win':'loss');
+   const r=await post('/pvp/action',{id:m.id,seq:duel.state.round,action:'attack'},cookie);assert.deepEqual(r.json().receipt,duel.receipt);
+   assert.ok((await get('/pvp',playerCookie)).json().profiles.find((p:any)=>p.mode==='power').rating>before);
+   assert.equal((await get('/pvp/match/'+m.id,adminCookie)).statusCode,404);
+   assert.equal((await owner.query('SELECT count(*)::int n FROM er.pvp_matches WHERE id=$1 AND NOT active',[m.id])).rows[0].n,1);
+  });
   await t.test('session rotation, logout, expiration, suspension',async()=>{
    const r=await post('/login',{username:'player_one',password},playerCookie);assert.equal(r.statusCode,200);const fresh=String(r.headers['set-cookie']).split(';')[0];
    assert.equal((await get('/me',playerCookie)).statusCode,401);assert.equal((await get('/me',fresh)).statusCode,200);
