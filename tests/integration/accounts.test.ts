@@ -24,6 +24,7 @@ test('account database integration and authorization',async t=>{
   await owner.query('UPDATE er.progression SET exp=152100 WHERE character_id=$1',[legacy.id]);
   await migrate(owner,6);
   await migrate(owner,7);
+  await migrate(owner,8);
   await migrate(owner);await migrate(owner);
   assert.equal((await owner.query('SELECT exp FROM er.progression WHERE character_id=$1',[legacy.id])).rows[0].exp,'206100');
   await owner.query('UPDATE er.progression SET exp=400 WHERE character_id=$1',[legacy.id]);
@@ -31,7 +32,7 @@ test('account database integration and authorization',async t=>{
   assert.equal((await owner.query('SELECT count(*)::int n FROM er.quest_counters WHERE character_id=$1',[legacy.id])).rows[0].n,6);
   await owner.query('DELETE FROM er.quest_counters WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.reward_ledger WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.progress_battles WHERE id=$1',[historical]);
   assert.deepEqual((await owner.query('SELECT exp,gold FROM er.progression WHERE character_id=$1',[legacy.id])).rows[0],{exp:'400',gold:'123'});
-  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2,3,4,5,6,7,8]);
+  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2,3,4,5,6,7,8,9]);
   await owner.query('DELETE FROM er.progression WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.characters WHERE id=$1',[legacy.id]);
   await assert.rejects(bootstrap(owner,'second_admin',password));
   await owner.query("CREATE ROLE er_ci_login LOGIN PASSWORD 'ephemeral-ci-only-password' IN ROLE eternal_app");
@@ -792,6 +793,63 @@ test('account database integration and authorization',async t=>{
    if(simultaneous[0].statusCode===200){const id=simultaneous[0].json().receipt.orderId,g=(await owner.query('SELECT asset_id FROM er.market_orders WHERE id=$1',[id])).rows[0].asset_id;await ok(a,cmd({action:'cancel',orderId:id}));await ok(a,cmd({action:'claimGear',gearId:g}));assert.equal((await state(a)).materials.ore,80);}
    const publicPrices=(await state(c)).prices;assert.ok(publicPrices.some((x:any)=>x.item_id==='ore'&&x.quantity===20&&x.price===300));assert.ok(publicPrices.some((x:any)=>x.item_id==='crystal'&&x.quantity===5&&x.price===400));
    assert.equal((await owner.query('SELECT count(*)::int n FROM er.market_trades WHERE order_id=ANY($1::uuid[])',[[order,buy]])).rows[0].n,2);
+  });
+  await app.close();app=await buildApp({db:runtime,origin,secure:true});
+  await t.test('six ranking boards, weekly events, power peak, ties, Hall of Fame and profile privacy',async()=>{
+   const {randomUUID}=await import('node:crypto');
+   const {xpAt}=await import('../../packages/game-core/src/progression.ts');
+   const {periodFor,WEEK}=await import('../../packages/game-core/src/quest-tower.ts');
+   const {boards}=await import('../../packages/game-core/src/leaderboard.ts');
+   const actor=async(n:number)=>{const cookie=await login('fixture_'+n,'127.0.0.'+(90+n));const r=await post('/characters',{name:'Rank Hero '+n,classId:'ranger'},cookie);assert.equal(r.statusCode,201,r.body);return {cookie,id:r.json().character.id};};
+   const a=await actor(8),b=await actor(9),c=await actor(10);
+   for(const p of [a,b,c])await owner.query('INSERT INTO er.progression(character_id,exp,gold) VALUES($1,$2,1000) ON CONFLICT(character_id) DO UPDATE SET exp=EXCLUDED.exp,gold=1000',[p.id,xpAt(p===c?1500:1200)]);
+   const now=Number((await owner.query('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS ms')).rows[0].ms),start=periodFor('week',now),last=new Date(start-WEEK+1000);
+   // Historical receipt/clear fixtures in disposable owner DB; real current quest and gear mutations through API.
+   for(const p of [a,b,c])await owner.query("INSERT INTO er.reward_ledger(character_id,source,source_id,reward,created_at) VALUES($1,'quest',$2,$3,$4)",[p.id,randomUUID(),JSON.stringify({exp:p===c?9999:777}),last]);
+   await owner.query("INSERT INTO er.quest_counters(character_id,scope,period,metric,amount) VALUES($1,'life',-1,'hunt',1)",[a.id]);
+   const claim=await post('/progression/quests/claim',{questId:'m01',period:-1},a.cookie);assert.equal(claim.statusCode,200,claim.body);assert.equal(claim.json().reward.exp,60);
+   await owner.query('UPDATE er.progression SET exp=$2 WHERE character_id=$1',[b.id,xpAt(1200)+60]);
+   const gear=(await owner.query("INSERT INTO er.inventory_gear(character_id,item_id,slot,upgrade) VALUES($1,'sword_0','weapon',2) RETURNING id",[a.id])).rows[0].id;
+   let inv=(await get('/economy',a.cookie)).json();const equip=await post('/economy/command',{requestId:randomUUID(),revision:inv.revision,action:'equip',gearId:gear},a.cookie);assert.equal(equip.statusCode,200,equip.body);
+   const peak=(await get('/progression',a.cookie)).json().profile.power;
+   inv=(await get('/economy',a.cookie)).json();const unequip=await post('/economy/command',{requestId:randomUUID(),revision:inv.revision,action:'unequip',gearId:gear},a.cookie);assert.equal(unequip.statusCode,200,unequip.body);
+   const current=(await get('/progression',a.cookie)).json().profile.power;assert.ok(peak>current);
+   const stored=await owner.query("SELECT score FROM er.leaderboard_peaks WHERE character_id=$1 AND metric='power' AND period=$2",[a.id,start]);assert.equal(Number(stored.rows[0].score),peak);
+   async function battle(p:typeof a){return (await owner.query("INSERT INTO er.progress_battles(character_id,state,active,completed_at) VALUES($1,'{\"outcome\":\"victory\"}',false,clock_timestamp()) RETURNING id",[p.id])).rows[0].id;}
+   for(const p of [a,b])for(let f=1;f<=2;f++)await owner.query('INSERT INTO er.tower_clears(character_id,floor,battle_id,elapsed_ms,cleared_at) VALUES($1,$2,$3,$4,$5)',[p.id,f,await battle(p),p===a?100:200,new Date(now)]);
+   for(const p of [a,b])await owner.query("INSERT INTO er.boss_clears(character_id,boss_id,battle_id,cleared_at) VALUES($1,'moss_king',$2,$3)",[p.id,await battle(p),last]);
+   await owner.query("INSERT INTO er.boss_clears(character_id,boss_id,battle_id,cleared_at) VALUES($1,'moss_king',$2,$3)",[a.id,await battle(a),new Date(now)]);
+   await owner.query('UPDATE er.pvp_profiles SET enabled=false');
+   for(const mode of ['power','balanced']){
+    for(const p of [a,b]){const r=await post('/pvp/profile',{mode,enabled:true,weapon:'sword',tactic:'attack'},p.cookie);assert.equal(r.statusCode,200,r.body);}
+    const r=await post('/pvp/start',{requestId:randomUUID(),mode,weapon:'sword'},a.cookie);assert.equal(r.statusCode,200,r.body);
+    const done=await post('/pvp/abandon',{id:r.json().id},a.cookie);assert.equal(done.statusCode,200,done.body);assert.equal(done.json().receipt.challengerDelta,-12);
+   }
+   await owner.query("UPDATE er.users SET status='suspended' WHERE username='fixture_10'");
+   assert.equal((await get('/leaderboard')).statusCode,401);
+   assert.equal((await get('/leaderboard?board=__proto__',a.cookie)).statusCode,400);
+   assert.equal((await get('/leaderboard?period=tomorrow',a.cookie)).statusCode,400);
+   assert.equal((await get('/leaderboard?board=level&score=9999',a.cookie)).statusCode,400);
+   const board=async(id:string,period='all')=>{const r=await get('/leaderboard?board='+id+'&period='+period,a.cookie);assert.equal(r.statusCode,200,r.body);assert.equal(r.headers['cache-control'],'no-store');const v=r.json();assert.ok(!v.rows.some((x:any)=>x.id===c.id));assert.ok(v.rows.length<=50);return v;};
+   const allLevel=await board('level');assert.equal(allLevel.rows[0].rank,1);assert.equal(allLevel.rows[1].rank,1);assert.equal(allLevel.rows[0].score,1200);assert.equal(allLevel.viewerRank,1);assert.deepEqual(new Set(allLevel.rows.slice(0,2).map((r:any)=>r.id)),new Set([a.id,b.id]));
+   assert.equal((await board('level','week')).rows.find((r:any)=>r.id===a.id).score,60);
+   assert.equal((await board('power')).rows.find((r:any)=>r.id===a.id).score,current);
+   assert.equal((await board('power','week')).rows.find((r:any)=>r.id===a.id).score,peak);
+   for(const period of ['all','week']){
+    const tower=await board('tower',period);const ar=tower.rows.find((r:any)=>r.id===a.id),br=tower.rows.find((r:any)=>r.id===b.id);assert.equal(ar.score,2);assert.equal(ar.timeMs,200);assert.ok(ar.rank<br.rank);
+    assert.equal((await board('boss',period)).rows.find((r:any)=>r.id===a.id).score,period==='all'?2:1);
+    for(const mode of ['pvp_power','pvp_balanced']){const v=await board(mode,period);assert.equal(v.rows.find((r:any)=>r.id===a.id).score,period==='all'?988:-12);assert.equal(v.rows.find((r:any)=>r.id===b.id).score,period==='all'?1000:0);}
+   }
+   const profile=await get('/leaderboard/profile/'+a.id,b.cookie);assert.equal(profile.statusCode,200,profile.body);const p=profile.json();assert.equal(p.level,1200);assert.equal(p.power,current);assert.equal(p.ranks.length,6);assert.deepEqual(p.equipment,[]);
+   assert.deepEqual(Object.keys(p).sort(),['id','name','classId','level','power','realm','rebirth','tower','towerMs','boss','pvpPower','pvpBalanced','equipment','ranks'].sort());
+   assert.equal((await get('/leaderboard/profile/'+c.id,b.cookie)).statusCode,404);
+   assert.equal((await get('/leaderboard/profile/not-a-uuid',b.cookie)).statusCode,400);
+   assert.equal((await post('/leaderboard',{board:'level',score:9999},b.cookie)).statusCode,404);
+   const hall=(await get('/leaderboard/hall',b.cookie)).json();assert.equal(hall.weeks.length,4);assert.equal(hall.weeks[0].weekStart,start-WEEK);assert.equal(hall.weeks[0].champions.length,boards.length);
+   const champions=hall.weeks[0].champions.find((x:any)=>x.board==='level').rows;assert.deepEqual(new Set(champions.map((x:any)=>x.id)),new Set([a.id,b.id]));assert.ok(champions.every((x:any)=>x.score===777&&x.rank===1));
+   assert.equal((await get('/leaderboard',c.cookie)).statusCode,401);
+   await assert.rejects(runtime!.query('DELETE FROM er.leaderboard_peaks'));
+   await assert.rejects(runtime!.query('UPDATE er.leaderboard_peaks SET period=0'));
   });
  }finally{await app?.close();await runtime?.end();await owner.end();}
 });

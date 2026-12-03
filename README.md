@@ -1,4 +1,4 @@
-# ETERNAL RANK v0.9.0 — Marketplace (technical acceptance)
+# ETERNAL RANK v0.10.0 — Global Leaderboard (candidate)
 
 Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons, server-owned loot, quests and sequential tower floors are implemented; asynchronous PvP and marketplace are implemented; crafting and global ranking remain future phases.
 
@@ -57,3 +57,6 @@ Phase 09 [CI #36](https://github.com/hoangminhtuan-2322/eternal-rank/actions/run
 Equipment and whole-lot ore/crystal player sell listings, exact-template/upgrade buy orders, 24-hour equipment auctions and targeted equipment direct sale. Gold-only escrow, 5% tax, persistent item/Gold inbox, request receipts and price history. Migration 008 additive; disposable PostgreSQL only. See docs/PHASE10-DESIGN.md. No live migration or deployment.
 
 Phase 10 [CI #40](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47113192786): 134/134 checks passed. Equipment and ore/crystal lots, durable escrow and receipts, 5% Gold tax, concurrent NPC/market safety. See docs/PHASE10-ACCEPTANCE.md. No live migration or deployment.
+
+## Leaderboard candidate
+Six bilingual all-time and UTC weekly boards, player profiles, four completed weeks of derived Hall of Fame, authoritative current power and durable weekly peak. Migration 009 additive. See docs/PHASE11-DESIGN.md. No live migration or deployment.

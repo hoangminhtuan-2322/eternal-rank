@@ -2,6 +2,7 @@ import type {FastifyInstance,FastifyRequest,FastifyReply} from 'fastify';
 import {transaction,type Db,type Tx} from './db.ts';
 import {itemById,items,shops,type Slot} from '../../../packages/content/src/items.ts';
 import {BAG_LIMIT,MATERIAL_LIMIT,upgradeCost,resale,equipmentBonuses,equipmentPower,type Gear} from '../../../packages/game-core/src/economy.ts';
+import {recordPowerPeak} from './leaderboard-peaks.ts';
 import {MAX_GOLD} from '../../../packages/game-core/src/progression.ts';
 class Problem extends Error{readonly status:number;constructor(code:string,status=409){super(code);this.status=status;}}
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -75,6 +76,7 @@ export function installEconomy(api:FastifyInstance,db:Db|undefined,auth:(req:Fas
   const next=(await tx.query('UPDATE er.progression SET gold=$2,revision=revision+1 WHERE character_id=$1 RETURNING character_id,gold,revision',[id,gold])).rows[0] as Wallet;
   const receipt={action:c.action,itemId,amount,gearId,upgrade,goldDelta:delta,gold,oreSpent:ore,crystalSpent:crystal};
   await tx.query('INSERT INTO er.economy_ledger(character_id,request_id,command,receipt) VALUES($1,$2,$3,$4)',[id,c.requestId,key,JSON.stringify(receipt)]);
+  if(c.action==='equip'||c.action==='unequip'||c.action==='upgrade')await recordPowerPeak(tx,id);
   return {receipt,snapshot:await snapshot(tx,next)};
  }));
 }

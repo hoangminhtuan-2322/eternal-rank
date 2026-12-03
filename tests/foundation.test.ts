@@ -12,4 +12,4 @@ test('offline clock skew and invalid inputs',()=>{assert.equal(offlineSeconds(20
 test('market fees integer rounding',()=>{assert.equal(marketFee(1000n),50n);assert.equal(marketFee(1n),1n);assert.equal(marketFee(100000000000000000n),5000000000000000n);});
 test('market rejects invalid input',()=>{assert.throws(()=>marketFee(0n));assert.throws(()=>marketFee(1n,-1));assert.throws(()=>marketFee(1n,10001));});
 test('weapon IDs unique, all planned attack modes represented',()=>{assert.equal(new Set(weapons.map(x=>x.id)).size,weapons.length);assert.deepEqual(new Set(weapons.map(x=>x.damage)),new Set(['physical','magical','hybrid']));assert.deepEqual(new Set(weapons.map(x=>x.range)),new Set(['melee','mid','ranged']));});
-test('health does not claim database readiness',()=>{assert.equal(health().database,'not-configured');assert.equal(health().version,'0.9.0');assert.equal(health().status,'ok');});
+test('health does not claim database readiness',()=>{assert.equal(health().database,'not-configured');assert.equal(health().version,'0.10.0');assert.equal(health().status,'ok');});

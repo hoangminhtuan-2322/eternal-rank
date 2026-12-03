@@ -1,5 +1,6 @@
 import type {FastifyInstance,FastifyRequest,FastifyReply} from 'fastify';
 import {transaction,type Db,type Tx} from './db.ts';
+import {recordPowerPeak} from './leaderboard-peaks.ts';
 import {readGear} from './economy.ts';
 import {grantLoot} from './loot.ts';
 import {recordQuestMetrics,questBoard,questEntry,towerRecord} from './quests.ts';
@@ -29,7 +30,7 @@ async function lockProgress(tx:Tx,user:string):Promise<Row>{
  const r=(await tx.query('SELECT * FROM er.progression WHERE character_id=$1 FOR UPDATE',[c.id])).rows[0];return {...r,class_id:c.class_id,gear:await readGear(tx,c.id)};
 }
 async function save(tx:Tx,r:Row,p:Progress):Promise<Row>{
- const v=(await tx.query('UPDATE er.progression SET exp=$2,gold=$3,attrs=$4,class_xp=$5,weapon_xp=$6,skill_xp=$7,realm=$8,rebirth=$9,unlocked=$10,revision=revision+1 WHERE character_id=$1 RETURNING *',[r.character_id,p.exp,p.gold,JSON.stringify(p.attrs),p.classXp,JSON.stringify(p.weaponXp),JSON.stringify(p.skillXp),p.realm,p.rebirth,p.unlocked])).rows[0];return {...v,class_id:r.class_id,gear:r.gear};
+ const v=(await tx.query('UPDATE er.progression SET exp=$2,gold=$3,attrs=$4,class_xp=$5,weapon_xp=$6,skill_xp=$7,realm=$8,rebirth=$9,unlocked=$10,revision=revision+1 WHERE character_id=$1 RETURNING *',[r.character_id,p.exp,p.gold,JSON.stringify(p.attrs),p.classXp,JSON.stringify(p.weaponXp),JSON.stringify(p.skillXp),p.realm,p.rebirth,p.unlocked])).rows[0];await recordPowerPeak(tx,r.character_id);return {...v,class_id:r.class_id,gear:r.gear};
 }
 async function activeBattle(tx:Tx,r:Row):Promise<Battle|undefined>{return (await tx.query('SELECT id,state,last_command,active FROM er.progress_battles WHERE character_id=$1 AND active',[r.character_id])).rows[0];}
 async function activeIdle(tx:Tx,r:Row):Promise<Idle|undefined>{return (await tx.query('SELECT id,zone,floor(extract(epoch FROM started_at)*1000)::bigint AS started_ms,minutes FROM er.idle_runs WHERE character_id=$1 AND claimed_at IS NULL',[r.character_id])).rows[0];}
