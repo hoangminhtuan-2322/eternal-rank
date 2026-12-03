@@ -1,4 +1,5 @@
-Local Node.js v22.16.0 — npm test
-9 tests passed, 0 failed. Re-run confirmed in local environment after repository creation.
-Tests: project constraints, translation keys, capacity boundaries, offline cap, invalid offline input, fee rounding, invalid trade, weapon catalog, health contract.
-No dependency build, HTTP smoke, browser or load test is asserted by this record.
+Evidence: GitHub Actions Foundation CI #1 (47029162094) and #2 (47029541346).
+CI #2: 9 unit tests passed, 0 failed; 4 production Chromium/API tests passed; frontend and backend build passed; npm audit found 0 vulnerabilities.
+Initial JS gzip: 72.00 kB; separate Phaser JS gzip: 340.46 kB.
+Lockfile from successful CI #2 committed in subsequent change; final npm ci verification must be observed.
+No real account, database, hosting, deployment, cross-browser, physical device or load test asserted.
