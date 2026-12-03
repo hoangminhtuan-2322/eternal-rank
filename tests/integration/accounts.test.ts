@@ -182,6 +182,44 @@ test('account database integration and authorization',async t=>{
    const profile=(await get('/me',playerCookie)).json().character;assert.equal(profile.exp,'2200');assert.equal(profile.gold,'1460');assert.equal(profile.level,5);
    await assert.rejects(runtime!.query('DELETE FROM er.reward_ledger'));
   });
+  await t.test('successful realm and rebirth transactions, cross-owner isolation and no reward on abandonment',async()=>{
+   const second=await login('player_two','127.0.0.10');
+   const made=await post('/characters',{name:'Realm Keeper',classId:'ranger'},second);
+   assert.equal(made.statusCode,201,made.body);const cid=made.json().character.id;
+   const mine=await get('/progression',second);assert.equal(mine.statusCode,200,mine.body);assert.equal(mine.json().profile.level,1);
+   const original=(await owner.query('SELECT id FROM er.characters WHERE owner_id=$1',[playerId])).rows[0].id;
+   const otherBattle=(await owner.query('SELECT id FROM er.progress_battles WHERE character_id=$1',[original])).rows[0].id;
+   const otherIdle=(await owner.query('SELECT id FROM er.idle_runs WHERE character_id=$1',[original])).rows[0].id;
+   assert.equal((await post('/progression/idle/claim',{id:otherIdle},second)).statusCode,404);
+   assert.equal((await post('/progression/battle/abandon',{id:otherBattle},second)).statusCode,404);
+   assert.equal((await post('/progression/battle/action',{id:otherBattle,seq:1,command:{kind:'guard'}},second)).statusCode,404);
+   const battle=await post('/progression/battle/start',{weapon:'bow',enemy:'training_slime'},second);
+   assert.equal(battle.statusCode,200,battle.body);
+   const abandoned=await post('/progression/battle/abandon',{id:battle.json().id},second);
+   assert.equal(abandoned.statusCode,200,abandoned.body);assert.equal(abandoned.json().state.outcome,'abandoned');assert.equal(abandoned.json().reward,null);
+   assert.equal((await owner.query('SELECT count(*)::int n FROM er.reward_ledger WHERE character_id=$1',[cid])).rows[0].n,0);
+   // Seed a high-level test character only in isolated PostgreSQL, not through public API.
+   await owner.query("UPDATE er.progression SET exp=980100,gold=110000,attrs=$2,class_xp=400,weapon_xp=$3,skill_xp=$4,unlocked=3 WHERE character_id=$1",[cid,JSON.stringify({strength:12,vitality:20,intellect:5,agility:3}),JSON.stringify({bow:900}),JSON.stringify({bow:400})]);
+   let p=(await get('/progression',second)).json().profile;
+   assert.equal(p.level,100);assert.equal(p.points,257);
+   const first={revision:p.revision};
+   const race=await Promise.all([post('/progression/ascend',first,second),post('/progression/ascend',first,second)]);
+   assert.deepEqual(race.map(r=>r.statusCode).sort(),[200,409]);
+   p=race.find(r=>r.statusCode===200)!.json().profile;assert.equal(p.realm,1);assert.equal(p.gold,109000);
+   for(const [realm,gold] of [[2,104000],[3,84000],[4,4000]]){
+    const result=await post('/progression/ascend',{revision:p.revision},second);assert.equal(result.statusCode,200,result.body);p=result.json().profile;assert.equal(p.realm,realm);assert.equal(p.gold,gold);
+   }
+   assert.equal((await post('/progression/ascend',{revision:p.revision},second)).statusCode,409);
+   const next={revision:p.revision};const reset=await Promise.all([post('/progression/rebirth',next,second),post('/progression/rebirth',next,second)]);
+   assert.deepEqual(reset.map(r=>r.statusCode).sort(),[200,409]);
+   const fresh=(await get('/progression',second)).json().profile;
+   assert.equal(fresh.level,1);assert.equal(fresh.exp,0);assert.equal(fresh.realm,0);assert.equal(fresh.rebirth,1);assert.equal(fresh.gold,4000);assert.equal(fresh.classXp,400);assert.deepEqual(fresh.weaponXp,{bow:900});assert.deepEqual(fresh.skillXp,{bow:400});assert.equal(fresh.unlocked,3);assert.equal(fresh.points,0);assert.deepEqual(fresh.attrs,{strength:0,vitality:0,intellect:0,agility:0});
+   assert.ok(fresh.power>mine.json().profile.power);
+   const me=(await get('/me',second)).json().character;assert.equal(me.level,1);assert.equal(me.exp,'0');assert.equal(me.gold,'4000');
+   const after=await post('/progression/battle/start',{weapon:'bow',enemy:'training_slime'},second);assert.equal(after.statusCode,200,after.body);assert.ok(after.json().state.maxHp>battle.json().state.maxHp);
+   await post('/progression/battle/abandon',{id:after.json().id},second);
+   assert.equal((await get('/me',playerCookie)).json().character.gold,'1460');
+  });
   await t.test('session rotation, logout, expiration, suspension',async()=>{
    const r=await post('/login',{username:'player_one',password},playerCookie);assert.equal(r.statusCode,200);const fresh=String(r.headers['set-cookie']).split(';')[0];
    assert.equal((await get('/me',playerCookie)).statusCode,401);assert.equal((await get('/me',fresh)).statusCode,200);
