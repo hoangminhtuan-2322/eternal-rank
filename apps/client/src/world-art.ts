@@ -171,6 +171,23 @@ function heroTexture(scene:Phaser.Scene,kind:HeroClass,armed:boolean){
   poly(g,p.trim,[-11,-92,-9,-96,-5,-92,0,-100,5,-92,9,-96,11,-92,0,-88]);
   g.fillStyle(p.weapon).fillCircle(0,-94,2);
  }
+ // Material-specific engraved trim for the procedural fallback.
+ if(kind==='berserker'){
+  for(const side of [-1,1]){
+   g.lineStyle(1,shine,.52).lineBetween(side*18,-61,side*25,-58).lineBetween(side*19,-58,side*24,-55);
+   g.fillStyle(p.trim,.9).fillCircle(side*20,-51,1.4);
+  }
+  poly(g,0x90a2b7,[-9,-42,0,-39,9,-42,7,-34,0,-30,-7,-34],.72);
+ }else if(kind==='ranger'){
+  for(let i=0;i<4;i++)g.lineStyle(1,p.trim,.65).lineBetween(-12+i*3,-54+i*5,-8+i*3,-52+i*5);
+  poly(g,0xc7ac70,[0,-48,4,-44,0,-40,-4,-44],.85);
+ }else{
+  for(const side of [-1,1]){
+   g.lineStyle(1,p.trim,.72).lineBetween(side*7,-46,side*12,-39).lineBetween(side*12,-39,side*8,-32);
+  }
+  poly(g,p.weapon,[0,-46,5,-40,0,-34,-5,-40],.92);
+  g.fillStyle(shine,.82).fillCircle(0,-40,1.5);
+ }
  if(armed)drawHeldWeapon(g,kind);
  g.generateTexture(key,128,128);g.destroy();return key;
 }
