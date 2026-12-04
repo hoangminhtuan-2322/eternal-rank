@@ -400,3 +400,7 @@ main > .panel h2,
 .u5QuestFilters { margin: 10px 0; color: #d8e5f4; }
 .u5QuestFilters label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
 .u5QuestFilters select { max-width: 100%; }
+
+/* U8: use the approved crest without introducing a second brand. */
+.brandLogo { width:44px;height:44px;object-fit:contain;flex:none; }
+@media(max-width:400px){.brandLogo{width:36px;height:36px;}}
