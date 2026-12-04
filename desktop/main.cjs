@@ -19,8 +19,8 @@ function isGameURL(value){
  }
 }
 
-function keepGameNavigation(event){
- if(!isGameURL(event.url))event.preventDefault();
+function keepGameNavigation(event,url){
+ if(!isGameURL(event.url??url))event.preventDefault();
 }
 
 async function loadGame(target){
@@ -94,6 +94,24 @@ function createSplash(){
  return splash;
 }
 
+// Explicit offline smoke mode for packaging checks. No game cookies or network URL.
+function createSmokeWindow(){
+ const smokeSession=session.fromPartition('er-portable-smoke');
+ smokeSession.setPermissionCheckHandler(()=>false);
+ smokeSession.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));
+ smokeSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith('file:')}));
+ window=new BrowserWindow({
+  title:'ETERNAL RANK — Portable smoke test',width:720,height:520,backgroundColor:'#0a101a',
+  icon:join(__dirname,'eternal-rank.ico'),
+  webPreferences:{partition:'er-portable-smoke',nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,devTools:false,webviewTag:false,backgroundThrottling:true},
+ });
+ const game=window;
+ for(const event of ['will-navigate','will-frame-navigate','will-redirect','will-attach-webview'])game.webContents.on(event,e=>e.preventDefault());
+ game.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+ game.on('closed',()=>{window=undefined;});
+ game.loadFile(join(__dirname,'splash.html')).catch(()=>{if(!game.isDestroyed())game.close();});
+}
+
 function createWindow(){
  const gameSession=session.fromPartition(partition);
  gameSession.setPermissionCheckHandler((_contents,permission,requestingOrigin,details)=>{
@@ -121,6 +139,7 @@ function createWindow(){
    webSecurity:true,
    webviewTag:false,
    devTools:false,
+   backgroundThrottling:true,
   },
  });
 
@@ -175,7 +194,7 @@ if(!app.requestSingleInstanceLock()){
  });
  app.whenReady().then(()=>{
   if(process.platform==='win32')app.setAppUserModelId(appId);
-  createWindow();
+  if(process.argv?.includes('--er-smoke-test'))createSmokeWindow();else createWindow();
  });
  app.on('window-all-closed',()=>app.quit());
 }
