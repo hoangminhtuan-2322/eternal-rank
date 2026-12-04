@@ -1,13 +1,14 @@
 import {loadGraphicsSettings} from './graphics-settings.ts';
 import {useEffect,useRef,useState,type KeyboardEvent} from 'react';
-import {bosses,bossById,type BossId} from '../../../packages/content/src/bosses.ts';
+import {bosses,bossById,dangerContains,type BossId} from '../../../packages/content/src/bosses.ts';
 import {itemById,rarities} from '../../../packages/content/src/items.ts';
 import {towerFloor,TOWER_CAP} from '../../../packages/game-core/src/quest-tower.ts';
 import {weapons} from '../../../packages/content/src/weapons.ts';
 import {trainingEnemies,weaponProfiles,type WeaponId,type EnemyId} from '../../../packages/game-core/src/combat.ts';
-import {ARENA,DODGE,spatialWeapons,type SpatialState,type SpatialCommand} from '../../../packages/game-core/src/spatial-combat.ts';
+import {ARENA,DODGE,spatialWeapons,pillars,segmentCircle,type SpatialState,type SpatialCommand} from '../../../packages/game-core/src/spatial-combat.ts';
 import type {Locale} from '../../../packages/shared/src/config.ts';
 import type {Point} from '../../../packages/game-core/src/exploration.ts';
+import {tacticalGuide,recentCombat,type Tactic} from './gameplay-guide.ts';
 type Battle={id:string;state:SpatialState;rewardsEnabled:boolean;reward?:{exp:number;gold:number;floor?:number;boss?:BossId;loot?:{gear:{id:string;itemId:string;rarity:number}|null;material:Record<string,number>;overflow:Record<string,number>;skippedGear:string|null}}|null};
 type Intent={path:string;body?:object;command?:SpatialCommand};
 const apiBase=(import.meta.env.VITE_API_URL||'http://localhost:3001').replace(/\/$/,'')+'/api';
@@ -17,6 +18,28 @@ const labels={
 } as const;
 type T=typeof labels[Locale];
 function Meter({name,value,max,kind}:{name:string;value:number;max:number;kind:string}){return <div className="battleMeter"><div><span>{name}</span><b>{value}/{max}</b></div><div className={'battleTrack '+kind} role="progressbar" aria-label={name} aria-valuenow={value} aria-valuemin={0} aria-valuemax={max}><i style={{width:(value/max*100)+'%'}}/></div></div>;}
+const tacticText:Record<Locale,Record<Tactic,string>>={
+ vi:{finished:'Trận đấu đã kết thúc.',sync:'Dữ liệu có thể đã cũ. Hãy đồng bộ trước khi hành động.',evade:'Bạn đang ở vùng nguy hiểm theo dữ liệu gần nhất. Di chuyển ra ngoài vùng đỏ.',watch:'Boss đang chuẩn bị đánh. Giữ vị trí ngoài vùng đỏ.',recover:'Chờ hồi đòn và quan sát đối thủ.',approach:'Chỉnh vị trí để có đường đánh thông thoáng và đủ tầm.',mana:'Mana thấp. Cân nhắc đánh thường và giữ khoảng cách.',skill:'Có thể thử dùng kỹ năng (2).',attack:'Có thể thử đánh thường (1) trong khi chờ hồi kỹ năng.'},
+ en:{finished:'Battle ended.',sync:'Snapshot may be stale. Sync before acting.',evade:'Last snapshot places you in danger. Move out of the red zone.',watch:'Boss is preparing an attack. Stay outside the red zone.',recover:'Wait for recovery and watch the opponent.',approach:'Reposition for a clear line and suitable range.',mana:'Low mana. Consider basic attacks and spacing.',skill:'Consider a skill (2).',attack:'Consider a basic attack (1) while the skill recovers.'}
+};
+function BattleGuide({s,locale,elapsed,busy}:{s:SpatialState;locale:Locale;elapsed:number;busy:boolean}){
+ const vi=locale==='vi',w=spatialWeapons[s.weapon],profile=weaponProfiles[s.weapon];
+ const blocked=pillars.some(p=>segmentCircle(s.player,s.foe,p,p.r+(w.speed?w.radius:0))!==null);
+ const guide=tacticalGuide(s,elapsed,w.range,profile.manaCost,busy,blocked,dangerContains);
+ return <aside className="u5Tactics" data-testid="u5-tactics" data-tactic={guide.tactic}>
+  <strong>{vi?'Phân tích chiến thuật':'Tactical readout'}</strong>
+  <p className={guide.tactic==='evade'?'u5Danger':''}>{tacticText[locale][guide.tactic]}</p>
+  <div className="u5Metrics"><span>{vi?'Khoảng cách / tầm danh nghĩa':'Distance / nominal reach'}: {guide.distance}/{guide.reach}</span><span>{vi?'Đường đánh':'Line to target'}: {guide.blocked?(vi?'Có vật cản':'Obstructed'):(vi?'Thông thoáng':'Clear')}</span><span>{vi?'Lướt né':'Dodge'}: {guide.dodge?(vi?'Có thể dùng':'Available'):(vi?'Chưa sẵn sàng':'Not ready')}</span></div>
+  {guide.lowHp&&s.outcome==='active'&&<p className="u5Danger">{vi?'HP thấp — ưu tiên sống sót.':'Low HP — prioritize survival.'}</p>}
+  <small>{vi?'Chỉ là gợi ý theo snapshot gần nhất, không dự đoán chắc chắn trúng đòn. Máy chủ quyết định kết quả.':'Advisory only, based on last snapshot; hits are not guaranteed. The server decides results.'}</small>
+ </aside>;
+}
+function BattleRecap({s,locale}:{s:SpatialState;locale:Locale}){
+ const vi=locale==='vi',r=recentCombat(s.events);
+ return <details className="u5Tactics" data-testid="u5-recap"><summary>{vi?'Diễn biến gần đây':'Recent combat recap'} ({r.count})</summary>
+  <div className="u5Metrics"><span>{vi?'Sát thương gây ra':'Damage dealt'}: {r.dealt}</span><span>{vi?'Sát thương nhận':'Damage taken'}: {r.taken}</span><span>{vi?'Lướt né':'Dodges'}: {r.dodges}</span><span>{vi?'Phòng thủ':'Guards'}: {r.guards}</span><span>{vi?'Trượt':'Misses'}: {r.misses}</span></div>
+  <small>{vi?'Tối đa 24 sự kiện gần nhất do máy chủ lưu, không phải thống kê toàn trận.':'Up to the latest 24 server events, not full-battle totals.'}</small></details>;
+}
 function MapCanvas({battle,move,t}:{battle:Battle;move:(p:Point)=>void;t:T}){
  const host=useRef<HTMLDivElement>(null),latest=useRef(battle.state),moveRef=useRef(move);
  latest.current=battle.state;moveRef.current=move;
@@ -77,6 +100,7 @@ function Arena({locale,earned=false,onReward,refresh=0}:{locale:Locale;earned?:b
  <div className="battleVitals"><div><Meter name={t.hp} value={s.hp} max={s.maxHp} kind="hp"/><Meter name={t.mana} value={s.mana} max={s.maxMana} kind="mana"/></div><div><Meter name={t.foe} value={s.enemyHp} max={s.enemyMaxHp} kind="enemy"/><p className="combatHint">{d?.room===3&&definition?definition[locale]:t[s.enemy]} · {t.range} {spatialWeapons[s.weapon].range}</p></div></div>
  {s.tower&&<div className="battleStats" data-testid="tower-floor"><strong>{vi?'Tầng':'Floor'} {s.tower.floor}/{TOWER_CAP}</strong>{d&&<span>{definition?.[locale]} · {vi?'Pha':'Phase'} {d.phase}/3</span>}</div>}{d&&<div className="battleStats" data-testid="dungeon-room">{!s.tower&&<strong>{vi?'Phòng':'Room'} {d.room}/3 · {definition?.[locale]}</strong>}{d.room===3&&<span>{vi?'Pha':'Phase'} {d.phase}/3</span>}{d.hazard&&<span className="dangerWarning" data-testid="boss-warning">{vi?'NGUY HIỂM — Né vùng đỏ!':'DANGER — Dodge the red zone!'} · {Math.max(0,(d.hazard.at-now)/1000).toFixed(1)}s</span>}</div>}<MapCanvas key={battle.id} battle={battle} move={move} t={t}/>
  <div className="battleStats"><span data-testid="spatial-outcome">{t[s.outcome]}</span><span>{t.time}: {Math.ceil(Math.max(0,s.deadline-now)/1000)}s</span><span>{t.cooldown}: {now>=s.skillReadyAt?t.ready:((s.skillReadyAt-now)/1000).toFixed(1)+'s'}</span><span className="dodgeStatus" data-testid="dodge-status">{t.dodgeCooldown} {dodgeRemaining===0?t.ready:(dodgeRemaining/1000).toFixed(1)+'s'} <progress aria-label={t.dodgeCooldown} value={Math.max(0,DODGE.cooldown-dodgeRemaining)} max={DODGE.cooldown}/></span></div>
+ <BattleGuide s={s} locale={locale} elapsed={elapsed} busy={busy}/><BattleRecap s={s} locale={locale}/>
  <div className="spatialControls"><div className="dpad">{([{k:'up',d:[0,-1],a:'↑'},{k:'left',d:[-1,0],a:'←'},{k:'down',d:[0,1],a:'↓'},{k:'right',d:[1,0],a:'→'}] as const).map(v=><button key={v.k} className={'direction '+v.k} aria-label={t[v.k]} disabled={!active||busy} onClick={()=>step(v.d[0],v.d[1])}>{v.a}</button>)}</div><div className="spatialAttacks"><button disabled={!attackReady} onClick={()=>attack('attack')}>1 · {t.attack}</button><button disabled={!skillReady} onClick={()=>attack('skill')}>2 · {t.skill}</button><button disabled={!attackReady} onClick={()=>send({kind:'guard'})}>3 · {t.guard}</button><button className="dodgeAction" disabled={!dodgeReady} onClick={dodge}>4 · {t.dodge}</button></div></div>
  {battle.reward&&<div className="rewardNotice" data-testid="hunt-reward" role="status">+{battle.reward.exp} EXP · +{battle.reward.gold} Gold{battle.reward.loot&&<div>{vi?'Quặng':'Ore'} +{battle.reward.loot.material.ore??0} · {vi?'Tinh thể':'Crystal'} +{battle.reward.loot.material.crystal??0}{battle.reward.loot.gear&&<p style={{color:rarities[battle.reward.loot.gear.rarity].color}}>{itemById(battle.reward.loot.gear.itemId)?.[locale]} · {rarities[battle.reward.loot.gear.rarity][locale]}</p>}{(battle.reward.loot.skippedGear||Object.values(battle.reward.loot.overflow).some(n=>n>0))&&<p>{vi?'Kho đầy: phần vượt giới hạn không được nhận.':'Inventory full: overflow was not credited.'}</p>}</div>}</div>}<p className="combatHint">{t.guide}</p><button disabled={!active||busy} onClick={()=>void run({path:'/abandon',body:{id:battle.id}})}>{t.leave}</button>
  </div>}
