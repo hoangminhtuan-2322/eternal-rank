@@ -39,5 +39,5 @@ export function bossFrame(id:VisualBoss,phase:number,hp:number,active:boolean,lo
   scaleY:base*(animate?1-recoil*.035:1),auraVisible:aura.visible,
   auraAlpha:aura.visible?clamp(aura.alpha+(animate?transition*.14:0),0,.38):0,
   auraScale:aura.scale*p.radius*(animate?1+transition*.16:1),
-  auraRotation:reduced?0:aura.rotation*p.spin};
+  auraRotation:!aura.visible||reduced?0:(t/12000*Math.PI*2*p.spin)%(Math.PI*2)};
 }
