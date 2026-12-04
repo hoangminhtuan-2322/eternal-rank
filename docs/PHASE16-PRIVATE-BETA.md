@@ -18,6 +18,12 @@ Checked on December 4, 2026 (UTC+7).
 - The dedicated Neon `eternal-rank` Free project in Singapore runs PostgreSQL 17. A read-only check as `eternal_runtime` confirmed its `eternal_app` membership and that it has no superuser privilege. Schema history contained only v1. The application readiness endpoint expects v11, so the target must be rehearsed and migrated with separate approval before beta traffic.
 - The client build with `VITE_API_URL=/` produced relative API and health URLs. The serving setup still needs to route the built client, `/api`, `/health` and `/ready` through one HTTPS origin. Verify secure-cookie login and the exact allowed origin on the approved host before inviting any players.
 
+## Same-origin beta build
+
+Deploy the Git branch after review. Build with `npm ci --include=dev && VITE_API_URL=/ npm run build`, use Node 22, and start with `npm run start -w @eternal/server`. Set `ER_SERVE_CLIENT=1` and `NODE_ENV=production`. On Render, the server uses `RENDER_EXTERNAL_URL` as the exact origin unless `CLIENT_ORIGIN` is set. Configure `DATABASE_URL` with the restricted runtime role through the hosting secret configuration. Keep schema owner credentials out of the web service. Disable automatic deploys.
+
+The single origin serves the built entry page, its generated assets, `/api`, `/health` and `/ready`. Verify `/ready`, HTTPS login, persistence and recovery before issuing invitations. The same-origin build was exercised in local Chromium. The Neon rehearsal branch was upgraded from v1 to v11 and the restricted role validated there.
+
 ## Invitation and rollout order
 
 1. Obtain approval for the specific environment and deploy. Confirm HTTPS, the exact client origin, a restricted runtime database role, and free-tier usage limits and budget controls.

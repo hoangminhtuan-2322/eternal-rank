@@ -2,8 +2,9 @@ import Fastify,{LogController} from 'fastify';
 import cors from '@fastify/cors';
 import {health} from './health.ts';
 import {installAccounts} from './accounts.ts';
+import {installBetaClient} from './beta-client.ts';
 import type {Db} from './db.ts';
-export async function buildApp(options:{db?:Db;origin?:string;secure?:boolean;logger?:boolean}={}){
+export async function buildApp(options:{db?:Db;origin?:string;secure?:boolean;logger?:boolean;clientRoot?:string}={}){
  const origin=options.origin||'http://localhost:5173';
  if(new URL(origin).origin!==origin)throw Error('CLIENT_ORIGIN must be an exact origin');
  const app=Fastify({
@@ -35,6 +36,7 @@ export async function buildApp(options:{db?:Db;origin?:string;secure?:boolean;lo
   try{const r=await options.db.query('SELECT version FROM er.schema_migrations WHERE version=11');return r.rowCount?{status:'ready'}:reply.code(503).send({status:'not-ready'});}
   catch{return reply.code(503).send({status:'not-ready'});}
  });
+ if(options.clientRoot)await installBetaClient(app,options.clientRoot);
  installAccounts(app,options.db,origin,options.secure??false);
  return app;
 }
