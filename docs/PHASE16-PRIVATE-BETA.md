@@ -6,6 +6,10 @@ The existing limit counts the owner account. The rehearsal creates one owner and
 
 The workflow makes a private temporary PostgreSQL archive and restores it into another database in the same disposable cluster. It verifies capacity, account and character rows, progression, invitations, audit records and migration versions. It also exercises session and unused-invite invalidation and verifies a fresh login. The archive is removed after the step. Same-cluster recovery reuses the existing database roles. A separate hosted recovery still needs those roles, grants and connectivity verified.
 
+## Verified CI result
+
+[CI #63](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47247916891) passed on commit `b132b85779667b33f16885364cdd485503945863`. Results include 99 unit, 39 PostgreSQL integration and 22 Chromium/HTTP checks, plus the separate beta capacity and recovery step. Run #63 accepted 49 invite registrations with the owner already present and rejected account 51. The 150 loopback requests returned HTTP 200, with p95 of 189 ms and a maximum of 201 ms on this runner. The archive restored successfully and the recovery checks passed.
+
 ## Invitation and rollout order
 
 1. Obtain approval for the specific environment and deploy. Confirm HTTPS, the exact client origin, a restricted runtime database role, and free-tier usage limits and budget controls.
