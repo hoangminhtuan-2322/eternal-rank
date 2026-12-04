@@ -34,3 +34,15 @@ test('original crest remains visible in account modes and favicon',async({page})
  await expect(crest).toHaveCSS('animation-name','none');
  await expect(page.locator('.brandBoot')).toHaveCount(0);
 });
+
+test('startup crest fits a small viewport even before React loads',async({page})=>{
+ await page.setViewportSize({width:320,height:568});
+ await page.route('**/*',route=>route.request().resourceType()==='script'?route.abort():route.continue());
+ await page.goto('/');
+ const boot=page.locator('.brandBoot');
+ const image=boot.locator('img');
+ await expect(boot).toBeVisible();
+ await expect.poll(()=>image.evaluate((img:HTMLImageElement)=>img.naturalWidth)).toBe(768);
+ await expect(image).toHaveCSS('animation-name','none');
+ expect(await page.evaluate(()=>({w:document.documentElement.scrollWidth,h:document.documentElement.scrollHeight}))).toEqual({w:320,h:568});
+});

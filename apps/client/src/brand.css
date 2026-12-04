@@ -1,5 +1,6 @@
 /* Shared original crest, finite compositor-friendly animation, no network fonts. */
-.brandBoot{min-height:100vh;min-height:100dvh;display:grid;align-content:center;justify-items:center;gap:14px;padding:24px;background:radial-gradient(ellipse at 50% 35%,#30243e,#0a101a 65%);color:#f8e6c6;font:600 16px system-ui,sans-serif;text-align:center}
+body{margin:0}
+.brandBoot{box-sizing:border-box;min-height:100vh;min-height:100dvh;display:grid;align-content:center;justify-items:center;gap:14px;padding:24px;background:radial-gradient(ellipse at 50% 35%,#30243e,#0a101a 65%);color:#f8e6c6;font:600 16px system-ui,sans-serif;text-align:center}
 .brandBoot strong{font-size:clamp(18px,4vw,28px);letter-spacing:.18em}
 .brandBoot span{font-size:14px;color:#c7bfd0;font-weight:400}
 .brandBoot img,.accountBrand img{object-fit:contain;display:block;flex:none;animation:erBrandReveal .42s ease-out both}
