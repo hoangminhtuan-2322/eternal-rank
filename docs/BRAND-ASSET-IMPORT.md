@@ -1,10 +1,7 @@
-# Official source crest import — pending binary transfer
+# Official source crest — imported and verified
 
-The approved 1254×1254 RGBA PNG must be preserved byte-for-byte in branding/eternal-rank-original.png. The supplied asset bundle also contains a 768×768 lossless WebP (Lanczos resize) and a seven-resolution ICO (16–256). No redesign or recoloring. The existing web header, favicon, initial HTML, account modes and packaged desktop splash reference the existing WebP path; window and executable icons reference the ICO path.
+Commit 1b322072af9660b806d427ecbe12872099054729 imports the approved 1254×1254 RGBA PNG, 768×768 lossless WebP, and seven-size ICO. The original PNG is byte-identical to the user's supplied file. All three Git blob IDs and SHA-256 values were verified against the approved bundle by reading the committed files back from GitHub. The existing importer can verify them with node scripts/import-brand-assets.mjs --check.
 
-On feature/brand-experience-polish, extract the supplied bundle outside the repository and run:
-    node scripts/import-brand-assets.mjs <extracted asset folder>
-    node scripts/import-brand-assets.mjs --check
-The import validates all three SHA-256 values before copying and rejects any other branch. Inspect the three asset paths before committing. The script does not commit, push or deploy. No new dependencies.
+The web header, favicon, boot HTML, account modes and desktop splash share the WebP. The window and executable icons use the ICO. No new dependencies, no auth/game/DB changes.
 
-Local asset verification and import script tests (temporary Git repository, valid import, wrong branch and tampering rejection) passed. Binary transfer to GitHub has not occurred; the branch still uses its older assets until the import is completed. Browser CI, real Windows packaging and visual taskbar checks remain pending. Do not merge or deploy before acceptance. Check GitHub Actions free quota before triggering CI.
+Local Node 22 tests: exact committed desktop source and test blob hashes matched; desktop unit test 1/1 passed. Import and verification passed in an isolated local Git repository; tampered ICO was rejected. No hosted CI started, no merge or deploy. Full browser CI, Windows packaging, visual taskbar inspection and online connectivity remain release gates; free quota has not been verified.
