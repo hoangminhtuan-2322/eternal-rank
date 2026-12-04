@@ -7,6 +7,7 @@ import {lightingProfile} from './environment-light.ts';
 import {weatherClock,weatherProfile,rainDrop,rainFrame,fogBand} from './environment-weather.ts';
 import {MOTE_COUNT,ENVIRONMENT_INTERVAL,inView,treeSway,motePose,reflectionPulse} from './environment-motion.ts';
 import {atmosphereInterval,VisibleFps} from './render-budget.ts';
+import {classMotion} from './character-motion.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
 export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;onFrame:(value:Telemetry)=>void;onReady:()=>void;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
@@ -157,8 +158,9 @@ class GenesisScene extends Phaser.Scene{
    this.walkBlend=smoothMotion(this.walkBlend,moving?1:0,frame,84);
    if(animate)this.gait+=frame*(.009+.008*this.walkBlend);
    const stride=Math.sin(this.gait);
-   this.hero.setStride(animate?stride*.39*this.walkBlend:0);
-   this.hero.body.y=animate?Phaser.Math.Linear(Math.sin(time*.003)*1.2,-Math.abs(stride)*3.8,this.walkBlend):0;
+   const profile=classMotion[this.options.kind];
+   this.hero.setStride(animate?stride*.39*this.walkBlend*profile.stride:0);
+   this.hero.body.y=animate?Phaser.Math.Linear(Math.sin(time*.003)*1.2,-Math.abs(stride)*3.8,this.walkBlend)*profile.bob:0;
   }
   this.paintAtmosphere(time,delta,visible);
   this.updateEnvironment(time,visible);
