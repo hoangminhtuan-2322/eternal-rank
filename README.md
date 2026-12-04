@@ -77,3 +77,6 @@ Phase 13 [CI #51](https://github.com/hoangminhtuan-2322/eternal-rank/actions/run
 Origin Sanctuary and the spatial arenas use revised lighting, terrain, character details and dungeon accents. Hazard telegraphs remain on the ground layer. See [Phase 14 design](docs/PHASE14-DESIGN.md).
 
 Phase 14 [CI #58](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47243654163) and [CI #59](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47243658537) each passed 158/158 checks. See [Phase 14 technical acceptance](docs/PHASE14-ACCEPTANCE.md).
+
+## Security & Optimization
+API response protections, bounded request receipt and quieter request logs are in place. The client responds to graphics preference changes and skips redundant view updates. See [Phase 15 technical acceptance](docs/PHASE15-ACCEPTANCE.md) and [design notes](docs/PHASE15-DESIGN.md).
