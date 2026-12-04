@@ -3,6 +3,7 @@ import {WORLD,VIEW,obstacles,move,cameraFor,type Direction,type Point,type Graph
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
 import {preloadSceneArtwork} from './scene-materials.ts';
 import {smoothMotion} from './visual-motion.ts';
+import {lightingProfile} from './environment-light.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
 export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;onFrame:(value:Telemetry)=>void;onReady:()=>void;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
@@ -11,6 +12,7 @@ class GenesisScene extends Phaser.Scene{
  private motes:Phaser.GameObjects.Arc[]=[];
  private position:Point;
  private atmosphereLayer!:Phaser.GameObjects.Graphics;
+ private reflections:Phaser.GameObjects.Image[]=[];
  private lastAtmosphere=-1000;
  private atmosphereTime=0;
  private atmosphereKey='';
@@ -38,6 +40,27 @@ class GenesisScene extends Phaser.Scene{
     this.motes.push(this.add.circle(x,y,1.5+i%3*.4,i%2?0xc5f6b7:0xf7e1a1,.65).setDepth(3000));
    }
   }
+  // One shared, small radial texture for the three existing crystal/shrine objects.
+  if(this.options.settings.quality==='high'){
+   const key='u2-reflected-light';
+   if(!this.textures.exists(key)){
+    const tex=this.textures.createCanvas(key,128,128);
+    if(tex){
+     const ctx=tex.context,gradient=ctx.createRadialGradient(64,64,0,64,64,64);
+     gradient.addColorStop(0,'rgba(159,226,239,0.64)');
+     gradient.addColorStop(.35,'rgba(111,198,224,0.32)');
+     gradient.addColorStop(1,'rgba(111,198,224,0)');
+     ctx.fillStyle=gradient;ctx.fillRect(0,0,128,128);tex.refresh();
+    }
+   }
+   if(this.textures.exists(key)){
+    for(const o of obstacles){
+     if(o.kind!=='crystal'&&o.kind!=='shrine')continue;
+     this.reflections.push(this.add.image(o.x,o.y+3,key).setDepth(-90)
+      .setDisplaySize(o.r*4.8,o.r*2.5).setAlpha(0));
+    }
+   }
+  }
   this.atmosphereLayer=this.add.graphics().setScrollFactor(0).setDepth(4000);
   this.game.events.once(Phaser.Core.Events.POST_RENDER,this.options.onReady);
  }
@@ -57,9 +80,13 @@ class GenesisScene extends Phaser.Scene{
   this.lastAtmosphere=time;this.atmosphereKey=key;
   const g=this.atmosphereLayer;g.clear();
   const {width:w,height:h}=VIEW;
-  const night=v.light==='night'?1:v.light==='day'?0:reduced?.5:(1-Math.cos(this.atmosphereTime/240000*Math.PI*2))*.5;
-  g.fillStyle(0x302654,.03+night*.13).fillRect(0,0,w,h);
-  g.fillStyle(0xe2b781,(1-night)*.065).fillRect(0,0,w,h);
+  const light=lightingProfile(v.light,v.weather,this.atmosphereTime,reduced,low);
+  g.fillStyle(0x302654,light.coolAlpha).fillRect(0,0,w,h);
+  g.fillStyle(0xe2b781,light.warmAlpha).fillRect(0,0,w,h);
+  // Update only with the existing throttled atmosphere pass, never each frame.
+  for(const reflection of this.reflections)reflection.setAlpha(light.glowAlpha);
+  this.hero.shadow.setPosition(light.shadowX,light.shadowY)
+   .setScale(light.shadowScale,1).setAlpha(light.shadowAlpha);
   if(v.weather==='mist'||v.weather==='rain'){
    // A handful of broad translucent bands; no filter or new texture.
    for(let i=0;i<3;i++){
