@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import {WORLD,VIEW,obstacles,move,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
 import {preloadSceneArtwork} from './scene-materials.ts';
+import {smoothMotion} from './visual-motion.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
 export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;onFrame:(value:Telemetry)=>void;onReady:()=>void;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
@@ -83,7 +84,7 @@ class GenesisScene extends Phaser.Scene{
   if(dx!==0)this.hero.body.scaleX=dx<0?-1:1;
   const animate=!this.options.settings.reduced;
   const frame=Math.min(delta,50);
-  this.walkBlend+=((moving?1:0)-this.walkBlend)*(1-Math.exp(-frame/84));
+  this.walkBlend=smoothMotion(this.walkBlend,moving?1:0,frame,84);
   if(animate)this.gait+=frame*(.009+.008*this.walkBlend);
   const stride=Math.sin(this.gait);
   this.hero.setStride(animate?stride*.39*this.walkBlend:0);
