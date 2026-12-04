@@ -43,11 +43,16 @@ function polygon(ctx:Brush,color:string,points:number[]){
  ctx.closePath();ctx.fillStyle=color;ctx.fill();
 }
 function stone(ctx:Brush,x:number,y:number,w:number,h:number,tone:string){
- // Rounded-looking bevels without a filter or an additional texture.
+ // Chipped edges are stable per stone and baked once with the terrain.
+ const variation=(Math.floor(x)*17+Math.floor(y)*23)%7;
+ const a=2+variation%3,b=2+(variation+1)%4;
  polygon(ctx,'#0a111b80',[x+3,y+5,x+w+3,y+5,x+w+3,y+h+4,x+3,y+h+4]);
- polygon(ctx,tone,[x+3,y,x+w-3,y,x+w,y+3,x+w,y+h-3,x+w-3,y+h,x+3,y+h,x,y+h-3,x,y+3]);
- line(ctx,'#c9c0ad48',1,x+3,y+1,x+w-3,y+1,x+w-1,y+3);
- line(ctx,'#11131c66',1,x+3,y+h-1,x+w-3,y+h-1,x+w-1,y+h-3);
+ polygon(ctx,tone,[x+a,y,x+w-b,y+1,x+w,y+b,x+w-1,y+h-a,x+w-a,y+h,x+b,y+h-1,x,y+h-b,x+1,y+a]);
+ line(ctx,'#c9c0ad48',1,x+a,y+1,x+w-b,y+2,x+w-1,y+b+1);
+ line(ctx,'#11131c66',1,x+b,y+h-2,x+w-a,y+h-1,x+w-2,y+h-a);
+ if(variation>3&&w>20&&h>15){
+  line(ctx,'#17212c59',1,x+w*.48,y+2,x+w*.42,y+h*.28,x+w*.57,y+h*.51,x+w*.52,y+h*.73);
+ }
 }
 function seedRandom(seed:number){
  return ()=>{
@@ -104,7 +109,6 @@ export function sanctuaryTexture(scene:Phaser.Scene){
   base.addColorStop(1,'#15283a');
   ctx.fillStyle=base;
   ctx.fillRect(0,0,width,height);
-  paintStoneGrain(scene,ctx,width,height,.62);
   // Large, soft pools of color make the terrain read as a moonlit landscape.
   light(ctx,800,350,690,'#bbbd8244');
   light(ctx,1250,870,390,'#648db746');
@@ -112,12 +116,12 @@ export function sanctuaryTexture(scene:Phaser.Scene){
   light(ctx,480,865,290,'#b9a16a26');
   for(let i=0;i<145;i++){
    const x=random()*width,y=random()*height;
-   ellipse(ctx,x,y,22+random()*43,8+random()*17,i%3===0?'#17243730':'#8aab7d13');
+   light(ctx,x,y,25+random()*71,i%3===0?'#1324352d':'#90aa6b15');
   }
   for(let i=0;i<1500;i++){
    const x=random()*width,y=random()*height;
-   const r=2+random()*15;
-   ellipse(ctx,x,y,r,r*.42,i%3?'#a4bf9822':'#101b2c40');
+   const r=1+random()*7;
+   polygon(ctx,i%3?'#a4bf9820':'#101b2c31',[x-r,y,x-r*.3,y-r*.37,x+r*.7,y-r*.16,x+r,y+r*.18,x+r*.2,y+r*.41]);
    if(i%7===0){
     line(ctx,'#95c9a659',1,x,y,x-3,y-7,x+2,y-5,x,y);
     ellipse(ctx,x+2,y-5,1.4,1.4,i%2?'#bdb6ec':'#dbc391');
@@ -198,6 +202,7 @@ export function sanctuaryTexture(scene:Phaser.Scene){
    line(ctx,'#bdab8888',1.5,0,-140,15,-118,0,-96,-15,-118,0,-140);
   }
   ctx.restore();
+  paintStoneGrain(scene,ctx,width,height,.88);
   light(ctx,800,315,145,'#a2cde94a');
   seal(ctx,800,317,164,117,'#e6d9adbf');
   seal(ctx,800,317,91,65,'#a0d2e18c');
@@ -255,7 +260,7 @@ export function arenaTexture(scene:Phaser.Scene,accent=0x70cbb5){
   for(const y of [39,height-39])for(let x=56;x<width-50;x+=43){
    line(ctx,'#b4a08970',1,x-7,y,x,y-5,x+7,y,x,y+5,x-7,y);
   }
-  paintStoneGrain(scene,ctx,width,height,.47);
+  paintStoneGrain(scene,ctx,width,height,.66);
   // Recessed metal channel and inlaid corners frame the arena at low contrast.
   for(const offset of [14,18]){
    ctx.strokeStyle=offset===14?'#121723':'#a4917552';
