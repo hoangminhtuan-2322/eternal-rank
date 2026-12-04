@@ -72,3 +72,8 @@ Phase 12 [CI #46](https://github.com/hoangminhtuan-2322/eternal-rank/actions/run
 Owner, moderator and aggregate-only auditor; account moderation and session revocation, invitation inventory, append-only administrative audit, read-only economic/activity/season overview and review signals. No asset or score editing endpoints. Migration 011 additive; disposable PostgreSQL only. See docs/PHASE13-DESIGN.md.
 
 Phase 13 [CI #51](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47236562508): 158/158 checks passed. See [Phase 13 technical acceptance](docs/PHASE13-ACCEPTANCE.md) for the verified scope. No live migration or deployment.
+
+## Graphic Overhaul
+Origin Sanctuary and the spatial arenas use revised lighting, terrain, character details and dungeon accents. Hazard telegraphs remain on the ground layer. See [Phase 14 design](docs/PHASE14-DESIGN.md).
+
+Phase 14 [CI #58](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47243654163) and [CI #59](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47243658537) each passed 158/158 checks. See [Phase 14 technical acceptance](docs/PHASE14-ACCEPTANCE.md).
