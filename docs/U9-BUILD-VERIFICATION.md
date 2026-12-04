@@ -20,3 +20,6 @@ Release status: BLOCKED. No EXE generated, no source archive offered, no CI trig
 
 ## Owner authorization
 Owner explicitly confirmed remaining included Actions compute and artifact quota and a stop against paid overage. Authorized one U9 CI execution, followed by portable packaging only after integration succeeds. No merge, deployment or live migration authorized. Actual billing settings have not been independently inspected by the connector.
+
+## CI #100 follow-up
+CI #100 passed 144 unit tests and npm audit (zero vulnerabilities), but client compilation failed on a missing JSX closing brace in account.tsx. Fixed at 6edf1bbc31d18658487b7beeafb32049b5cfbfca. Owner reconfirmed sufficient included Actions and artifact allowance with paid overage blocked, and authorized one new CI run. Integration must succeed before packaging. No production changes authorized.
