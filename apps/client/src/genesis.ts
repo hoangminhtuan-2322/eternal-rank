@@ -5,6 +5,7 @@ import {preloadSceneArtwork} from './scene-materials.ts';
 import {smoothMotion} from './visual-motion.ts';
 import {lightingProfile} from './environment-light.ts';
 import {weatherClock,weatherProfile,rainDrop,fogBand} from './environment-weather.ts';
+import {MOTE_COUNT,ENVIRONMENT_INTERVAL,inView,treeSway,motePose,reflectionPulse} from './environment-motion.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
 export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;onFrame:(value:Telemetry)=>void;onReady:()=>void;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
@@ -14,6 +15,9 @@ class GenesisScene extends Phaser.Scene{
  private position:Point;
  private atmosphereLayer!:Phaser.GameObjects.Graphics;
  private reflections:Phaser.GameObjects.Image[]=[];
+ private trees:Phaser.GameObjects.Image[]=[];
+ private reflectionBase=0;
+ private environmentWind=0;
  private lastAtmosphere=-1000;
  private atmosphereTime=0;
  private atmosphereKey='';
@@ -29,15 +33,21 @@ class GenesisScene extends Phaser.Scene{
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
  preload(){preloadSceneArtwork(this,this.options.kind);}
  create(){
-  drawTerrain(this);for(const o of obstacles)drawProp(this,o);
+  drawTerrain(this);
+  const animateEnvironment=!this.options.settings.reduced&&this.options.settings.quality==='high';
+  for(const o of obstacles){
+   const tree=drawProp(this,o);
+   if(animateEnvironment&&tree)this.trees.push(tree);
+  }
   this.hero=createHero(this,this.options.kind);
   this.hero.root.setPosition(this.position.x,this.position.y).setDepth(this.position.y);
   this.cameras.main.setBounds(0,0,WORLD.width,WORLD.height);
   const c=cameraFor(this.position);this.cameras.main.setScroll(c.x,c.y);
   this.cameras.main.startFollow(this.hero.root,true,1,1);
   if(!this.options.settings.reduced&&this.options.settings.quality==='high'){
-   for(let i=0;i<36;i++){const x=100+(i*137)%1400,y=80+(i*173)%940;
-    this.motes.push(this.add.circle(x,y,1.5+i%3*.4,i%2?0xc5f6b7:0xf7e1a1,.65).setDepth(3000));
+   for(let i=0;i<MOTE_COUNT;i++){
+    const pose=motePose(i,0,0,0,0);
+    this.motes.push(this.add.circle(pose.x,pose.y,pose.near?2.1:1.1,i%2?0xc5f6b7:0xf7e1a1,pose.alpha).setDepth(pose.near?3000:-80));
    }
   }
   // One shared, small radial texture for the three existing crystal/shrine objects.
@@ -85,7 +95,9 @@ class GenesisScene extends Phaser.Scene{
   g.fillStyle(0x302654,light.coolAlpha).fillRect(0,0,w,h);
   g.fillStyle(0xe2b781,light.warmAlpha).fillRect(0,0,w,h);
   // Update only with the existing throttled atmosphere pass, never each frame.
-  for(const reflection of this.reflections)reflection.setAlpha(Math.min(.68,light.glowAlpha*weather.reflectionBoost));
+  this.reflectionBase=Math.min(.68,light.glowAlpha*weather.reflectionBoost);
+  this.environmentWind=weather.wind;
+  for(const reflection of this.reflections)reflection.setAlpha(this.reflectionBase);
   this.hero.shadow.setPosition(light.shadowX,light.shadowY)
    .setScale(light.shadowScale,1).setFillStyle(0x101522,light.shadowAlpha);
   // Layered soft-edged bands, bounded to four; low quality uses two.
@@ -103,6 +115,27 @@ class GenesisScene extends Phaser.Scene{
     .lineBetween(d.x,d.y,d.x+d.dx,d.y+d.dy);
   }
  }
+ // Decorative motion shares the paused local clock and never changes gameplay coordinates.
+ private updateEnvironment(time:number){
+  if(this.options.settings.reduced||this.options.settings.quality==='low'||this.options.decorationsVisible?.()===false)return;
+  if(time-this.lastMotes<ENVIRONMENT_INTERVAL)return;
+  this.lastMotes=time;
+  const camera=this.cameras.main,{width,height}=VIEW,sx=camera.scrollX,sy=camera.scrollY;
+  for(let i=0;i<this.trees.length;i++){
+   const tree=this.trees[i];
+   if(inView(tree.x,tree.y,sx,sy,width,height,160))tree.setRotation(treeSway(i,this.atmosphereTime,this.environmentWind));
+  }
+  for(let i=0;i<this.motes.length;i++){
+   const m=this.motes[i],pose=motePose(i,this.atmosphereTime,sx,sy,this.environmentWind);
+   const visible=inView(pose.x,pose.y,sx,sy,width,height);
+   m.setVisible(visible);
+   if(visible)m.setPosition(pose.x,pose.y).setAlpha(pose.alpha);
+  }
+  for(let i=0;i<this.reflections.length;i++){
+   const light=this.reflections[i];
+   if(inView(light.x,light.y,sx,sy,width,height,160))light.setAlpha(reflectionPulse(this.reflectionBase,i,this.atmosphereTime));
+  }
+ }
  update(time:number,delta:number){
   const input=this.options.input();
   const next=input.size?move(this.position,input,delta):this.position;
@@ -116,12 +149,8 @@ class GenesisScene extends Phaser.Scene{
   const stride=Math.sin(this.gait);
   this.hero.setStride(animate?stride*.39*this.walkBlend:0);
   this.hero.body.y=animate?Phaser.Math.Linear(Math.sin(time*.003)*1.2,-Math.abs(stride)*3.8,this.walkBlend):0;
-  const visible=this.options.decorationsVisible?.()!==false;
-  if(visible&&time-this.lastMotes>=50){
-   this.lastMotes=time;
-   for(let i=0;i<this.motes.length;i++){const m=this.motes[i];m.y=80+(i*173)%940+Math.sin(time*.001+i)*9;m.alpha=.4+Math.sin(time*.002+i)*.25;}
-  }
   this.paintAtmosphere(time,delta);
+  this.updateEnvironment(time);
   if(!this.sampleStart)this.sampleStart=time;
   this.frames++;if(time-this.sampleStart>=1000){this.measuredFps=Math.round(this.frames*1000/(time-this.sampleStart));this.frames=0;this.sampleStart=time;}
   if(time-this.lastReport>=160){
