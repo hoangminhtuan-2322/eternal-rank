@@ -1,4 +1,5 @@
-import {useEffect,useId,useState,type FormEvent,type InputHTMLAttributes} from 'react';
+import {useEffect,useId,useRef,useState,type FormEvent,type InputHTMLAttributes} from 'react';
+import {ReadFence} from './sync-guard.ts';
 import {ACCOUNT_CODE_PATTERN,PASSWORD_MAX_LENGTH,PASSWORD_MIN_LENGTH} from '../../../packages/shared/src/account-policy.ts';
 import {AdminPanel} from './admin-panel.tsx';
 import type {Locale} from '../../../packages/shared/src/config.ts';
@@ -15,7 +16,7 @@ async function api<T>(path:string,data?:object):Promise<T>{
  let response:Response;
  try{response=await fetch(base+'/api'+path,{credentials:'include',method:data===undefined?'GET':'POST',headers:data===undefined?{}:{'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data),signal:AbortSignal.timeout(15000)});}catch{throw Error('NETWORK');}
  const payload=await response.json().catch(()=>null);
- if(!response.ok)throw Error(payload?.error||'NETWORK');
+ if(!response.ok||payload===null)throw Error(payload?.error||'NETWORK');
  return payload as T;
 }
 
@@ -88,6 +89,7 @@ export function AccountPanel({locale,onCharacter,onSync,refresh=0}:{locale:Local
  const [attemptedName,setAttemptedName]=useState(false);
  const [attemptedRecovery,setAttemptedRecovery]=useState(false);
  const [busy,setBusy]=useState(false);
+ const mutation=useRef(false),fence=useRef(new ReadFence());
  const [checking,setChecking]=useState(true);
  const [error,setError]=useState<ErrorCode|null>(null);
  const [notice,setNotice]=useState<'registered'|'revoked'|'copied'|'copyFailed'|'resetDone'|null>(null);
@@ -97,11 +99,13 @@ export function AccountPanel({locale,onCharacter,onSync,refresh=0}:{locale:Local
  useEffect(()=>{
   if(!userId||typeof EventSource==='undefined')return;
   let stream:EventSource|undefined;
+  let disconnected=false;
   function visible(){
    if(document.hidden){stream?.close();stream=undefined;return;}
    if(!stream){
     stream=new EventSource(base+'/api/sync/account',{withCredentials:true});
-    stream.onopen=onSync;
+    stream.onopen=()=>{disconnected=false;onSync();};
+    stream.onerror=()=>{if(!disconnected&&!document.hidden){disconnected=true;onSync();}};
     stream.addEventListener('account-change',onSync);
    }
   }
@@ -123,17 +127,23 @@ export function AccountPanel({locale,onCharacter,onSync,refresh=0}:{locale:Local
   if(code==='UNAUTHORIZED')clearProfile();
  }
  useEffect(()=>{
+  if(mutation.current)return;
   let active=true;
-  api<Profile>('/me').then(p=>{if(active)setProfile(p);}).catch(e=>{
-   if(active){if(e.message==='UNAUTHORIZED')clearProfile();else fail(e);}
-  }).finally(()=>{if(active)setChecking(false);});
+  const token=fence.current.begin();
+  const current=()=>active&&fence.current.accepts(token)&&!mutation.current;
+  api<Profile>('/me').then(p=>{if(current())setProfile(p);}).catch(e=>{
+   if(current()){if(e.message==='UNAUTHORIZED')clearProfile();else fail(e);}
+  }).finally(()=>{if(current())setChecking(false);});
   return()=>{active=false;};
- },[refresh]);
+ },[refresh,busy]);
 
  async function perform(work:()=>Promise<void>){
-  if(busy)return;
+  if(mutation.current)return;
+  mutation.current=true;fence.current.invalidate();
   setBusy(true);setError(null);setNotice(null);
-  try{await work();}catch(e){fail(e);}finally{setBusy(false);}
+  try{await work();}catch(e){fail(e);}finally{
+   fence.current.invalidate();mutation.current=false;setBusy(false);
+  }
  }
  function switchMode(next:Mode){
   setMode(next);setPassword('');setConfirm('');setInvite('');setRecoveryCode('');
