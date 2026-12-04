@@ -50,8 +50,8 @@ jobs:
               Start-Sleep -Milliseconds 350
               $process.Refresh()
               if ($process.HasExited) { throw "Desktop exited with code $($process.ExitCode)" }
-            } until (($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -match '^ETERNAL RANK') -or (Get-Date) -ge $deadline)
-            if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -notmatch '^ETERNAL RANK') { throw 'Main game window did not appear' }
+            } until (($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -eq 'ETERNAL RANK — Portable smoke ready') -or (Get-Date) -ge $deadline)
+            if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -ne 'ETERNAL RANK — Portable smoke ready') { throw 'Offline smoke window did not finish loading' }
             Write-Output $process.MainWindowTitle
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id }
