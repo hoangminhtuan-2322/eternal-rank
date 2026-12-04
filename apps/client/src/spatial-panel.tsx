@@ -1,3 +1,4 @@
+import {loadGraphicsSettings} from './graphics-settings.ts';
 import {useEffect,useRef,useState,type KeyboardEvent} from 'react';
 import {bosses,bossById,type BossId} from '../../../packages/content/src/bosses.ts';
 import {itemById,rarities} from '../../../packages/content/src/items.ts';
@@ -21,7 +22,7 @@ function MapCanvas({battle,move,t}:{battle:Battle;move:(p:Point)=>void;t:T}){
  latest.current=battle.state;moveRef.current=move;
  const [status,setStatus]=useState('loading');
  useEffect(()=>{const parent=host.current;if(!parent)return;let dead=false;let game:{destroy(removeCanvas:boolean):void}|undefined;const mount=document.createElement('div');mount.className='worldMount';parent.appendChild(mount);
- let reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;try{const saved=JSON.parse(localStorage.getItem('er.graphics.v1')||'null');if(typeof saved?.reduced==='boolean')reduced=saved.reduced;}catch{}
+ const {reduced}=loadGraphicsSettings();
  const timer=window.setTimeout(()=>{if(!dead)setStatus('unavailable');},12000);
  import('./spatial-scene.ts').then(({mountSpatial})=>{if(dead)return;game=mountSpatial(mount,{read:()=>latest.current,move:p=>moveRef.current(p),ready:()=>{if(!dead){clearTimeout(timer);setStatus('ready');}},reduced});}).catch(()=>{if(!dead){clearTimeout(timer);setStatus('unavailable');}});
  return()=>{dead=true;clearTimeout(timer);game?.destroy(true);mount.remove();};},[battle.id]);
@@ -49,7 +50,7 @@ function Arena({locale,earned=false,onReward,refresh=0}:{locale:Locale;earned?:b
   }catch{if(alive.current)setError('NETWORK');}
   finally{lock.current=false;if(alive.current){const next=pending.current;pending.current=null;if(next)void run(next);else setBusy(false);}}
  }
- useEffect(()=>{alive.current=true;void run({path:''},true);if(earned){void loadDungeons();void loadTower();}const poll=window.setInterval(()=>{if(!document.hidden&&current.current?.state.outcome==='active')void run({path:''},true);},500);const timer=window.setInterval(()=>{if(current.current?.state.outcome==='active')setElapsed(performance.now()-lastSync.current);},100);return()=>{alive.current=false;pending.current=null;clearInterval(poll);clearInterval(timer);};},[]);
+ useEffect(()=>{alive.current=true;void run({path:''},true);if(earned)void loadDungeons();const poll=window.setInterval(()=>{if(!document.hidden&&current.current?.state.outcome==='active')void run({path:''},true);},500);const timer=window.setInterval(()=>{if(!document.hidden&&current.current?.state.outcome==='active')setElapsed(performance.now()-lastSync.current);},100);return()=>{alive.current=false;pending.current=null;clearInterval(poll);clearInterval(timer);};},[]);
  useEffect(()=>{if(earned&&alive.current){void loadTower();}},[refresh]);
  const s=battle?.state,d=s?.dungeon,definition=bossById(d?.id),vi=locale==='vi',active=s?.outcome==='active',now=(s?.now??0)+(active?elapsed:0),w=weaponProfiles[s?.weapon??weapon];
  function send(command:SpatialCommand){if(!active||busy)return;void run({path:'/action',command});}

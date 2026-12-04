@@ -35,6 +35,14 @@ test('active arena, all eight weapons, server damage and mobile controls',async(
  }
  await selector.selectOption('staff');
  await arena.getByRole('button',{name:'Bắt đầu tập luyện',exact:true}).click();
+ const art=arena.locator('svg.combatArt');
+ await expect(art).toHaveClass(/reduced/);
+ await page.getByText('Đồ họa & hiệu năng',{exact:true}).click();
+ const reduced=page.getByLabel('Giảm chuyển động');
+ await reduced.uncheck();
+ await expect(art).not.toHaveClass(/reduced/);
+ await reduced.check();
+ await expect(art).toHaveClass(/reduced/);
  await expect(arena.getByRole('button',{name:'Kỹ năng',exact:true})).toBeEnabled();
  await arena.getByTestId('battle-field').focus();
  const skillResponse=page.waitForResponse(r=>r.url().endsWith('/api/active-training/action')&&r.request().method()==='POST'&&r.request().postDataJSON().action==='skill');

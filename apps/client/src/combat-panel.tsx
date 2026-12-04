@@ -1,3 +1,4 @@
+import {useReducedMotion} from './graphics-settings.ts';
 import {useEffect,useRef,useState,type KeyboardEvent} from 'react';
 import type {Locale} from '../../../packages/shared/src/config.ts';
 import {weapons} from '../../../packages/content/src/weapons.ts';
@@ -28,8 +29,7 @@ export function CombatPanel({locale,characterName}:{locale:Locale;characterName:
  const [battle,setBattle]=useState<Battle|null>(null),[error,setError]=useState<ErrorCode|null>(null),[busy,setBusy]=useState(false),[elapsed,setElapsed]=useState(0);
  const pending=useRef<{path:string;body?:object}|null>(null);
  const lock=useRef(false),alive=useRef(false),lastSync=useRef(0),battleRef=useRef<Battle|null>(null);
- const [reduced,setReduced]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches);
- useEffect(()=>{const read=()=>{try{const v=JSON.parse(localStorage.getItem('er.graphics.v1')||'null');setReduced(typeof v?.reduced==='boolean'?v.reduced:window.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch{}};read();const id=window.setInterval(read,1000);return()=>clearInterval(id);},[]);
+ const reduced=useReducedMotion();
  async function run(path:string,body?:object,quiet=false){
   if(!alive.current)return;
   if(lock.current){if(!quiet&&!pending.current)pending.current={path,body};return;}
@@ -42,7 +42,7 @@ export function CombatPanel({locale,characterName}:{locale:Locale;characterName:
  }
  useEffect(()=>{alive.current=true;void run('',undefined,true);
   const timer=window.setInterval(()=>{if(!document.hidden&&battleRef.current?.state.outcome==='active')void run('',undefined,true);},1000);
-  const clock=window.setInterval(()=>{if(battleRef.current?.state.outcome==='active')setElapsed(Math.max(0,performance.now()-lastSync.current));},100);
+  const clock=window.setInterval(()=>{if(!document.hidden&&battleRef.current?.state.outcome==='active')setElapsed(Math.max(0,performance.now()-lastSync.current));},100);
   return()=>{alive.current=false;pending.current=null;clearInterval(timer);clearInterval(clock);};
  },[]);
  const s=battle?.state,active=s?.outcome==='active',w=weaponProfiles[s?.weapon??weapon],now=(s?.now??0)+(active?elapsed:0);

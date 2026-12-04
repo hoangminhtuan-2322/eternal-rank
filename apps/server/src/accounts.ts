@@ -1,5 +1,6 @@
 import type { FastifyInstance,FastifyRequest,FastifyReply } from 'fastify';
 import { transaction,type Db,type Tx } from './db.ts';
+import { fixedWindowLimiter } from './rate-limit.ts';
 import { installTraining } from './training.ts';
 import { installActiveTraining } from './active-training.ts';
 import { installSpatialTraining } from './spatial-training.ts';
@@ -20,13 +21,8 @@ const err=(reply:FastifyReply,status:number,code:string)=>reply.code(status).sen
 const only=(data:Record<string,unknown>,keys:string[])=>Object.keys(data).every(k=>keys.includes(k));
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:string,secure:boolean){
- const buckets=new Map<string,{count:number,until:number}>();
- const limited=(req:FastifyRequest,key:string,max:number)=>{
-  const now=Date.now();if(buckets.size>=4096){for(const [k,v] of buckets)if(v.until<=now)buckets.delete(k);}
-  const id=key+':'+req.ip;let b=buckets.get(id);
-  if(!b||b.until<=now){if(buckets.size>=4096&&!b)return true;b={count:0,until:now+60000};buckets.set(id,b);}
-  return ++b.count>max;
- };
+ const rateLimited=fixedWindowLimiter(4096,60000);
+ const limited=(req:FastifyRequest,key:string,max:number)=>rateLimited(key+':'+req.ip,max);
  const setCookie=(reply:FastifyReply,token:string,maxAge:number)=>reply.header('Set-Cookie',cookieName+'='+token+'; Path=/api; HttpOnly; SameSite=Lax; Max-Age='+maxAge+(secure?'; Secure':''));
  const sessionHash=(req:FastifyRequest)=>{const token=sessionToken(req);return token?tokenHash(token):null;};
  async function auth(req:FastifyRequest,connection:Db|Tx|undefined=db){
@@ -35,7 +31,6 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
  }
  app.register(async api=>{
   api.addHook('onRequest',async(req,reply)=>{
-   reply.header('Cache-Control','no-store');
    if(req.method!=='GET'&&req.method!=='HEAD'&&req.method!=='OPTIONS'&&req.headers.origin!==origin)return err(reply,403,'ORIGIN_DENIED');
    if(!db)return err(reply,503,'DATABASE_UNAVAILABLE');
   });
