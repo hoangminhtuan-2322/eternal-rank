@@ -1,5 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
+const {join}=require('node:path');
 const {readFileSync}=require('node:fs');
 const {runInNewContext}=require('node:vm');
 const {EventEmitter}=require('node:events');
@@ -21,11 +22,12 @@ test('desktop window uses the existing game origin and isolates remote web conte
   setPermissionRequestHandler(fn){permissions.request=fn;},
  })}};
  runInNewContext(readFileSync(__dirname+'/main.cjs','utf8'),{
-  require:name=>{assert.equal(name,'electron');return electron;},
-  URL,Promise,
+  require:name=>name==='electron'?electron:require(name),
+  __dirname,URL,Promise,
  });
  await Promise.resolve();
  assert.equal(target,'https://eternal-rank-beta.onrender.com/');
+ assert.equal(settings.icon,join(__dirname,'eternal-rank.ico'));
  assert.equal(settings.webPreferences.nodeIntegration,false);
  assert.equal(settings.webPreferences.contextIsolation,true);
  assert.equal(settings.webPreferences.sandbox,true);

@@ -24,6 +24,8 @@ jobs:
         shell: pwsh
         run: |
           Invoke-WebRequest -Uri 'https://github.com/electron/electron/releases/download/v45.6.1/electron-v45.6.1-win32-x64.zip' -OutFile electron.zip -TimeoutSec 120
+          Invoke-WebRequest -Uri 'https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe' -OutFile rcedit-x64.exe -TimeoutSec 60
+          $env:ER_RCEDIT = (Resolve-Path rcedit-x64.exe).Path
           node desktop/pack-windows.mjs electron.zip
       - name: Start desktop application
         shell: pwsh
@@ -31,6 +33,7 @@ jobs:
           Expand-Archive -LiteralPath dist-desktop/ETERNAL-RANK-Desktop-Windows-x64.zip -DestinationPath smoke
           $directory = Resolve-Path smoke/ETERNAL-RANK-Desktop-Windows-x64
           $exe = Join-Path $directory 'ETERNAL RANK.exe'
+          if (-not (Test-Path (Join-Path $directory 'resources/app/eternal-rank.ico'))) { throw 'Application icon missing' }
           $process = Start-Process -FilePath $exe -WorkingDirectory $directory -PassThru
           try {
             $deadline = (Get-Date).AddSeconds(30)
@@ -45,3 +48,10 @@ jobs:
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id }
           }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ETERNAL-RANK-Desktop-Windows-x64
+          path: dist-desktop/ETERNAL-RANK-Desktop-Windows-x64.zip
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error

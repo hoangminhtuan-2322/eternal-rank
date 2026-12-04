@@ -1,5 +1,6 @@
 'use strict';
 const {app,BrowserWindow,dialog,Menu,session}=require('electron');
+const {join}=require('node:path');
 
 const origin='https://eternal-rank-beta.onrender.com';
 const gameURL=origin+'/';
@@ -50,6 +51,7 @@ function createWindow(){
 
  window=new BrowserWindow({
   title:'ETERNAL RANK',
+  icon:join(__dirname,'eternal-rank.ico'),
   width:1440,
   height:900,
   minWidth:720,
