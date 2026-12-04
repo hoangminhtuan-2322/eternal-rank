@@ -325,4 +325,4 @@ class SpatialScene extends Phaser.Scene{
  for(const impact of this.impacts)drawImpact(this.fx,impact,time,this.opt.reduced);
  }
 }
-export function mountSpatial(parent:HTMLDivElement,options:Options){const limit=options.low||options.reduced?30:options.fps??30;return new Phaser.Game({type:Phaser.CANVAS,parent,width:ARENA.width,height:ARENA.height,backgroundColor:'#111f2b',fps:{target:limit||60,limit,smoothStep:false},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[new SpatialScene(options)]});}
+export function mountSpatial(parent:HTMLDivElement,options:Options){const limit=options.low||options.reduced?30:options.fps??30;return new Phaser.Game({type:Phaser.CANVAS,parent,width:ARENA.width,height:ARENA.height,backgroundColor:'#111f2b',audio:{noAudio:true},fps:{target:limit||60,limit,smoothStep:false},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[new SpatialScene(options)]});}
