@@ -5,6 +5,8 @@ const origin='https://eternal-rank-beta.onrender.com';
 const gameURL=origin+'/';
 const partition='persist:eternal-rank';
 let window;
+const connecting=new WeakSet();
+const LOAD_TIMEOUT_MS=90000;
 
 function isGameURL(value){
  try{
@@ -15,28 +17,34 @@ function isGameURL(value){
  }
 }
 
-function keepGameNavigation(event){
- if(!isGameURL(event.url))event.preventDefault();
+function keepGameNavigation(event,url){
+ if(!isGameURL(event.url??url))event.preventDefault();
 }
 
 async function connect(target){
+ if(target.isDestroyed()||connecting.has(target))return;
+ connecting.add(target);
  try{
-  await target.loadURL(gameURL);
- }catch{
-  if(target.isDestroyed())return;
-  const retry=await dialog.showMessageBox(target,{
-   type:'warning',
-   title:'ETERNAL RANK',
-   message:'Chưa kết nối được máy chủ',
-   detail:'Kiểm tra kết nối Internet rồi thử lại để mở game và tải tiến trình.',
-   buttons:['Thử lại','Thoát'],
-   defaultId:0,
-   cancelId:1,
-  });
-  if(target.isDestroyed())return;
-  if(retry.response===0)await connect(target);
-  else target.close();
- }
+  while(!target.isDestroyed()){
+   let timer;
+   try{
+    target.setTitle('ETERNAL RANK — Đang kết nối');
+    timer=setTimeout(()=>{if(!target.isDestroyed())target.webContents.stop();},LOAD_TIMEOUT_MS);
+    await target.loadURL(gameURL);
+    return;
+   }catch{
+    if(target.isDestroyed())return;
+   }finally{clearTimeout(timer);}
+   if(target.isDestroyed())return;
+   const retry=await dialog.showMessageBox(target,{
+    type:'warning',title:'ETERNAL RANK',message:'Chưa kết nối được máy chủ',
+    detail:'Máy chủ miễn phí có thể cần thời gian khởi động. Kiểm tra Internet và thử lại. Tiến trình vẫn được lưu trên máy chủ.',
+    buttons:['Thử lại','Thoát'],defaultId:0,cancelId:1,
+   });
+   if(target.isDestroyed())return;
+   if(retry.response!==0){target.close();return;}
+  }
+ }finally{connecting.delete(target);}
 }
 
 function createWindow(){
@@ -63,9 +71,11 @@ function createWindow(){
    webSecurity:true,
    webviewTag:false,
    devTools:false,
+   backgroundThrottling:true,
   },
  });
 
+ window.webContents.on('will-navigate',keepGameNavigation);
  window.webContents.on('will-frame-navigate',keepGameNavigation);
  window.webContents.on('will-redirect',keepGameNavigation);
  window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
