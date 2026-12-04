@@ -1,0 +1,9 @@
+# Final runtime gate (not release approval)
+
+Baseline 3f4c68f66e2389dc39dd137e273770ff047c3fc3. Main-frame HTTP errors (>=400) and renderer exits during connection now reject the attempt; renderer exits after connection offer an explicit retry. Recovery stays serialized; temporary event listeners and timeout are removed on completion. Electron API references: https://www.electronjs.org/docs/latest/api/web-contents (did-navigate, render-process-gone).
+
+Node 22.16.0, mocked Electron: 10/10 tests passed (6 existing regression tests plus 4 new tests for HTTP 503, HTTP 200, crash during load, crash after load). This does not establish actual Windows runtime behavior. Exact tested source blobs verified during transfer.
+
+Updated internal Windows candidate (not published): 158978901 bytes, SHA-256 87da50d1cd1852b4e68deb630a8f11ddb5a91eb1fec1d28b1b6fc0d87c7951a5. ZIP CRC verification passed; all 79 entry names preserved; only resources/app/main.cjs differs from prior candidate, remaining 78 entries byte-identical by SHA-256, including the previously verified EXE icon. Compression differs from prior package. No new runtime code signature.
+
+No available Windows/Wine or self-hosted runner confirmed; no npm cache or DNS resolution for npm/GitHub on local host. GitHub billing balance unavailable through connector. Standard public and self-hosted runners may be free in Actions, but repository is private, no new external hosting or exposure authorized, and no zero-cost execution environment established. No hosted CI initiated. Full React build, dependency audit, browser/integration tests, real Windows execution, taskbar and SmartScreen acceptance remain blocked. Desktop still loads the deployed website. No merge, deploy or database access. Do not claim production-ready. Further unchanged reruns do not resolve missing runtime access.

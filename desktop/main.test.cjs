@@ -122,3 +122,43 @@ test('dialog failure closes safely without unhandled rejection',async()=>{
 test('webview attachment blocked in both windows',async()=>{
  const f=await fixture();for(const w of [f.game,f.splash]){let blocked=false;w.webContents.emit('will-attach-webview',{preventDefault(){blocked=true;}});assert.equal(blocked,true);}f.game.close();
 });
+
+
+test('HTTP 503 main document triggers recovery even when loadURL resolves',async()=>{
+ const load=deferred();const f=await fixture({loads:[()=>load.promise],answers:[()=>Promise.resolve({response:0})]});
+ f.game.webContents.emit('did-navigate',{},'https://eternal-rank-beta.onrender.com/',503,'Unavailable');
+ load.resolve();await f.flush();
+ assert.deepEqual(f.counts(),{loads:2,dialogs:1,stops:1});
+ assert.equal(f.game.webContents.listenerCount('did-navigate'),0);
+ assert.equal(f.game.webContents.listenerCount('render-process-gone'),1);
+ assert.equal(f.timers.size,0);
+ f.game.close();
+});
+
+test('successful main navigation does not trigger error recovery',async()=>{
+ const load=deferred();const f=await fixture({loads:[()=>load.promise]});
+ f.game.webContents.emit('did-navigate',{},'https://eternal-rank-beta.onrender.com/',200,'OK');
+ load.resolve();await f.flush();
+ assert.deepEqual(f.counts(),{loads:1,dialogs:0,stops:0});
+ assert.equal(f.timers.size,1); // splash fallback remains until ready-to-show
+ f.game.close();assert.equal(f.timers.size,0);
+});
+
+test('renderer crash during connection opens only one recovery dialog',async()=>{
+ const load=deferred(),answer=deferred();const f=await fixture({loads:[()=>load.promise],answers:[()=>answer.promise]});
+ f.game.webContents.emit('render-process-gone',{},{reason:'crashed'});await f.flush();
+ f.game.webContents.emit('render-process-gone',{},{reason:'crashed'});await f.flush();
+ assert.equal(f.counts().dialogs,1);
+ answer.resolve({response:0});await f.flush();
+ assert.deepEqual(f.counts(),{loads:2,dialogs:1,stops:1});
+ f.game.close();
+});
+
+test('renderer crash after successful connection offers explicit retry',async()=>{
+ const answer=deferred();const f=await fixture({answers:[()=>answer.promise]});
+ f.game.webContents.emit('render-process-gone',{},{reason:'oom'});await f.flush();
+ f.reload();assert.deepEqual(f.counts(),{loads:1,dialogs:1,stops:1});
+ answer.resolve({response:0});await f.flush();
+ assert.deepEqual(f.counts(),{loads:2,dialogs:1,stops:1});
+ f.game.close();
+});

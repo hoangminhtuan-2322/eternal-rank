@@ -24,26 +24,36 @@ function keepGameNavigation(event){
 }
 
 async function loadGame(target){
- let timer;
- let onClosed;
+ let timer,onClosed,onNavigate,onGone;
+ const contents=target.webContents;
  try{
-  await Promise.race([
-   target.loadURL(gameURL),
-   new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('connection timeout')),connectionTimeout);}),
-   new Promise((_,reject)=>{onClosed=()=>reject(Error('window closed'));target.once('closed',onClosed);}),
-  ]);
+  const interrupted=new Promise((_,reject)=>{
+   timer=setTimeout(()=>reject(Error('connection timeout')),connectionTimeout);
+   onClosed=()=>reject(Error('window closed'));
+   onNavigate=(_event,url,code)=>{
+    if(!isGameURL(url)||code>=400)reject(Error('main document unavailable'));
+   };
+   onGone=()=>reject(Error('renderer exited'));
+   target.once('closed',onClosed);
+   contents.on('did-navigate',onNavigate);
+   contents.once('render-process-gone',onGone);
+  });
+  await Promise.race([interrupted,target.loadURL(gameURL)]);
  }finally{
   clearTimeout(timer);
   if(onClosed)target.removeListener('closed',onClosed);
+  if(onNavigate)contents.removeListener('did-navigate',onNavigate);
+  if(onGone)contents.removeListener('render-process-gone',onGone);
  }
 }
 
-async function connect(target){
+async function connect(target,rendererFailed=false){
  if(target.isDestroyed()||connecting.has(target))return;
  connecting.add(target);
  try{
   while(!target.isDestroyed()){
    try{
+    if(rendererFailed){rendererFailed=false;throw Error('renderer exited');}
     await loadGame(target);
     return;
    }catch{
@@ -52,7 +62,7 @@ async function connect(target){
     target.emit('er-show-game');
     const retry=await dialog.showMessageBox(target,{
      type:'warning',title:'ETERNAL RANK',message:'Chưa kết nối được máy chủ',
-     detail:'Kiểm tra kết nối Internet rồi thử lại để mở game và tải tiến trình.',
+     detail:'Kiểm tra kết nối Internet hoặc thử tải lại nếu cửa sổ game gặp sự cố.',
      buttons:['Thử lại','Thoát'],defaultId:0,cancelId:1,
     });
     if(target.isDestroyed())return;
@@ -120,6 +130,7 @@ function createWindow(){
  window.webContents.on('will-redirect',keepGameNavigation);
  window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
  const game=window;
+ game.webContents.on('render-process-gone',()=>{if(!connecting.has(game))void connect(game,true);});
  let revealed=false;
  const reveal=()=>{
   if(revealed)return;
