@@ -165,15 +165,20 @@ test('renderer crash after successful connection offers explicit retry',async()=
 
 test('portable smoke uses only a local file, separate session and denied network',async()=>{
  const app=new EventEmitter();app.requestSingleInstanceLock=()=>true;app.whenReady=()=>Promise.resolve();app.quit=()=>{};app.setAppUserModelId=()=>{};
- let options,contents,file,partition,network,permission;
+ let options,contents,file,partition,network,permission,shown=false,title;
  class Window extends EventEmitter{
   constructor(o){super();options=o;contents=new EventEmitter();this.webContents=contents;contents.setWindowOpenHandler=()=>{};}
   async loadFile(path){file=path;}
+  isDestroyed(){return false;}
+  setTitle(value){title=value;}
+  show(){shown=true;}
   loadURL(){assert.fail('smoke must not load the live server');}
  }
  const electron={app,BrowserWindow:Window,session:{fromPartition:p=>{partition=p;return {setPermissionCheckHandler:f=>{permission=f;},setPermissionRequestHandler(){},webRequest:{onBeforeRequest:f=>{network=f;}}};}}};
  runInNewContext(readFileSync(__dirname+'/main.cjs','utf8'),{require:name=>name==='electron'?electron:require(name),__dirname,URL,Promise,process:{platform:'win32',argv:['--er-smoke-test']},setTimeout,clearTimeout});
  await Promise.resolve();
+ await new Promise(setImmediate);
+ assert.equal(options.show,false);assert.equal(shown,true);assert.equal(title,'ETERNAL RANK — Portable smoke ready');
  assert.equal(partition,'er-portable-smoke');assert.equal(file,join(__dirname,'splash.html'));
  assert.equal(options.webPreferences.sandbox,true);assert.equal(options.webPreferences.nodeIntegration,false);
  assert.equal(permission(),false);
