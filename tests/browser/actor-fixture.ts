@@ -1,6 +1,17 @@
 import type {Page} from '@playwright/test';
-import {transaction,type Db} from '../../apps/server/src/db.ts';
+import {openDb,transaction,type Db} from '../../apps/server/src/db.ts';
 import {hashPassword,randomToken,tokenHash} from '../../apps/server/src/crypto.ts';
+
+export function openBrowserFixtureDb(){
+ const owner=new URL(process.env.ER_TEST_OWNER_URL||'http://invalid');
+ const runtime=new URL(process.env.DATABASE_URL||'http://invalid');
+ const loopback=(url:URL,path:string)=>url.protocol==='postgresql:'&&url.hostname==='127.0.0.1'&&url.port==='5432'&&url.pathname===path;
+ if(process.env.ER_BROWSER_DB!=='1'||!loopback(owner,'/eternal_test')||!loopback(runtime,'/eternal_browser')){
+  throw Error('Disposable loopback browser database required');
+ }
+ owner.pathname='/eternal_browser';
+ return openDb(owner.toString());
+}
 
 // Domain-test fixtures only. Account.spec.ts still exercises real invitation,
 // registration, password login and logout; integration tests enforce auth limits.

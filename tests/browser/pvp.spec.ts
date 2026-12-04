@@ -1,14 +1,19 @@
 import {test,expect} from '@playwright/test';
+import {createBrowserActor,openBrowserFixtureDb,useBrowserActor} from './actor-fixture.ts';
 test('opt-in balanced arena, real turn, reload, abandonment, rating and replay',async({page})=>{
  test.skip(process.env.ER_BROWSER_DB!=='1','Requires isolated browser database');test.setTimeout(65000);
  const api='http://localhost:3001/api',headers={origin:'http://localhost:5173'};
  const post=async(path:string,data:object)=>{const r=await page.request.post(api+path,{headers,data});expect(r.ok(),await r.text()).toBe(true);return r.json();};
- await post('/login',{username:'browser_admin',password:'browser-test-password-123'});
- const me=await (await page.request.get(api+'/me')).json();if(!me.character)await post('/characters',{name:'Arena Defender',classId:'elementalist'});
- await post('/pvp/profile',{mode:'balanced',enabled:true,weapon:'staff',tactic:'guard'});
- const invite=(await post('/admin/invites',{})).invite;await post('/logout',{});
- await post('/register',{username:'browser_arena',password:'browser-arena-password-123',invite});await post('/login',{username:'browser_arena',password:'browser-arena-password-123'});
- await post('/characters',{name:'Arena Challenger',classId:'berserker'});
+ const owner=openBrowserFixtureDb();
+ try {
+  const defender=await createBrowserActor(owner,'browser_arena_defender','Arena Defender','elementalist');
+  const challenger=await createBrowserActor(owner,'browser_arena','Arena Challenger','berserker');
+  await useBrowserActor(page,defender);
+  await post('/pvp/profile',{mode:'balanced',enabled:true,weapon:'staff',tactic:'guard'});
+  await useBrowserActor(page,challenger);
+ } finally {
+  await owner.end();
+ }
  await page.goto('/');const panel=page.getByRole('region',{name:'Đấu trường PvP',exact:true});
  const open=()=>panel.getByRole('button',{name:'Mở đấu trường',exact:true}).click();
  await open();await expect(panel.getByTestId('pvp-rating-balanced')).toHaveText('1000');
