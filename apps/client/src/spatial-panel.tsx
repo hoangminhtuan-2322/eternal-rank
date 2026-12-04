@@ -9,7 +9,7 @@ import {ARENA,DODGE,spatialWeapons,pillars,segmentCircle,type SpatialState,type 
 import type {Locale} from '../../../packages/shared/src/config.ts';
 import type {Point} from '../../../packages/game-core/src/exploration.ts';
 import {tacticalGuide,recentCombat,type Tactic} from './gameplay-guide.ts';
-import {BattleSyncGate} from './sync-guard.ts';
+import {BattleSyncGate,freshBattleSnapshot} from './sync-guard.ts';
 type Battle={id:string;state:SpatialState;rewardsEnabled:boolean;reward?:{exp:number;gold:number;floor?:number;boss?:BossId;loot?:{gear:{id:string;itemId:string;rarity:number}|null;material:Record<string,number>;overflow:Record<string,number>;skippedGear:string|null}}|null};
 type Intent={path:string;body?:object;command?:SpatialCommand};
 const apiBase=(import.meta.env.VITE_API_URL||'http://localhost:3001').replace(/\/$/,'')+'/api';
@@ -64,14 +64,21 @@ function Arena({locale,earned=false,onReward,refresh=0}:{locale:Locale;earned?:b
  const [synced,setSynced]=useState(false);
  async function run(intent:Intent,quiet=false){
   const write=intent.command!==undefined||intent.body!==undefined;
-  if(!alive.current||!gate.current.begin(write,performance.now(),!quiet))return;
+  if(!alive.current)return;
+  const state=current.current?.state;
+  if(write&&state?.outcome==='active'&&!freshBattleSnapshot(state.now,state.deadline,lastSync.current,performance.now())){
+   setSynced(false);
+   void run({path:''},true);
+   return;
+  }
+  if(!gate.current.begin(write,performance.now(),!quiet))return;
   setBusy(true);
   let result:'verified'|'uncertain'|'unauthorized'='uncertain';
   try{
    let body=intent.body;
    if(intent.command){const s=current.current;if(!s||s.state.outcome!=='active'){result='verified';return;}body={id:s.id,seq:s.state.seq+1,command:intent.command};}
    const response=await fetch(base+intent.path,{credentials:'include',method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
-   const v=await response.json();if(!alive.current)return;
+   const v=await response.json().catch(()=>null);if(!alive.current)return;
    if(response.status===401||v?.error==='UNAUTHORIZED'){
     result='unauthorized';current.current=null;setBattle(null);setError('UNAUTHORIZED');return;
    }
@@ -97,7 +104,7 @@ function Arena({locale,earned=false,onReward,refresh=0}:{locale:Locale;earned?:b
   alive.current=true;void run({path:''},true);if(earned)void loadDungeons();
   const poll=window.setInterval(()=>{if(gate.current.shouldPoll(current.current?.state.outcome==='active',!document.hidden,performance.now()))void run({path:''},true);},500);
   const timer=window.setInterval(()=>{if(!document.hidden&&current.current?.state.outcome==='active')setElapsed(performance.now()-lastSync.current);},100);
-  const resume=()=>{if(!document.hidden&&gate.current.shouldPoll(current.current?.state.outcome==='active',true,performance.now()))void run({path:''},true);};
+  const resume=()=>{if(!document.hidden&&gate.current.shouldPoll(true,true,performance.now()))void run({path:''},true);};
   window.addEventListener('online',resume);document.addEventListener('visibilitychange',resume);
   return()=>{alive.current=false;clearInterval(poll);clearInterval(timer);window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);};
  },[]);
@@ -106,9 +113,10 @@ function Arena({locale,earned=false,onReward,refresh=0}:{locale:Locale;earned?:b
  function send(command:SpatialCommand){if(!active||busy||!synced)return;void run({path:'/action',command});}
  function move(p:Point){send({kind:'move',x:Math.round(Math.min(ARENA.width,Math.max(0,p.x))),y:Math.round(Math.min(ARENA.height,Math.max(0,p.y)))});}
  function step(dx:number,dy:number){if(!s)return;move({x:s.player.x+dx*115,y:s.player.y+dy*115});}
- const attackReady=!!s&&!!active&&now>=s.nextActionAt&&!busy&&synced;
+ const fresh=!!s&&freshBattleSnapshot(s.now,s.deadline,lastSync.current,lastSync.current+elapsed);
+ const attackReady=!!s&&!!active&&fresh&&now>=s.nextActionAt&&!busy&&synced;
  const dodgeRemaining=Math.max(0,(s?.dodgeReadyAt??0)-now);
- const dodgeReady=!!s&&!!active&&dodgeRemaining===0&&!busy&&synced;
+ const dodgeReady=!!s&&!!active&&fresh&&dodgeRemaining===0&&!busy&&synced;
  function dodge(){
   if(!s||!dodgeReady)return;
   const moving=Math.hypot(s.target.x-s.player.x,s.target.y-s.player.y)>8;
