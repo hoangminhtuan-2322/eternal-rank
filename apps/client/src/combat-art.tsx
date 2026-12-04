@@ -1,4 +1,5 @@
 import type {ActiveState,ActiveEvent} from '../../../packages/game-core/src/active-combat.ts';
+import arenaBackdrop from './art/training-cloister.webp';
 import type {WeaponId} from '../../../packages/game-core/src/combat.ts';
 export const weaponEffects:Record<WeaponId,string>={sword:'arc',greatsword:'cleave',dagger:'double',spear:'thrust',bow:'arrow',crossbow:'bolt',staff:'orb',spellblade:'rune'};
 const colors:Record<WeaponId,string>={sword:'#e9f2ff',greatsword:'#ffb86c',dagger:'#f9efbb',spear:'#99efe0',bow:'#c1ef9e',crossbow:'#f1c692',staff:'#9edbff',spellblade:'#e2b3ff'};
@@ -18,15 +19,31 @@ function Effect({weapon,x,skill}:{weapon:WeaponId;x:number;skill:boolean}){
 function Hero({kind,weapon}:{kind:ActiveState['kind'];weapon:WeaponId}){
  const coat=kind==='berserker'?'#a64654':kind==='ranger'?'#287f79':'#6552a2';
  const hair=kind==='berserker'?'#263b58':kind==='ranger'?'#a36e3d':'#a99cdb';
+ const trim=kind==='berserker'?'#e3b771':kind==='ranger'?'#a1dfc7':'#d2c4fa';
  return <g transform="translate(80 155)" stroke="#192a35" strokeWidth="2">
  <ellipse cy="5" rx="27" ry="8" fill="#101b28" opacity=".55" stroke="none"/>
- <path d="M-15 -53 L-26 -4 L23 -8 L13 -53Z" fill={coat}/>
- <rect x="-13" y="-22" width="10" height="23" rx="4" fill="#7e8f9c"/><rect x="3" y="-22" width="10" height="23" rx="4" fill="#7e8f9c"/>
- <rect x="-16" y="-54" width="32" height="33" rx="7" fill={coat}/><path d="M-13 -30 H13" stroke="#ecd19b" strokeWidth="5"/>
- <circle cy="-68" r="23" fill="#ffd8b5"/><path d="M-23 -68 L-24 -87 L-8 -97 L17 -87 L23 -66 L12 -77 L0 -63 L-8 -81Z" fill={hair}/>
- <ellipse cx="-7" cy="-67" rx="4" ry="6" fill="#354862" stroke="none"/><ellipse cx="9" cy="-67" rx="4" ry="6" fill="#354862" stroke="none"/>
- <circle cx="-8" cy="-69" r="1.5" fill="white" stroke="none"/><circle cx="8" cy="-69" r="1.5" fill="white" stroke="none"/>
- <circle cx="20" cy="-36" r="6" fill="#ffd8b5"/>
+ <path d="M-15 -57 L-30 -9 L-14 -13 L-4 -7 L9 -12 L29 -9 L14 -57Z" fill={coat}/>
+ <path d="M-13 -50 L-23 -16 L-14 -21 L-8 -16 L1 -42Z" fill={trim} opacity=".28" stroke="none"/>
+ <path d="M-14 -25 H-3 L-2 -3 L-5 3 H-17 L-15 -6Z M4 -25 H13 L16 -6 L17 3 H5 L3 -5Z" fill="#6a788e"/>
+ <path d="M-13 -3 H-4 M6 -3 H15" stroke="#b9c4cf" strokeWidth="1"/>
+ <path d="M-13 -59 L-23 -52 L-16 -29 L-11 -21 H11 L16 -29 L23 -52 L13 -59Z" fill={coat}/>
+ <path d="M-13 -55 L0 -46 L13 -55 L10 -35 L0 -29 L-10 -35Z" fill="#27344a"/>
+ <path d="M-13 -55 L0 -46 L13 -55 M0 -46 V-34 M-11 -28 H11" stroke={trim} strokeWidth="2" fill="none"/>
+ <path d="M-4 -29 L0 -33 L4 -29 L0 -25Z" fill={trim} stroke="none"/>
+ <path d="M-16 -54 L-28 -48 L-24 -29 L-17 -30 L-18 -42 M16 -54 L26 -48 L24 -34 L17 -33 L18 -43" fill={coat}/>
+ {kind==='berserker'?<path d="M-12 -58 L-22 -64 L-32 -50 L-19 -47Z M12 -58 L22 -64 L32 -50 L19 -47Z" fill="#a7b3c1" stroke={trim}/>:
+  kind==='ranger'?<path d="M-24 -58 L-12 -62 L4 -55 L22 -59 L25 -50 L10 -48 L-1 -43 L-17 -47 L-27 -50Z" fill="#244d49" stroke={trim}/>:
+  <path d="M-20 -57 L-12 -62 L0 -55 L12 -62 L20 -57 L12 -49 L0 -52 L-12 -49Z" fill={trim}/>}
+ <path d="M-7 -65 H7 L9 -55 L0 -51 L-9 -55Z" fill="#c98f85"/>
+ <path d="M-17 -83 L-10 -92 L12 -91 L20 -80 L17 -68 L8 -60 L-7 -61 L-16 -69Z" fill="#edbc9f"/>
+ <path d="M-8 -62 L6 -61 L16 -69 L17 -76 L11 -75 L8 -65Z" fill="#c98f85" stroke="none"/>
+ <path d="M-19 -73 L-22 -85 L-13 -95 L3 -99 L17 -94 L23 -84 L18 -73 L13 -84 L4 -76 L7 -89 L-4 -78 L-8 -88 L-15 -75Z" fill={hair}/>
+ <path d="M-18 -85 L-10 -92 L4 -94 L17 -90" stroke={trim} opacity=".65" fill="none" strokeWidth="1"/>
+ {kind==='ranger'?<path d="M-22 -76 L-28 -89 L-19 -99 L-3 -103 L14 -99 L25 -91 L22 -80 L15 -91 L4 -96 L-11 -94 L-19 -87Z" fill="#214843" stroke={trim}/>:
+  kind==='elementalist'?<path d="M-12 -83 L-13 -90 L-7 -87 L0 -97 L7 -87 L13 -90 L12 -83 L0 -86Z" fill={trim}/>:null}
+ <path d="M-11 -74 L-4 -73 M4 -73 L11 -74" stroke="#26394a" strokeWidth="2.4" strokeLinecap="round"/>
+ <path d="M-2 -65 H4" stroke="#9c625f" strokeWidth="1" strokeLinecap="round"/>
+ <circle cx="22" cy="-34" r="5" fill="#edbc9f"/>
  {weapon==='bow'?<g fill="none"><path d="M22 -71 Q54 -43 22 -15" stroke="#dab477" strokeWidth="5"/><path d="M22 -71 V-15" stroke="#f4ead3"/></g>:weapon==='crossbow'?<g stroke="#d7ad77" strokeWidth="5"><path d="M15 -40 H52 M39 -54 L48 -40 L39 -26"/></g>:weapon==='staff'?<g><path d="M25 -5 L35 -78" stroke="#d8bf92" strokeWidth="5"/><circle cx="35" cy="-82" r="9" fill="#94e6fc"/></g>:<g><path d={weapon==='spear'?'M20 -5 L48 -97':weapon==='dagger'?'M20 -31 L35 -49':weapon==='greatsword'?'M20 -22 L49 -88':'M20 -24 L43 -74'} stroke={colors[weapon]} strokeWidth={weapon==='greatsword'?10:weapon==='dagger'?5:4} strokeLinecap="round"/><path d="M15 -36 L32 -29" stroke="#d9bc82" strokeWidth="4"/></g>}
  </g>;
 }
@@ -34,14 +51,50 @@ export function CombatArt({state,event,playerEffect,reduced}:{state:ActiveState;
  const x=125+state.distance*29;
  const attack=playerEffect?.kind==='attack'||playerEffect?.kind==='skill';
  return <svg className={'combatArt'+(reduced?' reduced':'')} viewBox="0 0 400 200" aria-hidden="true" data-effect={attack?weaponEffects[state.weapon]:event?.kind||'idle'}>
- <rect width="400" height="200" fill="#1c3441"/><path d="M0 105 L65 49 L122 106 L195 39 L260 99 L333 45 L400 103 V200 H0Z" fill="#36545a"/><path d="M0 126 Q200 85 400 126 V200 H0Z" fill="#536c5e"/><ellipse cx="200" cy="157" rx="180" ry="35" fill="#6f806a"/>
- <path d="M0 177 H400 M0 190 H400" stroke="#a0b19a" opacity=".35"/>
+ <rect width="400" height="200" fill="#172133"/>
+ <image href={arenaBackdrop} width="400" height="200" preserveAspectRatio="xMidYMid slice"/>
+ <rect width="400" height="200" fill="#101929" opacity=".18"/>
+ <path d="M0 154 Q200 145 400 154 V200 H0Z" fill="#111c2b" opacity=".50"/>
+ <ellipse cx="202" cy="163" rx="167" ry="18" fill="none" stroke="#c3a378" strokeOpacity=".32"/>
+ <ellipse cx="202" cy="163" rx="150" ry="14" fill="none" stroke="#826e61" strokeOpacity=".45"/>
+ <path d="M36 163 L48 160 L60 163 L48 166Z M338 163 L350 160 L362 163 L350 166Z" fill="#c3a378" opacity=".50"/>
  <Hero kind={state.kind} weapon={state.weapon}/>
  <g transform={`translate(${x} 154)`} opacity={state.enemyHp?1:.28}><ellipse cy="6" rx="27" ry="8" fill="#172532" opacity=".5"/>
- {state.enemy==='training_slime'?<g stroke="#27454a" strokeWidth="2"><path d="M-29 0 Q-39 -29 0 -40 Q39 -29 29 0Z" fill="#82c7ab"/><ellipse cx="-9" cy="-20" rx="4" ry="6" fill="#243b47"/><ellipse cx="9" cy="-20" rx="4" ry="6" fill="#243b47"/></g>:state.enemy==='training_wolf'?<g stroke="#263743" strokeWidth="2"><path d="M-28 -7 L-33 -29 L-14 -42 L-11 -59 L5 -44 L21 -57 L19 -36 L33 -24 L28 -6Z" fill="#9ca7bc"/><path d="M-15 -15 L-10 3 M19 -15 L22 3" strokeWidth="7"/><path d="M-22 -31 l11 3 M14 -32 l-10 4" stroke="#f6d69d" strokeWidth="3"/></g>:<g stroke="#243445" strokeWidth="3"><rect x="-23" y="-61" width="46" height="54" rx="6" fill="#80978d"/><rect x="-15" y="-83" width="30" height="24" rx="4" fill="#a0b7aa"/><path d="M-8 -70 H8" stroke="#8af4e0" strokeWidth="6"/><path d="M-26 -50 L-37 -24 M26 -50 L37 -24 M-13 -8 V3 M13 -8 V3" stroke="#91a99c" strokeWidth="10"/><path d="M0 -47 L12 -30 L0 -14 L-12 -30Z" fill="#a1f2dc"/></g>}
+ {state.enemy==='training_slime'?<g stroke="#233940" strokeWidth="2">
+  <path d="M-30 0 C-35 -8 -31 -26 -21 -31 C-13 -34 -14 -38 -2 -41 C6 -43 10 -36 18 -35 C30 -31 36 -12 30 0Z" fill="#529482"/>
+  <path d="M-28 -10 C-25 -20 -17 -20 -12 -30 C-6 -38 6 -37 14 -30 C26 -23 29 -15 27 -9 C12 -3 -8 -5 -28 -10Z" fill="#8ad0b2" stroke="none"/>
+  <path d="M-25 -3 Q-8 2 27 -4" stroke="#2a6b68" strokeWidth="3" fill="none"/>
+  <ellipse cx="-14" cy="-25" rx="7" ry="3" fill="#d8efcf" opacity=".8" stroke="none"/>
+  <path d="M-13 -18 L-6 -16 M6 -16 L13 -18" stroke="#243b47" strokeWidth="4" strokeLinecap="round"/>
+  <path d="M-4 -9 Q1 -12 5 -9" fill="none" stroke="#254a4a" strokeLinecap="round"/>
+  <circle cx="17" cy="-25" r="2" fill="#c7efc6" stroke="none"/>
+ </g>:state.enemy==='training_wolf'?<g stroke="#253440" strokeWidth="2" strokeLinejoin="round">
+  <path d="M-28 -5 L-35 -22 L-28 -39 L-20 -44 L-18 -62 L-3 -49 L9 -48 L20 -62 L23 -43 L32 -35 L38 -17 L27 -4 L17 -5 L13 -17 H-12 L-16 -4Z" fill="#697991"/>
+  <path d="M-22 -46 L-17 -56 L-8 -46 L0 -45 L8 -46 L19 -56 L20 -45 L29 -31 L19 -26 L12 -34 L0 -36 L-13 -34 L-20 -26 L-30 -32Z" fill="#b2bccb" stroke="none"/>
+  <path d="M-15 -35 L-7 -30 L-13 -25 L-24 -30Z M15 -35 L7 -30 L13 -25 L24 -30Z" fill="#d7a46c"/>
+  <path d="M-22 -24 L-10 -27 L0 -22 L10 -27 L23 -23 L16 -12 L2 -8 L-15 -11Z" fill="#d3c6b5"/>
+  <path d="M-7 -23 L0 -26 L8 -22 L1 -18Z" fill="#23313b"/>
+  <path d="M-13 -3 L-16 3 H-24 M18 -3 L22 3 H29" stroke="#536273" strokeWidth="5" fill="none"/>
+ </g>:<g stroke="#293747" strokeWidth="2.5" strokeLinejoin="round">
+  <path d="M-24 -63 L-12 -68 H12 L24 -63 L23 -27 L14 -11 H-14 L-23 -27Z" fill="#6d8186"/>
+  <path d="M-21 -60 L-10 -63 L0 -56 L10 -63 L21 -60 L18 -45 L0 -42 L-18 -45Z" fill="#a5ad9f"/>
+  <path d="M-15 -83 L-8 -89 H9 L16 -82 L14 -65 L0 -61 L-14 -65Z" fill="#909e98"/>
+  <path d="M-11 -73 H11" stroke="#7ed9c6" strokeWidth="4" strokeLinecap="round"/>
+  <path d="M-24 -53 L-35 -45 L-42 -27 L-35 -23 L-25 -32 L-19 -45Z M24 -53 L35 -45 L42 -27 L35 -23 L25 -32 L19 -45Z" fill="#879596"/>
+  <path d="M-12 -18 L-18 -10 L-17 2 H-6 L-3 -15 M12 -18 L18 -10 L17 2 H6 L3 -15" fill="#798984"/>
+  <path d="M0 -48 L13 -33 L0 -17 L-13 -33Z" fill="#377f7b" stroke="#d7ba81"/>
+  <path d="M0 -43 L8 -33 L0 -23 L-8 -33Z" fill="#b5f1d5" stroke="none"/>
+  <path d="M-20 -38 L-16 -34 L-18 -28 M22 -44 L16 -40" stroke="#455762" fill="none"/>
+ </g>}
  </g>
  {state.guardUntil>state.now&&state.outcome==='active'&&<circle cx="80" cy="115" r="42" stroke="#b9e3ee" fill="#b9e3ee" fillOpacity=".1" strokeWidth="3"/>}
- {playerEffect&&attack&&<g key={'player-'+playerEffect.id}><Effect weapon={state.weapon} x={x} skill={playerEffect.kind==='skill'}/></g>}
- {event&&<g key={'event-'+event.id}>{event.amount!==undefined&&<text className="combatDamage" x={event.kind==='enemy_attack'?80:x} y="75" textAnchor="middle" fill={event.kind==='enemy_attack'?'#ff9393':'#fff2ae'} stroke="#1a2735" strokeWidth="3" paintOrder="stroke" fontSize="20" fontWeight="bold">-{event.amount}</text>}</g>}
+ {playerEffect&&attack&&<g key={'player-'+playerEffect.id} className="combatWeaponEffect"><Effect weapon={state.weapon} x={x} skill={playerEffect.kind==='skill'}/></g>}
+ {event&&<g key={'event-'+event.id}>{event.amount!==undefined&&event.amount>0&&
+  <g transform={`translate(${event.kind==='enemy_attack'?80:x} 117)`}>
+   <g className="combatImpact" stroke={event.kind==='enemy_attack'?'#ef9b9f':'#e9cb8d'} fill="none">
+    <circle r="13" strokeWidth="1.5"/>
+    <path d="M0 -19 V-26 M19 0 H26 M0 19 V26 M-19 0 H-26 M13 -13 L18 -18 M-13 13 L-18 18" strokeWidth="2" strokeLinecap="round"/>
+   </g>
+  </g>}{event.amount!==undefined&&<text className="combatDamage" x={event.kind==='enemy_attack'?80:x} y="75" textAnchor="middle" fill={event.kind==='enemy_attack'?'#ff9393':'#fff2ae'} stroke="#1a2735" strokeWidth="3" paintOrder="stroke" fontSize="20" fontWeight="bold">-{event.amount}</text>}</g>}
  </svg>;
 }

@@ -21,14 +21,27 @@ export function drawProp(scene:Phaser.Scene,o:typeof obstacles[number]){
   g.fillStyle(0x8b7655).fillRoundedRect(-7,-82,14,83,4);
   g.fillStyle(0xc4a57a,.6).fillRect(-4,-62,4,52);
   for(const [x,y,r] of [[-34,-78,38],[30,-82,39],[0,-116,48],[0,-76,52]]){
-   g.fillStyle(ink).fillCircle(x,y,r+3);g.fillStyle(0x285849).fillCircle(x,y,r);g.fillStyle(0x3c8062).fillCircle(x-8,y-9,r*.8);g.fillStyle(0x79ab73,.65).fillEllipse(x-12,y-16,r*1.15,r*.65);
-   g.fillStyle(0xb6d28b,.37).fillTriangle(x-r*.55,y-18,x-8,y-r*.77,x+r*.42,y-15);
+   g.fillStyle(ink).fillEllipse(x,y,r*2.16,r*1.88);
+   g.fillStyle(0x2b584e).fillEllipse(x,y,r*2,r*1.76);
+   for(let i=0;i<8;i++){
+    const angle=i*Math.PI/4;
+    const dx=Math.cos(angle)*r*.58,dy=Math.sin(angle)*r*.45;
+    const shade=i>=4?0x64866b:0x395f53;
+    g.fillStyle(shade,.82).fillEllipse(x+dx,y+dy-6,r*.84,r*.57);
+    g.lineStyle(1,0xa1b782,.4).lineBetween(x+dx-5,y+dy-7,x+dx+3,y+dy-11);
+   }
+   g.fillStyle(0x8aa27a,.45).fillEllipse(x-9,y-18,r*.92,r*.38);
   }
   for(let i=0;i<6;i++){g.fillStyle(0xd8cf91,.75).fillCircle(-35+i*13,-107+(i*19)%42,2);}
  }else if(o.kind==='pillar'){
   g.fillStyle(ink).fillRoundedRect(-27,-25,54,32,5);g.fillStyle(0x73877e).fillRoundedRect(-24,-27,48,30,4);
   g.fillStyle(0xb0b6a0).fillRoundedRect(-16,-95,32,77,4);g.fillStyle(0x718a80).fillRect(5,-90,11,65);
-  g.fillStyle(0xc1c8b0).fillRoundedRect(-23,-104,46,15,4);g.lineStyle(2,0x526f69).lineBetween(-8,-80,-8,-35);
+  g.fillStyle(0xc1c8b0).fillRoundedRect(-23,-104,46,15,4);
+  g.fillStyle(0x59646d).fillRect(-21,-96,42,5);
+  g.lineStyle(2,0x526f69).lineBetween(-8,-80,-8,-35);
+  g.lineStyle(1,0xc8bd95,.8).lineBetween(-13,-89,13,-89).lineBetween(-13,-37,13,-37);
+  poly(g,0x4a5966,[0,-78,6,-67,0,-56,-6,-67]);
+  poly(g,0xd5bf86,[0,-75,4,-67,0,-59,-4,-67],.75);
  }else if(o.kind==='crystal'){
   g.fillStyle(0x8cdce3,.12).fillCircle(0,-22,48);
   for(const [x,y,s] of [[-15,-5,.65],[15,-3,.8],[0,-8,1.2]]){
@@ -133,6 +146,19 @@ function heroTexture(scene:Phaser.Scene,kind:HeroClass,armed:boolean){
   poly(g,0xe0d3f6,[-12,-101,4,-104,14,-96,1,-97,-4,-90]);
   poly(g,p.trim,[-6,-94,0,-98,6,-94,0,-89]);
   g.fillStyle(p.weapon).fillCircle(0,-94,2.6);
+ }
+ // Engraved fittings and asymmetric materials help identify the class at game scale.
+ if(kind==='berserker'){
+  poly(g,0x5b303d,[-15,-48,-8,-43,-11,-37,-17,-42]);
+  g.lineStyle(1.5,shine,.7).lineBetween(-23,-56,-19,-54).lineBetween(19,-54,23,-56);
+  g.fillStyle(p.trim).fillCircle(-16,-53,2).fillCircle(16,-53,2);
+ }else if(kind==='ranger'){
+  poly(g,0x203d3d,[-20,-88,-25,-95,-19,-105,-7,-109,9,-108,22,-101,23,-91,15,-95,8,-101,-8,-100,-15,-94]);
+  g.lineStyle(1.6,p.trim,.6).lineBetween(-21,-96,-16,-103).lineBetween(-16,-103,-7,-107).lineBetween(-7,-107,8,-106);
+ }else{
+  poly(g,dark,[-13,-91,-10,-98,-5,-94,0,-103,5,-94,10,-98,13,-91,0,-86]);
+  poly(g,p.trim,[-11,-92,-9,-96,-5,-92,0,-100,5,-92,9,-96,11,-92,0,-88]);
+  g.fillStyle(p.weapon).fillCircle(0,-94,2);
  }
  // Weapons in exploration only; spatial arena keeps its authoritative aim layer.
  if(armed&&kind==='berserker'){

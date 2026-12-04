@@ -19,8 +19,16 @@ test('active arena, all eight weapons, server damage and mobile controls',async(
  const cases=[['sword','arc'],['greatsword','cleave'],['dagger','double'],['spear','thrust'],['bow','arrow'],['crossbow','bolt'],['staff','orb'],['spellblade','rune']] as const;
  for(const [weapon,effect] of cases){
   await selector.selectOption(weapon);
+  const backdrop=weapon==='sword'
+   ? page.waitForResponse(response=>/\/assets\/training-cloister-[^/]+\.webp$/.test(new URL(response.url()).pathname))
+   : undefined;
   await arena.getByRole('button',{name:'Bắt đầu tập luyện',exact:true}).click();
   await expect(arena.getByTestId('battle-outcome')).toHaveText('Đang chiến đấu');
+  if(backdrop){
+   const image=await backdrop;
+   expect(image.ok()).toBe(true);
+   expect(image.headers()['content-type']).toContain('image/webp');
+  }
   const attack=arena.getByRole('button',{name:'Đánh thường',exact:true});
   const approach=arena.getByRole('button',{name:'Tiến gần',exact:true});
   if(['sword','greatsword','dagger','spear','spellblade'].includes(weapon)){

@@ -126,6 +126,17 @@ export function sanctuaryTexture(scene:Phaser.Scene){
    const x=1640-177*Math.sqrt(1-((y-550)/578)**2)+random()*75;
    if(x<width)line(ctx,i%3?'#77c6cb50':'#d1ede980',i%3?1:2,x,y,x+8+random()*29,y-1);
   }
+  // Weathered terrace slabs mark the route to the sanctuary without changing its collision geometry.
+  for(const side of [-1,1]){
+   const inner=800+side*82, outer=800+side*118;
+   line(ctx,'#191d29b0',6,inner,487,inner,1020);
+   line(ctx,'#bcab8b65',2,outer,510,outer,1014);
+   for(let y=518;y<1010;y+=48){
+    const edge=Math.min(inner,outer)+3;
+    stone(ctx,edge,y,Math.abs(inner-outer)-6,16,Math.floor(y/48)%2===0?'#59636b':'#636765');
+    line(ctx,'#c1a47a58',1,inner,y+23,outer,y+23);
+   }
+  }
   // A broad, beveled flagstone causeway follows the existing central path.
   ctx.fillStyle='#172630';ctx.fillRect(740,96,120,1004);
   ctx.fillStyle='#625c60';ctx.fillRect(748,96,104,1004);
@@ -161,6 +172,15 @@ export function sanctuaryTexture(scene:Phaser.Scene){
   for(let y=221;y<422;y+=25)for(let x=650;x<955;x+=30){
    if((x-800)**2/144**2+(y-319)**2/104**2<.83)ellipse(ctx,x,y,12,4,'#a6aeb00c');
   }
+  ctx.save();
+  ctx.translate(800,319);
+  ctx.scale(1,.74);
+  for(let i=0;i<8;i++){
+   ctx.rotate(Math.PI/4);
+   polygon(ctx,'#182c3c8a',[0,-145,19,-118,0,-91,-19,-118]);
+   line(ctx,'#bdab8888',1.5,0,-140,15,-118,0,-96,-15,-118,0,-140);
+  }
+  ctx.restore();
   light(ctx,800,315,145,'#a2cde94a');
   seal(ctx,800,317,164,117,'#e6d9adbf');
   seal(ctx,800,317,91,65,'#a0d2e18c');
@@ -217,6 +237,17 @@ export function arenaTexture(scene:Phaser.Scene,accent=0x70cbb5){
   }
   for(const y of [39,height-39])for(let x=56;x<width-50;x+=43){
    line(ctx,'#b4a08970',1,x-7,y,x,y-5,x+7,y,x,y+5,x-7,y);
+  }
+  // Recessed metal channel and inlaid corners frame the arena at low contrast.
+  for(const offset of [14,18]){
+   ctx.strokeStyle=offset===14?'#121723':'#a4917552';
+   ctx.lineWidth=offset===14?5:1;
+   ctx.strokeRect(offset,offset,width-offset*2,height-offset*2);
+  }
+  for(const x of [57,width-57])for(const y of [56,height-56]){
+   ellipse(ctx,x,y,31,22,'#161d29');
+   ellipse(ctx,x,y,27,19,'#746a5d');
+   ellipse(ctx,x,y,23,16,'#252c37');
   }
   light(ctx,width/2,height/2,225,color+'26');
   seal(ctx,width/2,height/2,99,87,color+'91');

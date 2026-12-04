@@ -277,3 +277,27 @@ main > .panel h2,
   .introHero .heroText { padding: 22px; }
   .introHero h1 { max-width: 13ch; }
 }
+
+.combatArt {
+  width: min(100%, 800px);
+  max-height: none;
+  margin-inline: auto;
+  background: #172133;
+  border-color: #5c6577;
+}
+
+.combatWeaponEffect { filter: drop-shadow(0 0 3px #f4dbad70); }
+
+.combatImpact {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: combatImpact .42s ease-out both;
+}
+
+@keyframes combatImpact {
+  from { opacity: .85; transform: scale(.62); }
+  to { opacity: 0; transform: scale(1.38); }
+}
+
+.combatArt.reduced .combatWeaponEffect { filter: none; }
+.combatArt.reduced .combatImpact { opacity: .55; }

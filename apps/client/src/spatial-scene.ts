@@ -214,9 +214,24 @@ function drawImpact(g:Phaser.GameObjects.Graphics,impact:Impact,time:number,redu
  if(reduced){
   g.lineStyle(2,c,a).strokeCircle(x,y,15);return;
  }
- const r=8+t*(impact.kind==='phase'?34:23);
+ if(impact.kind==='guard'){
+  const r=19+t*23,spin=t*.35;
+  strokeArc(g,x,y,r,spin-.8,spin+.8,3,c,a);
+  strokeArc(g,x,y,r,Math.PI+spin-.8,Math.PI+spin+.8,3,c,a);
+  g.lineStyle(1,0xe1f5ec,a*.55).strokeCircle(x,y,r-5);
+  return;
+ }
+ const phase=impact.kind==='phase';
+ const r=8+t*(phase?34:23);
+ g.lineStyle(7,c,a*.14).strokeCircle(x,y,r);
  g.lineStyle(2,c,a*.65).strokeCircle(x,y,r);
- const count=impact.kind==='phase'?10:6;
+ if(phase){
+  g.lineStyle(1.5,0xf2e3bf,a*.75).strokeCircle(x,y,r*.72);
+ }else{
+  const flare=7*(1-t)+2;
+  shape(g,0xffe9c9,[x-flare*2,y,x,y-flare,x+flare*2,y,x,y+flare],a*.74);
+ }
+ const count=phase?10:6;
  for(let i=0;i<count;i++){
   const q=i*Math.PI*2/count+(impact.id%7)*.31,dist=8+t*(25+(i%3)*6);
   const dx=Math.cos(q),dy=Math.sin(q),px=x+dx*dist,py=y+dy*dist;
