@@ -3,6 +3,7 @@ import type {Locale} from '../../../packages/shared/src/config.ts';
 import {WORLD,VIEW,obstacles,keyDirection,parseSettings,type GraphicsSettings,type Direction,type HeroClass,type Point} from '../../../packages/game-core/src/exploration.ts';
 import type {Telemetry,Atmosphere} from './genesis.ts';
 import {loadGraphicsSettings,saveGraphicsSettings} from './graphics-settings.ts';
+import {heroArtwork} from './scene-materials.ts';
 export type Avatar={id:string;name:string;class_id:string;level:number;exp:string;gold:string};
 const strings={
  vi:{title:'Thánh địa Khởi Nguyên',subtitle:'Khu khám phá thử nghiệm · không tính tiến trình',guest:'Nhân vật thử nghiệm',guide:'Chạm vào sân chơi, dùng WASD hoặc phím mũi tên. Trên điện thoại, giữ nút hướng để di chuyển.',stage:'Khu vực điều khiển nhân vật',settings:'Đồ họa & hiệu năng',fps:'Giới hạn FPS',auto:'Theo màn hình',quality:'Chất lượng',high:'Cao · hiệu ứng',low:'Tiết kiệm · Canvas',reduced:'Giảm chuyển động',reset:'Về điểm xuất phát',map:'Bản đồ',health:'HP',mana:'Mana',preview:'HP / Mana minh họa trong khu khám phá; chỉ số thật ở đấu trường',level:'Cấp',gold:'Gold',exp:'EXP',weapon:'Vũ khí hiển thị',sword:'Đại kiếm',bow:'Cung',staff:'Trượng phép',skills:'Kỹ năng — sử dụng trong đấu trường',slots:'Vị trí trang bị',main:'Tay chính',off:'Tay phụ',armor:'Giáp',empty:'Chưa mở',up:'Lên',down:'Xuống',left:'Trái',right:'Phải',loading:'Đang tải thế giới',failed:'Không thể tải thế giới. Hãy thử lại.',retry:'Tải lại thế giới',fpsReading:'FPS đo tại thiết bị',local:'Vị trí chỉ lưu trong phiên khám phá cục bộ; không gửi lên máy chủ.',classPreview:'Chọn mẫu nhân vật',berserker:'Cuồng chiến binh',ranger:'Cung thủ',elementalist:'Pháp sư nguyên tố'},
@@ -119,7 +120,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
     <div className="controlDeck"><div className="dpad" role="group" aria-label={locale==='vi'?'Nút điều hướng':'Direction controls'}>{(['up','left','down','right'] as Direction[]).map(d=><button key={d} className={'direction '+d} aria-label={t[d]} aria-pressed={active.includes(d)} onPointerDown={e=>touchDown(e,d)} onPointerUp={touchEnd} onPointerCancel={touchEnd} onLostPointerCapture={touchEnd} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();keys.current.set(e.code,d);sync();}}} onBlur={clear}>{arrows[d]}</button>)}</div><div className="controlText"><p>{t.guide}</p><button onClick={()=>{position.current={...WORLD.spawn};setGeneration(x=>x+1);}}>{t.reset}</button></div></div>
    </div>
    <aside className="worldSide">
-    <div className="heroHud"><span className="eyebrow">HERO / STATUS</span><strong>{avatar?.name||t.guest}</strong><span>{t[kind]} · {t.level} {avatar?.level??1}</span>
+    <div className="heroHud"><img className="heroPortrait" src={heroArtwork[kind]} alt="" decoding="async"/><span className="eyebrow">HERO / STATUS</span><strong>{avatar?.name||t.guest}</strong><span>{t[kind]} · {t.level} {avatar?.level??1}</span>
      <div className="hudBar hp" aria-label={t.health+' 100/100'}><span>{t.health} 100 / 100</span></div>
      <div className="hudBar mana" aria-label={t.mana+' 50/50'}><span>{t.mana} 50 / 50</span></div>
      <small>{t.preview}</small><div className="hudNumbers"><span>{t.exp} <b>{avatar?.exp??'0'}</b></span><span>{t.gold} <b>{avatar?.gold??'0'}</b></span></div>

@@ -2,7 +2,23 @@ import type Phaser from 'phaser';
 import {WORLD,obstacles} from '../../../packages/game-core/src/exploration.ts';
 import {ARENA} from '../../../packages/game-core/src/spatial-combat.ts';
 
+import {groundTextureKey} from './scene-materials.ts';
+
 type Brush = CanvasRenderingContext2D;
+
+function paintStoneGrain(scene: Phaser.Scene, ctx: Brush, width: number, height: number, opacity: number) {
+ if (!scene.textures.exists(groundTextureKey)) return;
+ const image = scene.textures.get(groundTextureKey).getSourceImage();
+ if (!(image instanceof HTMLImageElement)) return;
+ const pattern = ctx.createPattern(image, 'repeat');
+ if (!pattern) return;
+ ctx.save();
+ ctx.globalAlpha = opacity;
+ ctx.globalCompositeOperation = 'soft-light';
+ ctx.fillStyle = pattern;
+ ctx.fillRect(0, 0, width, height);
+ ctx.restore();
+}
 
 function ellipse(ctx:Brush,x:number,y:number,rx:number,ry:number,color:string){
  ctx.beginPath();
@@ -88,6 +104,7 @@ export function sanctuaryTexture(scene:Phaser.Scene){
   base.addColorStop(1,'#15283a');
   ctx.fillStyle=base;
   ctx.fillRect(0,0,width,height);
+  paintStoneGrain(scene,ctx,width,height,.62);
   // Large, soft pools of color make the terrain read as a moonlit landscape.
   light(ctx,800,350,690,'#bbbd8244');
   light(ctx,1250,870,390,'#648db746');
@@ -238,6 +255,7 @@ export function arenaTexture(scene:Phaser.Scene,accent=0x70cbb5){
   for(const y of [39,height-39])for(let x=56;x<width-50;x+=43){
    line(ctx,'#b4a08970',1,x-7,y,x,y-5,x+7,y,x,y+5,x-7,y);
   }
+  paintStoneGrain(scene,ctx,width,height,.47);
   // Recessed metal channel and inlaid corners frame the arena at low contrast.
   for(const offset of [14,18]){
    ctx.strokeStyle=offset===14?'#121723':'#a4917552';

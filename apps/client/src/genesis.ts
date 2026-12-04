@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import {WORLD,VIEW,obstacles,move,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
+import {preloadSceneArtwork} from './scene-materials.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
 export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;onFrame:(value:Telemetry)=>void;onReady:()=>void;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
@@ -22,6 +23,7 @@ class GenesisScene extends Phaser.Scene{
  private sampleStart=0;
  private measuredFps=0;
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
+ preload(){preloadSceneArtwork(this,this.options.kind);}
  create(){
   drawTerrain(this);for(const o of obstacles)drawProp(this,o);
   this.hero=createHero(this,this.options.kind);
@@ -80,7 +82,7 @@ class GenesisScene extends Phaser.Scene{
   if(dx!==0)this.hero.body.scaleX=dx<0?-1:1;
   const animate=!this.options.settings.reduced;
   this.gait=moving&&animate?this.gait+Math.min(delta,50)*.016:0;
-  const swing=Math.sin(this.gait)*.35;this.hero.left.rotation=swing;this.hero.right.rotation=-swing;
+  this.hero.setStride(Math.sin(this.gait)*.35);
   this.hero.body.y=animate?(moving?-Math.abs(Math.sin(this.gait))*3:Math.sin(time*.003)*1.2):0;
   const visible=this.options.decorationsVisible?.()!==false;
   if(visible&&time-this.lastMotes>=50){

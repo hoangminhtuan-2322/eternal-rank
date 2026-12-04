@@ -301,3 +301,15 @@ main > .panel h2,
 
 .combatArt.reduced .combatWeaponEffect { filter: none; }
 .combatArt.reduced .combatImpact { opacity: .55; }
+
+.heroPortrait {
+  display: block;
+  width: 100%;
+  height: clamp(76px, 12vw, 126px);
+  object-fit: contain;
+  object-position: center top;
+  padding-top: 5px;
+  background: radial-gradient(ellipse at 50% 70%, #35475c, #172535 75%);
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+}

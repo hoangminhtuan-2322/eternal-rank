@@ -37,6 +37,7 @@ test('active arena, all eight weapons, server damage and mobile controls',async(
   }
   await attack.click();
   await expect(arena.locator('svg.combatArt')).toHaveAttribute('data-effect',effect);
+  await expect(arena.locator(`svg.combatArt image[href*="/assets/weapon-${weapon}-"]`)).toHaveCount(1);
   await expect(arena.getByRole('progressbar',{name:'Máu đối thủ',exact:true})).not.toHaveAttribute('aria-valuenow','65');
   await arena.getByRole('button',{name:'Rời trận',exact:true}).click();
   await expect(arena.getByTestId('battle-outcome')).not.toHaveText('Đang chiến đấu');
