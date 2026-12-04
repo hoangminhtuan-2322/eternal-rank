@@ -1,14 +1,17 @@
 name: ETERNAL RANK Windows desktop
 on:
-  push:
-    paths:
-      - 'desktop/**'
-      - '.github/workflows/desktop-windows.yml'
   workflow_dispatch:
+    inputs:
+      free_budget_confirmed:
+        description: 'Free Windows runner minutes and artifact storage verified; no paid overage'
+        required: true
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   smoke:
+    if: inputs.free_budget_confirmed == true
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -19,11 +22,14 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
+      - run: node scripts/import-brand-assets.mjs --check
       - run: node --test desktop/main.test.cjs
       - name: Assemble Windows x64 portable build
         shell: pwsh
         run: |
           Invoke-WebRequest -Uri 'https://github.com/electron/electron/releases/download/v45.6.1/electron-v45.6.1-win32-x64.zip' -OutFile electron.zip -TimeoutSec 120
+          Invoke-WebRequest -Uri 'https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe' -OutFile rcedit-x64.exe -TimeoutSec 60
+          $env:ER_RCEDIT = (Resolve-Path rcedit-x64.exe).Path
           node desktop/pack-windows.mjs electron.zip
       - name: Start desktop application
         shell: pwsh
@@ -31,16 +37,21 @@ jobs:
           Expand-Archive -LiteralPath dist-desktop/ETERNAL-RANK-Desktop-Windows-x64.zip -DestinationPath smoke
           $directory = Resolve-Path smoke/ETERNAL-RANK-Desktop-Windows-x64
           $exe = Join-Path $directory 'ETERNAL RANK.exe'
-          $process = Start-Process -FilePath $exe -WorkingDirectory $directory -PassThru
+          $assets = @{'eternal-rank.ico'='desktop/eternal-rank.ico'; 'eternal-rank-logo.webp'='apps/client/src/art/eternal-rank-logo.webp'; 'splash.html'='desktop/splash.html'}
+          foreach ($name in $assets.Keys) {
+            $packaged = Join-Path $directory "resources/app/$name"
+            if (-not (Test-Path -LiteralPath $packaged)) { throw "Missing packaged asset: $name" }
+            if ((Get-FileHash -LiteralPath $packaged -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $assets[$name] -Algorithm SHA256).Hash) { throw "Packaged asset mismatch: $name" }
+          }
+          $process = Start-Process -FilePath $exe -WorkingDirectory $directory -ArgumentList '--er-smoke-test' -PassThru
           try {
             $deadline = (Get-Date).AddSeconds(30)
             do {
               Start-Sleep -Milliseconds 350
               $process.Refresh()
               if ($process.HasExited) { throw "Desktop exited with code $($process.ExitCode)" }
-            } until ($process.MainWindowHandle -ne 0 -or (Get-Date) -ge $deadline)
-            if ($process.MainWindowHandle -eq 0) { throw 'Desktop window did not appear' }
-            if ($process.MainWindowTitle -notmatch '^ETERNAL RANK') { throw 'Unexpected window title' }
+            } until (($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -match '^ETERNAL RANK') -or (Get-Date) -ge $deadline)
+            if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -notmatch '^ETERNAL RANK') { throw 'Main game window did not appear' }
             Write-Output $process.MainWindowTitle
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id }
