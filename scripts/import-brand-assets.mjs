@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const expectedBranch = 'feature/brand-experience-polish';
 const entries = [
@@ -9,8 +10,9 @@ const entries = [
  ['eternal-rank-logo.webp', 'apps/client/src/art/eternal-rank-logo.webp', 'b84faa6faff24425a6078e4b46e8d8c648a9e0724ec3d1940c9e04c59e99fc0d'],
  ['eternal-rank.ico', 'desktop/eternal-rank.ico', '73b36316ffeccd6b142dc5fb9fdd3e1ad7c9a81980ae5aa0477f0f615d24156f'],
 ];
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
-const root = git('rev-parse', '--show-toplevel');
+// Read-only verification also works in source archives without Git metadata.
+const root = fileURLToPath(new URL('../', import.meta.url));
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8', cwd: root }).trim();
 const check = process.argv[2] === '--check';
 const source = process.argv[2];
 if (!source) throw Error('Usage: node scripts/import-brand-assets.mjs <asset folder | --check>');

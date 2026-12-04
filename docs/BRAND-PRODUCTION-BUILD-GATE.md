@@ -1,0 +1,9 @@
+# Production readiness / local build gate
+
+Baseline 1c4ae1c018ff9984c9fcb2cd03f302e64a133fe1.
+
+- Electron 45.6.1 is the latest stable listed on https://releases.electronjs.org/ as checked on 2026-12-05 (Vietnam time). Release dated Dec 3; Chromium 156.0.8078.129. No speculative upgrade.
+- package-lock.json is identical to the last successful full CI at b76a2521177a25fd2da91b01c6f5a0272e6571a9 (blob 6240767575ac6ab286061f587c6725fc4ce8cb16). 157 lock entries including workspaces; all non-link node_modules entries have integrity, all resolved non-link URLs use HTTPS npm registry. CI job 145237859777 logged 0 vulnerabilities, 102 unit tests, 41 DB tests and 23 passed browser tests. Historical results, not a fresh audit or suite.
+- Local Node 22 Desktop tests rerun: 6/6 PASS. Asset verification now works from an exported source tree without Git metadata, independent of current directory. Tested success, tampered ICO rejection, wrong branch rejection, valid branch import and final check. Git blob of script matches local tested file.
+- Downloaded prior CI artifact 15869985706, SHA-256 c24602dfa22b0889da4bcca0a8b37b0da01d73fcd05a29c6eb65cca3d2e50a19 matches GitHub digest. Local internal ZIP candidate assembled using its Electron 45.6.1 runtime. Verified ZIP CRC, 74 unchanged base entries by SHA-256 and four updated app resources (main.cjs, splash HTML, WebP, ICO). Candidate is NOT a release: reused EXE still has old embedded icon, no real Windows execution; not published. Candidate SHA-256 baec9d5bbf5e723a54e81ceaa730d461a735451bb9161d072974496398394472.
+- No hosted CI, merge, deploy, database access or paid service. Local host cannot resolve npm registry/GitHub, has no Wine; fresh npm audit/full web build, official Windows pack with verified rcedit, real runtime and taskbar tests, and cloud billing verification remain blocking. Do not declare production-ready until these pass.
