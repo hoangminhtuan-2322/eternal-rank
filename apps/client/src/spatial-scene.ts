@@ -7,7 +7,8 @@ import {createHero} from './world-art.ts';
 import {arenaTexture} from './terrain-art.ts';
 import {bossTextureKey,heroTextureKey,opponentTextureKey,preloadSceneArtwork,weaponDisplay,weaponTextureKey} from './scene-materials.ts';
 import {preloadTechniqueArtwork,techniqueTexture,techniques} from './spell-art.ts';
-import {smoothMotion,strikePose,bossAura} from './visual-motion.ts';
+import {smoothMotion,bossAura} from './visual-motion.ts';
+import {characterPose,crestPose,classMotion} from './character-motion.ts';
 const palette:Record<WeaponId,number>={sword:0xe9f2ff,greatsword:0xffb86c,dagger:0xf9efbb,spear:0x99efe0,bow:0xc1ef9e,crossbow:0xf1c692,staff:0x9edbff,spellblade:0xe2b3ff};
 type Options={read:()=>SpatialState;move:(p:Point)=>void;ready:()=>void;reduced:boolean;fps?:GraphicsSettings['fps'];low?:boolean};
 function drawPillars(scene:Phaser.Scene){
@@ -308,7 +309,7 @@ class SpatialScene extends Phaser.Scene{
   this.arenaKey=state.dungeon?.id??'';
   drawPillars(this);
   this.groundFx=this.add.graphics().setDepth(-5);
-  this.hero=createHero(this,state.kind,false);
+  this.hero=createHero(this,state.kind,false,!this.opt.low&&!this.opt.reduced);
   this.hero.root.setPosition(state.player.x,state.player.y).setScale(.82);
   const artwork=heroTextureKey(state.kind);
   if(!this.opt.reduced&&!this.opt.low&&this.textures.exists(artwork)){
@@ -415,8 +416,9 @@ class SpatialScene extends Phaser.Scene{
  depthAt(this.weapon,p.y,.1);
  this.motion=smoothMotion(this.motion,moving?1:0,frame,92);
  this.hero.body.scaleX=s.foe.x>=s.player.x?1:-1;
- this.hero.setStride(this.opt.reduced?0:Math.sin(time*.017)*.34*this.motion);
- this.hero.body.y=this.opt.reduced?0:Phaser.Math.Linear(Math.sin(time*.004),-Math.abs(Math.sin(time*.017))*3.4,this.motion);
+ const classProfile=classMotion[s.kind];
+ this.hero.setStride(this.opt.reduced?0:Math.sin(time*.017)*.34*this.motion*classProfile.stride);
+ this.hero.body.y=this.opt.reduced?0:Phaser.Math.Linear(Math.sin(time*.004),-Math.abs(Math.sin(time*.017))*3.4,this.motion)*classProfile.bob;
  const size=s.dungeon?.room===3?1.35+(s.dungeon.phase-1)*.12:1;e.setScale(size*(this.opt.reduced?1:1+Math.sin(time*.006)*.025),size);
  if(this.bossHalo){
   const aura=bossAura(s.dungeon?.room===3?s.dungeon.phase:0,s.enemyHp,s.outcome==='active',!!this.opt.low,this.opt.reduced,time);
@@ -468,16 +470,21 @@ class SpatialScene extends Phaser.Scene{
  }
  const age=time-this.effectAt,active=this.effect&&age<430,angle=active?this.aim:Math.atan2(e.y-p.y,e.x-p.x);
  // Animate the upper body only. Root, target, camera, and hazard geometry are untouched.
- const motionPose=strikePose(active?age:430,this.effect?.kind==='skill',this.opt.reduced,s.weapon==='greatsword'||s.weapon==='staff');
- const pose=motionPose.lean,swing=motionPose.swing*.85;
+ const guard=s.outcome==='active'&&s.guardUntil>s.now;
+ const motionPose=characterPose(s.kind,s.weapon,active?age:430,this.effect?.kind==='skill',guard,time-this.heroHitAt,this.opt.reduced);
+ const pose=motionPose.lean,swing=motionPose.swing;
  this.hero.body.x=Math.cos(angle)*pose*4;
  this.hero.body.y-=motionPose.lift;
  this.hero.body.rotation=pose*.055*Math.cos(angle);
+ if(this.hero.crest){
+  const crest=crestPose(age,!!this.effect&&this.effect.kind==='skill',guard,s.outcome==='active',!!this.opt.low,this.opt.reduced);
+  this.hero.crest.setVisible(crest.alpha>0).setAlpha(crest.alpha).setScale(crest.scale);
+ }
  const heroHit=!this.opt.reduced&&time-this.heroHitAt<130;
  const foeHit=!this.opt.reduced&&time-this.foeHitAt<130;
  this.hero.body.setAlpha(heroHit?.8:1);
  e.setAlpha(s.enemyHp?(foeHit?.78:1):.3);
- this.weapon.setPosition(p.x+Math.cos(angle)*(19+pose*5),p.y-30+Math.sin(angle)*(8+pose*3)).setRotation(angle+swing);
+ this.weapon.setPosition(p.x+Math.cos(angle)*motionPose.reach,p.y-motionPose.height+Math.sin(angle)*(8+pose*3)).setRotation(angle+swing);
  this.fx.clear();
  const z=s.outcome==='active'?s.dungeon?.hazard:undefined;
  const glide=this.dodgePose;
