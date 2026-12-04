@@ -16,7 +16,7 @@ import obsidianGuardian from './art/obsidian-guardian.webp';
 import sword from './art/weapon-sword.webp';
 import greatsword from './art/weapon-greatsword.webp';
 import dagger from './art/weapon-dagger.webp';
-import spear from './art/weapon-spear.webp';
+import spear from './art/weapon-spear.webp?no-inline';
 import bow from './art/weapon-bow.webp';
 import crossbow from './art/weapon-crossbow.webp';
 import staff from './art/weapon-staff.webp';
