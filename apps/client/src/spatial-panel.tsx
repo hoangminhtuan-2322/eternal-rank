@@ -22,9 +22,9 @@ function MapCanvas({battle,move,t}:{battle:Battle;move:(p:Point)=>void;t:T}){
  latest.current=battle.state;moveRef.current=move;
  const [status,setStatus]=useState('loading');
  useEffect(()=>{const parent=host.current;if(!parent)return;let dead=false;let game:{destroy(removeCanvas:boolean):void}|undefined;const mount=document.createElement('div');mount.className='worldMount';parent.appendChild(mount);
- const {reduced}=loadGraphicsSettings();
+ const {reduced,quality,fps}=loadGraphicsSettings();
  const timer=window.setTimeout(()=>{if(!dead)setStatus('unavailable');},12000);
- import('./spatial-scene.ts').then(({mountSpatial})=>{if(dead)return;game=mountSpatial(mount,{read:()=>latest.current,move:p=>moveRef.current(p),ready:()=>{if(!dead){clearTimeout(timer);setStatus('ready');}},reduced});}).catch(()=>{if(!dead){clearTimeout(timer);setStatus('unavailable');}});
+ import('./spatial-scene.ts').then(({mountSpatial})=>{if(dead)return;game=mountSpatial(mount,{read:()=>latest.current,move:p=>moveRef.current(p),ready:()=>{if(!dead){clearTimeout(timer);setStatus('ready');}},reduced,fps,low:quality==='low'});}).catch(()=>{if(!dead){clearTimeout(timer);setStatus('unavailable');}});
  return()=>{dead=true;clearTimeout(timer);game?.destroy(true);mount.remove();};},[battle.id]);
  const s=battle.state;
  return <div className="spatialCanvas" ref={host} data-testid="spatial-canvas" data-ready={status} data-x={s.player.x} data-y={s.player.y} data-enemy-x={s.foe.x} data-enemy-y={s.foe.y} data-shots={s.shots.length} data-seq={s.seq} data-event={s.events.at(-1)?.kind||'none'}>{status!=='ready'&&<div className="worldOverlay">{status==='loading'?t.loading:t.unavailable}</div>}</div>;
