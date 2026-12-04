@@ -25,3 +25,16 @@ test('battle writes use live snapshot age even when the UI timer was suspended',
  assert.equal(freshBattleSnapshot(1000,1500,500,999),true);
  for(const value of [NaN,Infinity,-Infinity])assert.equal(freshBattleSnapshot(1000,10000,500,value),false);
 });
+test('one new intent survives an in-flight verified poll without concurrent POSTs',()=>{
+ const g=new BattleSyncGate<string>();g.begin(false,0);assert.equal(g.deferDuringRead('attack','a',2,0),false);g.finish('verified',1);
+ assert.ok(g.begin(false,2));assert.equal(g.reading,true);assert.ok(g.deferDuringRead('attack','a',2,3));assert.equal(g.deferDuringRead('guard','a',2,4),false);assert.equal(g.begin(true,4),false);
+ g.finish('verified',5);assert.equal(g.takeDeferred('a',2,true,5),'attack');assert.equal(g.takeDeferred('a',2,true,5),undefined);assert.ok(g.begin(true,6));assert.equal(g.reading,false);assert.equal(g.deferDuringRead('attack','a',2,6),false);g.finish('uncertain',7);
+ assert.ok(g.begin(false,1007));g.finish('verified',1008);assert.equal(g.takeDeferred('a',3,true,1008),undefined);
+});
+test('read handoff drops uncertain, unauthorized, replaced, advanced, terminal or expired intents',()=>{
+ for(const [result,id,seq,active,now] of [
+  ['uncertain','a',2,true,10],['unauthorized','a',2,true,10],['verified','b',2,true,10],['verified','a',3,true,10],['verified','a',2,false,10],['verified','a',2,true,2004],['verified','a',2,true,2],['verified','a',2,true,NaN]
+ ] as const){
+  const g=new BattleSyncGate<string>();g.begin(false,0);g.finish('verified',1);g.begin(false,2);assert.ok(g.deferDuringRead('abandon','a',2,3));g.finish(result,5);assert.equal(g.takeDeferred(id,seq,active,now),undefined);
+ }
+});
