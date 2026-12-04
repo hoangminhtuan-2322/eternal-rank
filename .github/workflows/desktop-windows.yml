@@ -1,5 +1,10 @@
 name: ETERNAL RANK Windows desktop
 on:
+  push:
+    branches: ['feature/u7-windows-portable']
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop-windows.yml'
   workflow_dispatch:
     inputs:
       free_budget_confirmed:
@@ -11,7 +16,9 @@ permissions:
   contents: read
 jobs:
   smoke:
-    if: inputs.free_budget_confirmed == true
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.free_budget_confirmed == true) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/feature/u7-windows-portable' && contains(github.event.head_commit.message, '[u7-free-build-approved]'))
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
