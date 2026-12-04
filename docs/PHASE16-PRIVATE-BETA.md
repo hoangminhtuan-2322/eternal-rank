@@ -10,6 +10,14 @@ The workflow makes a private temporary PostgreSQL archive and restores it into a
 
 [CI #63](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47247916891) passed on commit `b132b85779667b33f16885364cdd485503945863`. Results include 99 unit, 39 PostgreSQL integration and 22 Chromium/HTTP checks, plus the separate beta capacity and recovery step. Run #63 accepted 49 invite registrations with the owner already present and rejected account 51. The 150 loopback requests returned HTTP 200, with p95 of 189 ms and a maximum of 201 ms on this runner. The archive restored successfully and the recovery checks passed.
 
+## Hosting preflight
+
+Checked on December 4, 2026 (UTC+7).
+
+- Render workspace `mtunz` has an existing `mtunz` service and no ETERNAL RANK service. A beta service must be separate. Render Free runtime hours, bandwidth and build usage are measured at the workspace level. Confirm remaining allowance and billing controls before creating a service. See [Render Free limits](https://render.com/docs/free).
+- The dedicated Neon `eternal-rank` Free project in Singapore runs PostgreSQL 17. A read-only check as `eternal_runtime` confirmed its `eternal_app` membership and that it has no superuser privilege. Schema history contained only v1. The application readiness endpoint expects v11, so the target must be rehearsed and migrated with separate approval before beta traffic.
+- The client build with `VITE_API_URL=/` produced relative API and health URLs. The serving setup still needs to route the built client, `/api`, `/health` and `/ready` through one HTTPS origin. Verify secure-cookie login and the exact allowed origin on the approved host before inviting any players.
+
 ## Invitation and rollout order
 
 1. Obtain approval for the specific environment and deploy. Confirm HTTPS, the exact client origin, a restricted runtime database role, and free-tier usage limits and budget controls.
