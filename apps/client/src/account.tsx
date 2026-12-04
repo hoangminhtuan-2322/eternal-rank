@@ -266,7 +266,7 @@ export function AccountPanel({locale,onCharacter,onSync,refresh=0}:{locale:Local
   </>}
   {profile&&<AdminPanel key={profile.user.id} locale={locale} userId={profile.user.id} refresh={refresh}/>}
   {error&&<p className="accountError" role="alert">{t.errors[error]}</p>}
-  {error==='NETWORK'&&<button disabled={busy} onClick={onSync}>{locale==='vi'?'Kiểm tra lại phiên đăng nhập':'Recheck session'}</button>
+  {error==='NETWORK'&&<button disabled={busy} onClick={onSync}>{locale==='vi'?'Kiểm tra lại phiên đăng nhập':'Recheck session'}</button>}
   {notice&&<p aria-live="polite">{notice==='resetDone'?copy.resetDone:t[notice]}</p>}
  </section>;
 }
