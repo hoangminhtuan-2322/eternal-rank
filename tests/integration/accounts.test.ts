@@ -1173,9 +1173,30 @@ test('account database integration and authorization',async t=>{
    const pair=await Promise.all([post('/admin/invites/'+invite.id+'/revoke',{},adminSession),post('/admin/invites/'+invite.id+'/revoke',{},adminSession)]);assert.deepEqual(pair.map(r=>r.statusCode).sort(),[200,404]);
    const rows=(await owner.query('SELECT action,detail FROM er.audit_events WHERE target_id=$1 ORDER BY id',[invite.id])).rows;assert.deepEqual(rows,[{action:'invite_issued',detail:{}},{action:'invite_revoked',detail:{}}]);
    const list=(await get('/admin/invites',adminSession)).json();assert.equal(list.rows.find((r:any)=>r.id===invite.id).status,'revoked');assert.ok(!JSON.stringify(list).includes(invite.invite)&&!JSON.stringify(list).includes(tokenHash(invite.invite)));
-   // Audit cursor must return the remaining rows without duplication or secrets.
-   const all=[] as string[];let cursor:string|null=null;do{const r=await get('/admin/audit'+(cursor?'?before='+cursor:''),adminSession);assert.equal(r.statusCode,200,r.body);const v=r.json();assert.ok(!JSON.stringify(v).includes(invite.invite));all.push(...v.rows.map((x:any)=>x.id));cursor=v.next;}while(cursor);
-   assert.equal(new Set(all).size,all.length);assert.equal(all.length,(await owner.query('SELECT count(*)::int n FROM er.audit_events')).rows[0].n);assert.ok(all.length>50);
+   // Seed a second page through the authorized runtime function in the disposable database.
+   const fixtureHashes=Array.from({length:51},()=>tokenHash(randomToken()));
+   const seeded=await runtime!.query(
+    "SELECT result.code FROM unnest($2::text[]) AS fixture(hash) CROSS JOIN LATERAL er.admin_invite($1,'issue',NULL,fixture.hash) AS result",
+    [ownerHash,fixtureHashes]
+   );
+   assert.deepEqual(seeded.rows.map(row=>row.code),fixtureHashes.map(()=>'OK'));
+
+   const audit=await owner.query('SELECT id::text FROM er.audit_events ORDER BY er.audit_events.id DESC');
+   const expectedIds=audit.rows.map(row=>row.id);
+   const pageSize=50;
+   assert.ok(expectedIds.length>pageSize);
+   let cursor:string|null=null;
+   for(let offset=0;offset<expectedIds.length;offset+=pageSize){
+    const response=await get('/admin/audit'+(cursor?'?before='+cursor:''),adminSession);
+    assert.equal(response.statusCode,200,response.body);
+    assert.ok(!response.body.includes(invite.invite));
+    assert.ok(!response.body.includes(tokenHash(invite.invite)));
+    const page=response.json() as {rows:{id:string}[];next:string|null};
+    const end=offset+pageSize;
+    assert.deepEqual(page.rows.map(row=>row.id),expectedIds.slice(offset,end));
+    assert.equal(page.next,end<expectedIds.length?expectedIds[end-1]:null);
+    cursor=page.next;
+   }
   });
   await app.close();app=await buildApp({db:runtime,origin,secure:true});
   await t.test('admin monitoring detects seeded anomalies and reports exact economic totals without mutation',async()=>{
