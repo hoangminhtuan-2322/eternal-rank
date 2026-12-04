@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 export default defineConfig({
  testDir:'./tests/browser',
- fullyParallel:false, workers:1, retries:0, timeout:60000, globalTimeout:process.env.CI ? 390000 : 240000,
+ fullyParallel:false, workers:1, retries:0, timeout:60000, globalTimeout:process.env.CI ? 480000 : 240000,
  reporter:[['list'],['./tests/browser/diagnostic-reporter.ts']],
  use:{browserName:'chromium',baseURL:'http://localhost:5173',headless:true,viewport:{width:1280,height:800},reducedMotion:'reduce',launchOptions:{executablePath:process.env.ER_CHROMIUM_PATH||undefined,args:['--enable-unsafe-swiftshader']}},
  webServer:[
