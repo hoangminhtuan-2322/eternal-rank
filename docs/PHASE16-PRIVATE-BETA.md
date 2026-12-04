@@ -24,6 +24,8 @@ Deploy the Git branch after review. Build with `npm ci --include=dev && VITE_API
 
 The single origin serves the built entry page, its generated assets, `/api`, `/health` and `/ready`. Verify `/ready`, HTTPS login, persistence and recovery before issuing invitations. The same-origin build was exercised in local Chromium. The Neon rehearsal branch was upgraded from v1 to v11 and the restricted role validated there.
 
+[CI #64](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47250934072) passed 161 checks and the separate capacity and PostgreSQL recovery rehearsal. Local Chromium exercised same-origin login and character persistence across reload against PostgreSQL 17, and the HTTP injection test verified secure cookie flags. The hosted rehearsal reached schema v11. The Neon main branch remained at v1 with zero accounts. The Render workspace payment-method status was still unverified, so no live service was created.
+
 ## Invitation and rollout order
 
 1. Obtain approval for the specific environment and deploy. Confirm HTTPS, the exact client origin, a restricted runtime database role, and free-tier usage limits and budget controls.
