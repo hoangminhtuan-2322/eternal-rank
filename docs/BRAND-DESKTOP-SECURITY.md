@@ -1,0 +1,7 @@
+# Desktop connection and security acceptance (local)
+
+Baseline c8997bea1bf7920440d0a74daa70401b0ecd649b. Connection requests previously could overlap on Ctrl+R; failures could open competing dialogs. The new connection guard, retry loop and 90-second per-attempt timeout serialize navigation. Closing the window clears pending timeout; dialog failures close safely. Splash permissions are denied, main-frame clipboard permission is restricted, missing permission details fail closed, and webview attachments are blocked in both windows. Original server origin, cookies, logo and game behavior are preserved.
+
+Node 22.16.0 local tests: 6/6 pass against mocked Electron windows, timers and network promises (existing navigation/permission checks, overlapping reload and retry, timeout, close while loading, dialog error, webview rejection). Git blob hashes match the tested sources. Approved crest importer --check: PASS for all three local official files. Prior static Chromium checks remain separate from actual Electron runtime verification.
+
+No hosted workflow started, no billing balance available from connector. Linux environment has Node/Chromium but no Wine and cannot resolve github.com for direct Git operations. Full locked web dependency installation/build, integration/browser suite, actual Windows packaging/runtime and taskbar visual verification remain open. No merge, deployment, migration or live game data change.

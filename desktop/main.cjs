@@ -6,6 +6,8 @@ const origin='https://eternal-rank-beta.onrender.com';
 const gameURL=origin+'/';
 const partition='persist:eternal-rank';
 let window;
+const connecting=new WeakSet();
+const connectionTimeout=90000;
 const appId="com.mtunz.eternalrank";
 
 function isGameURL(value){
@@ -21,34 +23,61 @@ function keepGameNavigation(event){
  if(!isGameURL(event.url))event.preventDefault();
 }
 
-async function connect(target){
+async function loadGame(target){
+ let timer;
+ let onClosed;
  try{
-  await target.loadURL(gameURL);
+  await Promise.race([
+   target.loadURL(gameURL),
+   new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('connection timeout')),connectionTimeout);}),
+   new Promise((_,reject)=>{onClosed=()=>reject(Error('window closed'));target.once('closed',onClosed);}),
+  ]);
+ }finally{
+  clearTimeout(timer);
+  if(onClosed)target.removeListener('closed',onClosed);
+ }
+}
+
+async function connect(target){
+ if(target.isDestroyed()||connecting.has(target))return;
+ connecting.add(target);
+ try{
+  while(!target.isDestroyed()){
+   try{
+    await loadGame(target);
+    return;
+   }catch{
+    if(target.isDestroyed())return;
+    target.webContents.stop();
+    target.emit('er-show-game');
+    const retry=await dialog.showMessageBox(target,{
+     type:'warning',title:'ETERNAL RANK',message:'Chưa kết nối được máy chủ',
+     detail:'Kiểm tra kết nối Internet rồi thử lại để mở game và tải tiến trình.',
+     buttons:['Thử lại','Thoát'],defaultId:0,cancelId:1,
+    });
+    if(target.isDestroyed())return;
+    if(retry.response!==0){target.close();return;}
+   }
+  }
  }catch{
-  if(target.isDestroyed())return;
-  target.emit('er-show-game');
-  const retry=await dialog.showMessageBox(target,{
-   type:'warning',
-   title:'ETERNAL RANK',
-   message:'Chưa kết nối được máy chủ',
-   detail:'Kiểm tra kết nối Internet rồi thử lại để mở game và tải tiến trình.',
-   buttons:['Thử lại','Thoát'],
-   defaultId:0,
-   cancelId:1,
-  });
-  if(target.isDestroyed())return;
-  if(retry.response===0)await connect(target);
-  else target.close();
+  if(!target.isDestroyed())target.close();
+ }finally{
+  connecting.delete(target);
  }
 }
 
 function createSplash(){
+ const splashSession=session.fromPartition('er-brand-splash');
+ splashSession.setPermissionCheckHandler(()=>false);
+ splashSession.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));
  const splash=new BrowserWindow({
   title:'ETERNAL RANK — Starting',width:420,height:280,resizable:false,minimizable:false,maximizable:false,
   frame:false,skipTaskbar:true,show:false,backgroundColor:'#0a101a',
   icon:join(__dirname,'eternal-rank.ico'),
   webPreferences:{partition:'er-brand-splash',nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,devTools:false,webviewTag:false},
  });
+ splash.webContents.on('will-navigate',event=>event.preventDefault());
+ splash.webContents.on('will-attach-webview',event=>event.preventDefault());
  splash.webContents.on('will-frame-navigate',event=>event.preventDefault());
  splash.webContents.on('will-redirect',event=>event.preventDefault());
  splash.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -58,10 +87,10 @@ function createSplash(){
 function createWindow(){
  const gameSession=session.fromPartition(partition);
  gameSession.setPermissionCheckHandler((_contents,permission,requestingOrigin,details)=>{
-  return permission==='clipboard-sanitized-write'&&details.isMainFrame&&isGameURL(requestingOrigin);
+  return permission==='clipboard-sanitized-write'&&details?.isMainFrame===true&&isGameURL(requestingOrigin);
  });
  gameSession.setPermissionRequestHandler((_contents,permission,callback,details)=>{
-  callback(permission==='clipboard-sanitized-write'&&details.isMainFrame&&isGameURL(details.requestingUrl));
+  callback(permission==='clipboard-sanitized-write'&&details?.isMainFrame===true&&isGameURL(details?.requestingUrl));
  });
 
  const splash=createSplash();
@@ -85,6 +114,8 @@ function createWindow(){
   },
  });
 
+ window.webContents.on('will-navigate',keepGameNavigation);
+ window.webContents.on('will-attach-webview',event=>event.preventDefault());
  window.webContents.on('will-frame-navigate',keepGameNavigation);
  window.webContents.on('will-redirect',keepGameNavigation);
  window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
