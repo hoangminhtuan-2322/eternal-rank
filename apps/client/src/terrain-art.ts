@@ -3,6 +3,7 @@ import {WORLD,obstacles} from '../../../packages/game-core/src/exploration.ts';
 import {ARENA} from '../../../packages/game-core/src/spatial-combat.ts';
 
 import {groundTextureKey} from './scene-materials.ts';
+import {groundDetails,riverEdge,shadowProfile} from './environment-art.ts';
 
 type Brush = CanvasRenderingContext2D;
 
@@ -136,6 +137,17 @@ export function sanctuaryTexture(scene:Phaser.Scene){
    line(ctx,'#96b68b80',1,x,y,x+4,y-h*.7);
    if(i%8===0)ellipse(ctx,x+4,y-h*.7,2,1.4,i%16===0?'#e3c4a6':'#b4a2d2');
   }
+  // Weathered meadow: seeded micro-stones and moss, baked into the same texture.
+  for(const d of groundDetails(width,height)){
+   if(Math.abs(d.x-800)<122||(d.x-800)**2/223**2+(d.y-325)**2/176**2<1||d.x>riverEdge(d.y)-22)continue;
+   if(d.variant===0){
+    ellipse(ctx,d.x+1,d.y+2,d.size,d.size*.44,'#0b172b65');
+    polygon(ctx,'#8d9b9760',[d.x-d.size,d.y,d.x-d.size*.4,d.y-d.size*.5,d.x+d.size*.6,d.y-d.size*.4,d.x+d.size,d.y+d.size*.2]);
+    line(ctx,'#cad0bc5e',1,d.x-d.size*.4,d.y-d.size*.5,d.x+d.size*.6,d.y-d.size*.4);
+   }else{
+    ellipse(ctx,d.x,d.y,d.size*1.2,d.size*.45,d.variant===1?'#80976b38':'#213d3c50');
+   }
+  }
   // River and its near bank are paint layers over the original walkable map.
   ellipse(ctx,1632,550,198,589,'#101b2b');
   ellipse(ctx,1634,550,190,583,'#827b6a');
@@ -144,8 +156,15 @@ export function sanctuaryTexture(scene:Phaser.Scene){
   light(ctx,1585,390,154,'#c1d4df45');
   for(let i=0;i<122;i++){
    const y=random()*height;
-   const x=1640-177*Math.sqrt(1-((y-550)/578)**2)+random()*75;
+   const x=riverEdge(y)+6+random()*75;
    if(x<width)line(ctx,i%3?'#77c6cb50':'#d1ede980',i%3?1:2,x,y,x+8+random()*29,y-1);
+  }
+  // Broken shoreline highlights follow the existing elliptical river bank.
+  for(let y=12;y<height-8;y+=19){
+   const x=riverEdge(y);
+   if(x>width-7)continue;
+   line(ctx,'#b8d1c34a',1,x-3,y,x+2,y+7,x+9,y+13);
+   if(y%3===0)ellipse(ctx,x-9,y+4,4,2,'#9baf9385');
   }
   // Weathered terrace slabs mark the route to the sanctuary without changing its collision geometry.
   for(const side of [-1,1]){
@@ -202,7 +221,14 @@ export function sanctuaryTexture(scene:Phaser.Scene){
    line(ctx,'#bdab8888',1.5,0,-140,15,-118,0,-96,-15,-118,0,-140);
   }
   ctx.restore();
+  // Surface texture stays in one canvas; no new per-frame draw layer.
   paintStoneGrain(scene,ctx,width,height,.88);
+  for(let i=0;i<24;i++){
+   const a=i*Math.PI/12;
+   const x=800+Math.cos(a)*158,y=319+Math.sin(a)*115;
+   ellipse(ctx,x+1,y+2,3.2,2,'#14232c80');
+   ellipse(ctx,x,y,2.1,1.3,'#ddc79a99');
+  }
   light(ctx,800,315,145,'#a2cde94a');
   seal(ctx,800,317,164,117,'#e6d9adbf');
   seal(ctx,800,317,91,65,'#a0d2e18c');
@@ -211,8 +237,12 @@ export function sanctuaryTexture(scene:Phaser.Scene){
   }
   // Painted contact shadows anchor the existing props without adding collisions.
   for(const o of obstacles){
+   const p=shadowProfile(o.r,o.kind);
+   for(let i=0;i<3;i++){
+    const scale=1-i*.17;
+    ellipse(ctx,o.x+p.dx,o.y+p.dy,p.rx*scale,p.ry*scale,i===0?'#10182722':i===1?'#10182730':'#1018273c');
+   }
    if(o.kind==='tree'){
-    ellipse(ctx,o.x+12,o.y+10,o.r*1.24,o.r*.45,'#10182750');
     for(let i=0;i<12;i++){
      const a=random()*Math.PI*2,r=o.r*(.76+random()*.5);
      ellipse(ctx,o.x+Math.cos(a)*r,o.y+Math.sin(a)*r*.48,3+random()*5,2,i%2?'#a5a17b35':'#15283155');
@@ -261,6 +291,11 @@ export function arenaTexture(scene:Phaser.Scene,accent=0x70cbb5){
    line(ctx,'#b4a08970',1,x-7,y,x,y-5,x+7,y,x,y+5,x-7,y);
   }
   paintStoneGrain(scene,ctx,width,height,.66);
+  // Low-contrast worn masonry accents; preserve telegraph contrast.
+  for(const d of groundDetails(width,height,851,180)){
+   if(d.x<52||d.x>width-52||d.y<51||d.y>height-51)continue;
+   ellipse(ctx,d.x,d.y,d.size*.8,d.size*.24,d.variant===0?'#b2b5b41c':'#121a2429');
+  }
   // Recessed metal channel and inlaid corners frame the arena at low contrast.
   for(const offset of [14,18]){
    ctx.strokeStyle=offset===14?'#121723':'#a4917552';
