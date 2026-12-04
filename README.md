@@ -1,4 +1,4 @@
-# ETERNAL RANK v0.12.0 — Admin Dashboard (candidate)
+# ETERNAL RANK v0.12.0 — Admin Dashboard
 
 Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons, server-owned loot, quests and sequential tower floors are implemented; asynchronous PvP, marketplace and six global ranking boards are implemented; crafting remains a future phase.
 
@@ -68,5 +68,7 @@ Consecutive 30-day seasons, separate season score, final-seven-day festival, nor
 
 Phase 12 [CI #46](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47151528965): 152/152 checks passed. Full 3600-HP community boss defeated through 36 real API raids by 18 test characters, multi-season cosmetic retention and immutable archives verified. See docs/PHASE12-ACCEPTANCE.md. No live migration or deployment.
 
-## Admin Dashboard candidate
+## Admin Dashboard
 Owner, moderator and aggregate-only auditor; account moderation and session revocation, invitation inventory, append-only administrative audit, read-only economic/activity/season overview and review signals. No asset or score editing endpoints. Migration 011 additive; disposable PostgreSQL only. See docs/PHASE13-DESIGN.md.
+
+Phase 13 [CI #51](https://github.com/hoangminhtuan-2322/eternal-rank/actions/runs/47236562508): 158/158 checks passed. See [Phase 13 technical acceptance](docs/PHASE13-ACCEPTANCE.md) for the verified scope. No live migration or deployment.
