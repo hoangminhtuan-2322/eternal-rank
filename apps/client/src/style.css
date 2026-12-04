@@ -388,3 +388,5 @@ main > .panel h2,
 .combatArt.reduced .techniqueEcho,
 .combatArt.reduced .techniqueHalo { display: none; }
 .combatArt.reduced .techniqueSpark { opacity: .32; }
+
+.brandLogo{display:block;flex:none;width:44px;height:44px;object-fit:contain}
