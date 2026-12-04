@@ -106,6 +106,30 @@ test('account database integration and authorization',async t=>{
    playerCookie=await login('player_one',ip);
    assert.equal((await get('/me',playerCookie)).json().user.id,playerId);
   });
+  await t.test('account changes reach another authenticated session over SSE',async()=>{
+   const url=await app!.listen({host:'127.0.0.1',port:0});
+   const signal=AbortSignal.timeout(6000);
+   const second=await login('player_two','127.0.3.24');
+   const client=await fetch(url+'/api/sync/account',{headers:{cookie:second},signal});
+   assert.equal(client.status,200);
+   assert.match(client.headers.get('content-type')??'',/^text\/event-stream/);
+   const reader=client.body!.getReader();
+   const decoder=new TextDecoder();
+   try{
+    assert.match(decoder.decode((await reader.read()).value),/: ready/);
+    const foreign=await fetch(url+'/api/sync/account',{signal});
+    assert.equal(foreign.status,401);
+    await foreign.body?.cancel();
+    assert.ok(playerCookie);
+    const actor=await login('player_two','127.0.3.25');
+    const created=await post('/characters',{name:'Sync Test Character',classId:'ranger'},actor,'127.0.3.25');
+    assert.equal(created.statusCode,201,created.body);
+    assert.match(decoder.decode((await reader.read()).value),/event: account-change/);
+    assert.equal((await get('/me',second)).json().character.name,'Sync Test Character');
+    const character=created.json().character.id;
+    await owner.query('DELETE FROM er.characters WHERE id=$1',[character]);
+   }finally{await reader.cancel();}
+  });
   await t.test('expired and revoked invitations',async()=>{
    const i=await issue();await owner.query("UPDATE er.invites SET expires_at=now()-interval '1 second' WHERE id=$1",[i.id]);
    assert.equal((await register('expired_user',i.invite,'127.0.0.2')).statusCode,409);

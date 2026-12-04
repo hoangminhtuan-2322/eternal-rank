@@ -70,9 +70,10 @@ function focusInvalid(form:HTMLFormElement,field:FieldName){
  if(input instanceof HTMLInputElement)requestAnimationFrame(()=>input.focus());
 }
 
-export function AccountPanel({locale,onCharacter,refresh=0}:{locale:Locale;onCharacter:(character:Character|null)=>void;refresh?:number}){
+export function AccountPanel({locale,onCharacter,onSync,refresh=0}:{locale:Locale;onCharacter:(character:Character|null)=>void;onSync:()=>void;refresh?:number}){
  const t=labels[locale],copy=accountCopy[locale];
  const [profile,setProfile]=useState<Profile|null>(null);
+ const userId=profile?.user.id;
  const [mode,setMode]=useState<Mode>('login');
  const [username,setUsername]=useState('');
  const [password,setPassword]=useState('');
@@ -93,6 +94,21 @@ export function AccountPanel({locale,onCharacter,refresh=0}:{locale:Locale;onCha
  const [issued,setIssued]=useState<{id:string;invite:string}|null>(null);
 
  useEffect(()=>{onCharacter(profile?.character??null);},[profile,onCharacter]);
+ useEffect(()=>{
+  if(!userId||typeof EventSource==='undefined')return;
+  let stream:EventSource|undefined;
+  function visible(){
+   if(document.hidden){stream?.close();stream=undefined;return;}
+   if(!stream){
+    stream=new EventSource(base+'/api/sync/account',{withCredentials:true});
+    stream.onopen=onSync;
+    stream.addEventListener('account-change',onSync);
+   }
+  }
+  visible();
+  document.addEventListener('visibilitychange',visible);
+  return()=>{document.removeEventListener('visibilitychange',visible);stream?.close();};
+ },[userId,onSync]);
  function clearProfile(){
   setProfile(null);
   setIssued(null);

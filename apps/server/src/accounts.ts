@@ -12,6 +12,7 @@ import {installMarketplace} from './marketplace.ts';
 import {installLeaderboard} from './leaderboard.ts';
 import {installAdmin,adminLock} from './admin.ts';
 import {installSeason} from './season.ts';
+import {installAccountSync} from './account-sync.ts';
 import { hashPassword,verifyPassword,randomToken,tokenHash,isToken,username,passwordOk,characterName } from './crypto.ts';
 class Rejected extends Error{}
 const cookieName='er_session';
@@ -21,13 +22,16 @@ const err=(reply:FastifyReply,status:number,code:string)=>reply.code(status).sen
 const only=(data:Record<string,unknown>,keys:string[])=>Object.keys(data).every(k=>keys.includes(k));
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:string,secure:boolean){
+ const syncActors=new WeakMap<FastifyRequest,string>();
  const rateLimited=fixedWindowLimiter(4096,60000);
  const limited=(req:FastifyRequest,key:string,max:number)=>rateLimited(key+':'+req.ip,max);
  const setCookie=(reply:FastifyReply,token:string,maxAge:number)=>reply.header('Set-Cookie',cookieName+'='+token+'; Path=/api; HttpOnly; SameSite=Lax; Max-Age='+maxAge+(secure?'; Secure':''));
  const sessionHash=(req:FastifyRequest)=>{const token=sessionToken(req);return token?tokenHash(token):null;};
  async function auth(req:FastifyRequest,connection:Db|Tx|undefined=db){
   const hash=sessionHash(req);if(!connection||!hash)return null;
-  return (await connection.query("SELECT u.id,u.username,u.role FROM er.sessions s JOIN er.users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() AND u.status='active'",[hash])).rows[0]||null;
+  const user=(await connection.query("SELECT u.id,u.username,u.role FROM er.sessions s JOIN er.users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() AND u.status='active'",[hash])).rows[0]||null;
+  if(user&&req.method==='POST')syncActors.set(req,user.id);
+  return user;
  }
  app.register(async api=>{
   api.addHook('onRequest',async(req,reply)=>{
@@ -43,6 +47,7 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
    req.log.error({code:typeof info.code==='string'?info.code:'INTERNAL'},'Account request failed');
    return err(reply,503,'DATABASE_UNAVAILABLE');
   });
+  installAccountSync(api,auth,sessionHash,syncActors);
   installTraining(api,db,auth);
   installActiveTraining(api,db,auth);
   installSpatialTraining(api,db,auth);
