@@ -25,22 +25,149 @@ function depthAt(object:Phaser.GameObjects.Components.Depth,y:number,offset=0){
  const depth=Math.floor(y)+offset;
  if(object.depth!==depth)object.setDepth(depth);
 }
+// Phase 17.3: distinctive enemy silhouettes; their feet remain at the server position.
+const outline=0x101522;
+function shape(g:Phaser.GameObjects.Graphics,color:number,points:number[],alpha=1){
+ g.fillStyle(color,alpha).beginPath().moveTo(points[0],points[1]);
+ for(let i=2;i<points.length;i+=2)g.lineTo(points[i],points[i+1]);
+ g.closePath().fillPath();
+}
+function gem(g:Phaser.GameObjects.Graphics,x:number,y:number,r:number,c:number){
+ shape(g,outline,[x,y-r-2,x+r*.8+2,y,x,y+r+2,x-r*.8-2,y]);
+ shape(g,c,[x,y-r,x+r*.8,y,x,y+r,x-r*.8,y]);
+ shape(g,0xe9f4ff,[x,y-r,x,y+r,x-r*.8,y],.75);
+}
 function foeArt(scene:Phaser.Scene,enemy:SpatialState['enemy']){
- const g=scene.add.graphics();g.fillStyle(0x132d32,.5).fillEllipse(0,3,52,15);
- if(enemy==='training_slime'){g.fillStyle(0x2d4e49).fillEllipse(0,-16,62,42);g.fillStyle(0x7dccad).fillEllipse(0,-19,55,37);g.fillStyle(0xd1f3d6,.6).fillEllipse(-10,-28,22,9);g.fillStyle(0x233c4b).fillEllipse(-10,-18,8,12).fillEllipse(10,-18,8,12);}
- else if(enemy==='training_wolf'){g.fillStyle(0x293b4a).fillEllipse(0,-23,64,34);g.fillStyle(0x9aaabd).fillEllipse(0,-24,57,28);g.fillTriangle(-31,-27,-25,-48,-11,-31).fillTriangle(12,-31,24,-49,30,-25);g.fillStyle(0xd6e0dd).fillEllipse(0,-20,34,16);g.fillStyle(0x30414a).fillCircle(-9,-27,4).fillCircle(9,-27,4);g.lineStyle(7,0x7c8e9c).lineBetween(-19,-17,-20,1).lineBetween(18,-17,19,1);}
- else{g.fillStyle(0x293e49).fillRoundedRect(-24,-66,48,59,6);g.fillStyle(0x8fa69b).fillRoundedRect(-20,-63,40,54,6);g.fillStyle(0xb6c6b4).fillRoundedRect(-15,-83,30,22,4);g.fillStyle(0x7df4df).fillRect(-9,-74,18,5);g.fillTriangle(-11,-42,0,-57,11,-42).fillTriangle(-11,-42,0,-27,11,-42);g.lineStyle(10,0x849d93).lineBetween(-25,-55,-34,-18).lineBetween(25,-55,34,-18);}
+ const g=scene.add.graphics();
+ g.fillStyle(0x101522,.55).fillEllipse(0,3,60,16);
+ if(enemy==='training_slime'){
+  g.fillStyle(outline).fillEllipse(0,-20,66,44);
+  g.fillStyle(0x376862).fillEllipse(0,-20,61,40);
+  g.fillStyle(0x79c8aa).fillEllipse(-2,-25,53,31);
+  g.fillStyle(0xd2f1d4,.63).fillEllipse(-13,-34,23,8);
+  g.fillStyle(0x448c7b).fillEllipse(15,-13,22,9);
+  for(const [x,y,r] of [[-19,-19,4],[18,-29,3],[9,-7,2]]){g.lineStyle(1,0xdcf8e2,.6).strokeCircle(x,y,r);}
+  g.fillStyle(outline).fillEllipse(-11,-21,8,12).fillEllipse(11,-21,8,12);
+  g.fillStyle(0xf7ffe5).fillCircle(-12,-24,2).fillCircle(10,-24,2);
+  g.lineStyle(1.5,outline).lineBetween(-4,-10,4,-10);
+ }else if(enemy==='training_wolf'){
+  // Angular ears, mane, forelegs and a separate raised tail.
+  shape(g,outline,[-30,-21,-42,-41,-32,-51,-15,-35,20,-38,39,-58,43,-38,34,-20,27,0,14,0,11,-13,-12,-12,-15,0,-28,0]);
+  shape(g,0x64738c,[-29,-23,-38,-41,-31,-46,-16,-31,19,-34,38,-53,39,-39,30,-21,24,-3,16,-3,14,-16,-14,-15,-19,-3,-24,-3]);
+  shape(g,0x9baac3,[-25,-35,-33,-59,-15,-48,0,-57,15,-48,32,-59,26,-35,30,-22,11,-12,0,-17,-11,-12,-30,-22]);
+  shape(g,0x4b5d78,[-29,-53,-18,-45,-25,-39]);shape(g,0x4b5d78,[29,-53,18,-45,25,-39]);
+  shape(g,0xd8dce5,[-18,-31,-7,-25,0,-30,7,-25,18,-31,12,-17,0,-13,-12,-17]);
+  shape(g,outline,[-17,-35,-5,-32,-8,-27,-16,-29]);shape(g,outline,[17,-35,5,-32,8,-27,16,-29]);
+  g.fillStyle(0xe8c47b).fillEllipse(-11,-31,4,3).fillEllipse(11,-31,4,3);
+  shape(g,outline,[-5,-21,5,-21,0,-16]);
+ }else{
+  // Stone sentinel with articulated plates and a luminous core.
+  for(const s of [-1,1]){
+   shape(g,outline,[s*8,-31,s*26,-31,s*29,-4,s*12,-2]);
+   shape(g,0x667182,[s*11,-29,s*23,-28,s*25,-6,s*14,-6]);
+   shape(g,outline,[s*20,-67,s*40,-59,s*42,-30,s*30,-23,s*23,-49]);
+   shape(g,0x8795a0,[s*23,-63,s*36,-56,s*38,-32,s*31,-28,s*27,-48]);
+  }
+  shape(g,outline,[-29,-68,0,-78,29,-68,24,-35,0,-24,-24,-35]);
+  shape(g,0x697c88,[-25,-66,0,-74,25,-66,21,-38,0,-28,-21,-38]);
+  shape(g,0x9daab1,[-24,-65,0,-73,-10,-52,-22,-43]);
+  gem(g,0,-49,12,0x83dcca);
+  shape(g,outline,[-19,-94,0,-104,19,-94,17,-77,-17,-77]);
+  shape(g,0x91a6ad,[-16,-93,0,-100,16,-93,14,-80,-14,-80]);
+  g.fillStyle(outline).fillRect(-13,-89,26,7);
+  g.fillStyle(0x9af8df).fillRect(-10,-87,20,3);
+ }
  return g;
 }
-function weaponArt(g:Phaser.GameObjects.Graphics,w:WeaponId){const c=palette[w];g.clear();g.lineStyle(w==='greatsword'?11:5,c,1);
- if(w==='bow'){g.beginPath().arc(7,0,22,-1.15,1.15,false).strokePath();g.lineStyle(1,0xf4ead3).lineBetween(16,-20,16,20);}
- else if(w==='crossbow'){g.lineBetween(-10,0,34,0).lineBetween(19,-14,28,0).lineBetween(28,0,19,14);}
- else if(w==='staff'){g.lineBetween(-12,0,35,0);g.fillStyle(c,.3).fillCircle(35,0,14);g.fillStyle(c).fillCircle(35,0,8);}
- else{const l=w==='spear'?53:w==='dagger'?20:w==='greatsword'?43:32;g.lineBetween(-6,0,l,0);g.lineStyle(4,0xe3c78a).lineBetween(4,-9,4,9);if(w==='spellblade'){g.lineStyle(2,c,.6).strokeCircle(l-7,0,11);}}
+function weaponArt(g:Phaser.GameObjects.Graphics,w:WeaponId){
+ const c=palette[w];g.clear();
+ if(w==='bow'||w==='crossbow'){
+  if(w==='crossbow'){
+   g.lineStyle(9,outline).lineBetween(-12,0,37,0);
+   g.lineStyle(5,0x96724f).lineBetween(-12,0,36,0);
+   shape(g,0x8795a6,[7,-5,36,-5,42,0,36,5,7,5]);
+   g.lineStyle(5,outline).lineBetween(10,-17,26,0).lineBetween(26,0,10,17);
+   g.lineStyle(3,c).lineBetween(10,-17,26,0).lineBetween(26,0,10,17);
+   g.lineStyle(1,0xe9e2d3).lineBetween(10,-17,10,17);
+  }else{
+   g.lineStyle(7,outline).beginPath().arc(7,0,24,-1.15,1.15,false).strokePath();
+   g.lineStyle(4,0xa98960).beginPath().arc(7,0,24,-1.15,1.15,false).strokePath();
+   g.lineStyle(1.5,c).beginPath().arc(7,0,24,-1.15,1.15,false).strokePath();
+   g.lineStyle(1,0xf1e9d6).lineBetween(17,-22,17,22);
+  }
+ }else if(w==='staff'){
+  g.lineStyle(7,outline).lineBetween(-15,0,35,0);
+  g.lineStyle(4,0xb39365).lineBetween(-15,0,35,0);
+  g.lineStyle(2,c,.8).strokeCircle(35,0,14);
+  gem(g,35,0,10,c);
+ }else{
+  const l=w==='spear'?53:w==='dagger'?20:w==='greatsword'?43:32;
+  const h=w==='greatsword'?7:w==='spear'?4:4.5;
+  g.lineStyle(6,outline).lineBetween(-12,0,l-6,0);
+  g.lineStyle(3,0xa68660).lineBetween(-12,0,l-6,0);
+  const x=w==='spear'?l-15:5;
+  shape(g,outline,[x,-h-2,l-6,-h-1,l+2,0,l-6,h+1,x,h+2]);
+  shape(g,c,[x,-h,l-6,-h,l,0,l-6,h,x,h]);
+  shape(g,0xf4f7fa,[x,-h,l-6,-h,l,0,x,0],.8);
+  g.lineStyle(5,outline).lineBetween(4,-10,4,10);
+  g.lineStyle(3,0xd5b477).lineBetween(4,-9,4,9);
+  if(w==='spellblade'){g.lineStyle(2,c,.75).strokeCircle(l-7,0,11);gem(g,l-7,0,5,c);}
+ }
 }
 function bossArt(scene:Phaser.Scene,state:SpatialState){
  const b=bossById(state.dungeon?.id);if(!b)return foeArt(scene,state.enemy);
- const g=foeArt(scene,state.enemy);g.lineStyle(4,b.color,.9).strokeCircle(0,-34,35);g.fillStyle(b.color,.85).fillTriangle(-27,-60,-12,-78,0,-59).fillTriangle(0,-59,12,-78,27,-60);g.lineStyle(3,0xf5da92).strokeCircle(0,-34,40);return g;
+ const c=b.color;
+ if(b.id==='moss_king'){
+  const g=foeArt(scene,state.enemy);
+  for(let i=0;i<5;i++){const x=-24+i*12;shape(g,outline,[x-7,-37,x,-66+(i%2)*10,x+7,-37]);shape(g,c,[x-4,-39,x,-61+(i%2)*10,x+4,-39]);}
+  gem(g,0,-33,7,0xe2cc91);return g;
+ }
+ if(b.id==='moonfang'){
+  const g=foeArt(scene,state.enemy);
+  for(const s of [-1,1]){shape(g,outline,[s*19,-43,s*37,-70,s*31,-29,s*14,-18]);shape(g,c,[s*22,-43,s*33,-61,s*28,-31,s*17,-24]);}
+  g.lineStyle(2,0xe4efff).beginPath().arc(0,-45,11,.15,Math.PI-.15,false).strokePath();return g;
+ }
+ const g=scene.add.graphics();
+ g.fillStyle(outline,.55).fillEllipse(0,3,72,18);
+ if(b.id==='storm_wyrm'){
+  // Swept wings and a dragon head, not a recolored humanoid.
+  for(const s of [-1,1]){
+   shape(g,outline,[s*8,-58,s*48,-95,s*57,-66,s*46,-46,s*25,-43,s*20,-28]);
+   shape(g,0x304969,[s*11,-57,s*46,-89,s*53,-66,s*43,-49,s*24,-47,s*19,-32]);
+   g.lineStyle(2,c,.9).lineBetween(s*13,-56,s*45,-87).lineBetween(s*13,-56,s*43,-49);
+  }
+  shape(g,outline,[-22,-53,-19,-76,0,-91,19,-76,22,-53,17,-27,8,-10,-8,-10,-17,-27]);
+  shape(g,0x456584,[-18,-53,-16,-74,0,-86,16,-74,18,-53,14,-30,7,-14,-7,-14,-14,-30]);
+  for(const s of [-1,1]){shape(g,c,[s*9,-76,s*22,-99,s*17,-72]);g.fillStyle(0xf3f7ff).fillEllipse(s*8,-72,7,4);}
+  gem(g,0,-42,10,c);
+  for(let i=0;i<3;i++)g.lineStyle(2,c,.8).lineBetween(-8,-30+i*6,0,-26+i*6).lineBetween(0,-26+i*6,8,-30+i*6);
+ }else if(b.id==='void_emperor'){
+  shape(g,outline,[-17,-83,-37,-62,-43,-6,-18,-13,0,-4,18,-13,43,-6,37,-62,17,-83]);
+  shape(g,0x332343,[-14,-80,-32,-60,-37,-12,-17,-19,0,-10,17,-19,37,-12,32,-60,14,-80]);
+  shape(g,0x694379,[-13,-76,-26,-54,-22,-25,-10,-15,0,-31,10,-15,22,-25,26,-54,13,-76]);
+  for(const s of [-1,1]){shape(g,c,[s*14,-66,s*33,-75,s*29,-54,s*12,-48]);g.lineStyle(2,c,.7).lineBetween(s*30,-47,s*35,-15);}
+  shape(g,outline,[-21,-93,0,-109,21,-93,17,-71,-17,-71]);
+  shape(g,0x79518e,[-18,-92,0,-104,18,-92,14,-75,-14,-75]);
+  g.fillStyle(outline).fillRect(-12,-88,24,10);g.fillStyle(c).fillRect(-9,-85,18,3);
+  gem(g,0,-56,12,c);
+  for(let i=0;i<4;i++){const a=i*Math.PI/2+Math.PI/4;gem(g,Math.cos(a)*36,-52+Math.sin(a)*38,5,c);}
+ }else{
+  // Obsidian guardian: broad fractured armor and asymmetrical shoulders.
+  for(const s of [-1,1]){
+   shape(g,outline,[s*7,-34,s*28,-35,s*31,-4,s*12,-2]);
+   shape(g,0x514b68,[s*11,-32,s*24,-31,s*27,-6,s*15,-6]);
+   shape(g,outline,[s*15,-71,s*38,-84,s*47,-59,s*40,-25,s*26,-19]);
+   shape(g,0x625b81,[s*19,-69,s*35,-78,s*42,-58,s*36,-28,s*28,-25]);
+   g.lineStyle(2,c,.85).lineBetween(s*31,-69,s*28,-51).lineBetween(s*28,-51,s*36,-39);
+  }
+  shape(g,outline,[-31,-74,0,-83,31,-74,24,-35,0,-23,-24,-35]);
+  shape(g,0x595371,[-27,-71,0,-79,27,-71,20,-38,0,-28,-20,-38]);
+  gem(g,0,-53,15,c);
+  shape(g,outline,[-20,-96,0,-108,20,-96,17,-77,-17,-77]);
+  shape(g,0x7b7494,[-16,-95,0,-103,16,-95,13,-80,-13,-80]);
+  g.fillStyle(outline).fillRect(-12,-91,24,8);g.fillStyle(c).fillRect(-9,-89,18,3);
+ }
+ return g;
 }
 class SpatialScene extends Phaser.Scene{
  private foeKey='';
