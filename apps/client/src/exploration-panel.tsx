@@ -1,19 +1,56 @@
 import {useEffect,useRef,useState,type KeyboardEvent,type PointerEvent} from 'react';
 import type {Locale} from '../../../packages/shared/src/config.ts';
 import {WORLD,VIEW,obstacles,keyDirection,parseSettings,type GraphicsSettings,type Direction,type HeroClass,type Point} from '../../../packages/game-core/src/exploration.ts';
-import type {Telemetry} from './genesis.ts';
+import type {Telemetry,Atmosphere} from './genesis.ts';
 import {loadGraphicsSettings,saveGraphicsSettings} from './graphics-settings.ts';
+import {heroArtwork} from './scene-materials.ts';
 export type Avatar={id:string;name:string;class_id:string;level:number;exp:string;gold:string};
 const strings={
  vi:{title:'Thánh địa Khởi Nguyên',subtitle:'Khu khám phá thử nghiệm · không tính tiến trình',guest:'Nhân vật thử nghiệm',guide:'Chạm vào sân chơi, dùng WASD hoặc phím mũi tên. Trên điện thoại, giữ nút hướng để di chuyển.',stage:'Khu vực điều khiển nhân vật',settings:'Đồ họa & hiệu năng',fps:'Giới hạn FPS',auto:'Theo màn hình',quality:'Chất lượng',high:'Cao · hiệu ứng',low:'Tiết kiệm · Canvas',reduced:'Giảm chuyển động',reset:'Về điểm xuất phát',map:'Bản đồ',health:'HP',mana:'Mana',preview:'HP / Mana minh họa trong khu khám phá; chỉ số thật ở đấu trường',level:'Cấp',gold:'Gold',exp:'EXP',weapon:'Vũ khí hiển thị',sword:'Đại kiếm',bow:'Cung',staff:'Trượng phép',skills:'Kỹ năng — sử dụng trong đấu trường',slots:'Vị trí trang bị',main:'Tay chính',off:'Tay phụ',armor:'Giáp',empty:'Chưa mở',up:'Lên',down:'Xuống',left:'Trái',right:'Phải',loading:'Đang tải thế giới',failed:'Không thể tải thế giới. Hãy thử lại.',retry:'Tải lại thế giới',fpsReading:'FPS đo tại thiết bị',local:'Vị trí chỉ lưu trong phiên khám phá cục bộ; không gửi lên máy chủ.',classPreview:'Chọn mẫu nhân vật',berserker:'Cuồng chiến binh',ranger:'Cung thủ',elementalist:'Pháp sư nguyên tố'},
  en:{title:'Origin Sanctuary',subtitle:'Exploration preview · no progression rewards',guest:'Preview hero',guide:'Focus the playfield, use WASD or arrow keys. On mobile, hold a direction button.',stage:'Character playfield',settings:'Graphics & performance',fps:'FPS limit',auto:'Display rate',quality:'Quality',high:'High · effects',low:'Economy · Canvas',reduced:'Reduced motion',reset:'Return to spawn',map:'Map',health:'HP',mana:'Mana',preview:'Illustrative exploration HP / Mana; actual stats in the arena',level:'Level',gold:'Gold',exp:'EXP',weapon:'Visual weapon',sword:'Greatsword',bow:'Bow',staff:'Staff',skills:'Skills — use in training arena',slots:'Equipment slots',main:'Main hand',off:'Off hand',armor:'Armor',empty:'Not unlocked',up:'Up',down:'Down',left:'Left',right:'Right',loading:'Loading world',failed:'World could not start. Try again.',retry:'Reload world',fpsReading:'Measured device FPS',local:'Position stays in the local exploration session; it is not sent to the server.',classPreview:'Preview hero class',berserker:'Berserker',ranger:'Ranger',elementalist:'Elementalist'}
 } as const;
-const initial:Telemetry={x:WORLD.spawn.x,y:WORLD.spawn.y,cameraX:400,cameraY:410,fps:0,moving:false,particles:0,renderer:'canvas'};
+const initial:Telemetry={x:WORLD.spawn.x,y:WORLD.spawn.y,cameraX:400,cameraY:410,fps:0,moving:false,particles:0,renderer:'canvas',rain:0,lighting:'cycle',weather:'clear'};
 const arrows:Record<Direction,string>={up:'↑',down:'↓',left:'←',right:'→'};
 const validClass=(v:string):HeroClass=>v==='ranger'||v==='elementalist'?v:'berserker';
 export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|null}){
  const t=strings[locale];
  const [settings,setSettings]=useState(loadGraphicsSettings);
+ const [atmosphere,setAtmosphere]=useState<Atmosphere>({light:'cycle',weather:'clear'});
+ const atmosphereRef=useRef(atmosphere);atmosphereRef.current=atmosphere;
+ const audioRef=useRef<AudioContext|null>(null);
+ const [sound,setSound]=useState(false),[audioFailed,setAudioFailed]=useState(false);
+ const vi=locale==='vi';
+ function stopAmbience(){
+  const ctx=audioRef.current;audioRef.current=null;
+  if(ctx&&ctx.state!=='closed')void ctx.close().catch(()=>{});
+ }
+ async function toggleAmbience(){
+  if(audioRef.current){stopAmbience();setSound(false);return;}
+  setAudioFailed(false);
+  let ctx:AudioContext|undefined;
+  try{
+   // Only a direct user gesture can start sound. Original quiet synthesized ambient chord.
+   ctx=new AudioContext();audioRef.current=ctx;
+   const master=ctx.createGain();master.gain.value=0.035;
+   const filter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=440;
+   master.connect(filter);filter.connect(ctx.destination);
+   for(const [frequency,volume] of [[110,.6],[164.81,.22],[220,.12]]){
+    const voice=ctx.createOscillator(),gain=ctx.createGain();
+    voice.type='sine';voice.frequency.value=frequency;gain.gain.value=volume;
+    voice.connect(gain);gain.connect(master);voice.start();
+   }
+   await ctx.resume();
+   if(audioRef.current===ctx)setSound(true);
+  }catch{
+   if(ctx&&audioRef.current===ctx){stopAmbience();setSound(false);setAudioFailed(true);}
+   else if(!ctx){setSound(false);setAudioFailed(true);}
+  }
+ }
+ useEffect(()=>{
+  const hidden=()=>{if(document.hidden){stopAmbience();setSound(false);}};
+  document.addEventListener('visibilitychange',hidden);
+  return()=>{document.removeEventListener('visibilitychange',hidden);stopAmbience();};
+ },[]);
  const [previewClass,setPreviewClass]=useState<HeroClass>('berserker');
  const kind=avatar?validClass(avatar.class_id):previewClass;
  const [generation,setGeneration]=useState(0);
@@ -23,6 +60,13 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
  const [active,setActive]=useState<Direction[]>([]);
  const host=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null);
  const position=useRef<Point>({...WORLD.spawn});
+ const visible=useRef(true);
+ useEffect(()=>{
+  const el=host.current;
+  if(!el||typeof IntersectionObserver==='undefined')return;
+  const observer=new IntersectionObserver(entries=>{visible.current=entries[0]?.isIntersecting??true;},{rootMargin:'100px'});
+  observer.observe(el);return()=>observer.disconnect();
+ },[]);
  const keys=useRef(new Map<string,Direction>()),pointers=useRef(new Map<number,Direction>());
  const input=useRef(new Set<Direction>());
  function sync(){input.current=new Set([...keys.current.values(),...pointers.current.values()]);setActive([...input.current]);}
@@ -43,11 +87,11 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
   const timeout=window.setTimeout(()=>{if(!disposed)setStatus('unavailable');},12000);
   import('./genesis.ts').then(({mountGenesis})=>{
    if(disposed)return;
-   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,onFrame:value=>{
+   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,atmosphere:()=>atmosphereRef.current,decorationsVisible:()=>visible.current&&!document.hidden,onFrame:value=>{
     if(disposed)return;
     const previous=previousFrame.current;
     if(value.x!==previous.x||value.y!==previous.y)position.current={x:value.x,y:value.y};
-    if(value.x===previous.x&&value.y===previous.y&&value.cameraX===previous.cameraX&&value.cameraY===previous.cameraY&&value.fps===previous.fps&&value.moving===previous.moving&&value.particles===previous.particles&&value.renderer===previous.renderer)return;
+    if(value.x===previous.x&&value.y===previous.y&&value.cameraX===previous.cameraX&&value.cameraY===previous.cameraY&&value.fps===previous.fps&&value.moving===previous.moving&&value.particles===previous.particles&&value.renderer===previous.renderer&&value.rain===previous.rain&&value.lighting===previous.lighting&&value.weather===previous.weather)return;
     previousFrame.current=value;
     setTelemetry(value);
    },onReady:()=>{if(!disposed){clearTimeout(timeout);setStatus('ready');}}});
@@ -69,14 +113,14 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
   <div className="worldLayout">
    <div className="playArea">
     <div className="worldStage" ref={stage} tabIndex={0} role="region" aria-label={t.stage} onKeyDown={keyDown} onBlur={clear} onPointerDown={()=>stage.current?.focus({preventScroll:true})}>
-     <div className="scene" ref={host} data-scene={status} data-x={telemetry.x} data-y={telemetry.y} data-camera-x={telemetry.cameraX} data-camera-y={telemetry.cameraY} data-moving={String(telemetry.moving)} data-particles={telemetry.particles} data-renderer={telemetry.renderer} data-fps-limit={settings.fps} aria-hidden="true"/>
+     <div className="scene" ref={host} data-scene={status} data-x={telemetry.x} data-y={telemetry.y} data-camera-x={telemetry.cameraX} data-camera-y={telemetry.cameraY} data-moving={String(telemetry.moving)} data-particles={telemetry.particles} data-renderer={telemetry.renderer} data-fps-limit={settings.fps} data-rain={telemetry.rain} data-lighting={telemetry.lighting} data-weather={telemetry.weather} aria-hidden="true"/>
      {status!=='ready'&&<div className="worldOverlay">{status==='loading'?t.loading:t.failed}{status==='unavailable'&&<button onClick={()=>setGeneration(x=>x+1)}>{t.retry}</button>}</div>}
      <div className="worldCompass" aria-hidden="true">✦ N</div>
     </div>
     <div className="controlDeck"><div className="dpad" role="group" aria-label={locale==='vi'?'Nút điều hướng':'Direction controls'}>{(['up','left','down','right'] as Direction[]).map(d=><button key={d} className={'direction '+d} aria-label={t[d]} aria-pressed={active.includes(d)} onPointerDown={e=>touchDown(e,d)} onPointerUp={touchEnd} onPointerCancel={touchEnd} onLostPointerCapture={touchEnd} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();keys.current.set(e.code,d);sync();}}} onBlur={clear}>{arrows[d]}</button>)}</div><div className="controlText"><p>{t.guide}</p><button onClick={()=>{position.current={...WORLD.spawn};setGeneration(x=>x+1);}}>{t.reset}</button></div></div>
    </div>
    <aside className="worldSide">
-    <div className="heroHud"><span className="eyebrow">HERO / STATUS</span><strong>{avatar?.name||t.guest}</strong><span>{t[kind]} · {t.level} {avatar?.level??1}</span>
+    <div className="heroHud"><img className="heroPortrait" src={heroArtwork[kind]} alt="" decoding="async"/><span className="eyebrow">HERO / STATUS</span><strong>{avatar?.name||t.guest}</strong><span>{t[kind]} · {t.level} {avatar?.level??1}</span>
      <div className="hudBar hp" aria-label={t.health+' 100/100'}><span>{t.health} 100 / 100</span></div>
      <div className="hudBar mana" aria-label={t.mana+' 50/50'}><span>{t.mana} 50 / 50</span></div>
      <small>{t.preview}</small><div className="hudNumbers"><span>{t.exp} <b>{avatar?.exp??'0'}</b></span><span>{t.gold} <b>{avatar?.gold??'0'}</b></span></div>
@@ -87,6 +131,19 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
   </div>
   <div className="worldBottom"><div className="slotPanel"><span className="eyebrow">{t.skills}</span><div className="slotRow">{['1','2','3','4','R'].map(n=><span key={n} aria-label={t.empty+' '+n}>{n}<small>◇</small></span>)}</div></div><div className="slotPanel"><span className="eyebrow">{t.slots}</span><div className="slotRow gear"><span>{t.main}<small>{visualWeapon}</small></span><span>{t.off}<small>{t.empty}</small></span><span>{t.armor}<small>{t.empty}</small></span></div></div></div>
   <details className="worldSettings"><summary>{t.settings}</summary><div className="settingGrid"><label className="worldField">{t.fps}<select aria-label={t.fps} value={settings.fps} onChange={e=>setSettings(s=>parseSettings({...s,fps:Number(e.target.value)}))}><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="120">120 FPS</option><option value="0">{t.auto}</option></select></label><label className="worldField">{t.quality}<select aria-label={t.quality} value={settings.quality} onChange={e=>setSettings(s=>parseSettings({...s,quality:e.target.value}))}><option value="high">{t.high}</option><option value="low">{t.low}</option></select></label><label className="motionToggle"><input type="checkbox" checked={settings.reduced} onChange={e=>setSettings(s=>({...s,reduced:e.target.checked}))}/>{t.reduced}</label></div></details>
+  <details className="worldSettings"><summary>{vi?'Không khí thế giới':'World atmosphere'}</summary>
+   <div className="settingGrid">
+    <label className="worldField">{vi?'Ánh sáng':'Lighting'}<select aria-label={vi?'Ánh sáng':'Lighting'} value={atmosphere.light} onChange={e=>{const value=e.target.value;setAtmosphere(a=>({...a,light:value==='day'||value==='night'?value:'cycle'}));}}>
+     <option value="cycle">{vi?'Chu kỳ ngày đêm':'Day/night cycle'}</option><option value="day">{vi?'Ban ngày':'Day'}</option><option value="night">{vi?'Ban đêm':'Night'}</option>
+    </select></label>
+    <label className="worldField">{vi?'Thời tiết':'Weather'}<select aria-label={vi?'Thời tiết':'Weather'} value={atmosphere.weather} onChange={e=>{const value=e.target.value;setAtmosphere(a=>({...a,weather:value==='mist'||value==='rain'?value:'clear'}));}}>
+     <option value="clear">{vi?'Quang đãng':'Clear'}</option><option value="mist">{vi?'Sương mù':'Mist'}</option><option value="rain">{vi?'Mưa':'Rain'}</option>
+    </select></label>
+    <button type="button" aria-pressed={sound} onClick={()=>void toggleAmbience()}>{sound?(vi?'Tắt âm nền':'Mute ambience'):(vi?'Bật âm nền':'Enable ambience')}</button>
+   </div>
+   <p className="localNotice">{vi?'Hiệu ứng cục bộ, không ảnh hưởng chiến đấu. Chế độ tiết kiệm và giảm chuyển động bỏ hạt mưa động. Âm nền mặc định tắt.':'Local visual effects only. Economy and reduced-motion modes omit animated rain. Ambience is off by default.'}</p>
+   {audioFailed&&<p className="accountError" role="status">{vi?'Thiết bị không hỗ trợ âm nền.':'Ambience is unavailable on this device.'}</p>}
+  </details>
   <p className="localNotice">{t.local}</p>
  </section>;
 }

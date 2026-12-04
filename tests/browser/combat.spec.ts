@@ -19,8 +19,16 @@ test('active arena, all eight weapons, server damage and mobile controls',async(
  const cases=[['sword','arc'],['greatsword','cleave'],['dagger','double'],['spear','thrust'],['bow','arrow'],['crossbow','bolt'],['staff','orb'],['spellblade','rune']] as const;
  for(const [weapon,effect] of cases){
   await selector.selectOption(weapon);
+  const backdrop=weapon==='sword'
+   ? page.waitForResponse(response=>/\/assets\/training-cloister-[^/]+\.webp$/.test(new URL(response.url()).pathname))
+   : undefined;
   await arena.getByRole('button',{name:'Bắt đầu tập luyện',exact:true}).click();
   await expect(arena.getByTestId('battle-outcome')).toHaveText('Đang chiến đấu');
+  if(backdrop){
+   const image=await backdrop;
+   expect(image.ok()).toBe(true);
+   expect(image.headers()['content-type']).toContain('image/webp');
+  }
   const attack=arena.getByRole('button',{name:'Đánh thường',exact:true});
   const approach=arena.getByRole('button',{name:'Tiến gần',exact:true});
   if(['sword','greatsword','dagger','spear','spellblade'].includes(weapon)){
@@ -29,6 +37,11 @@ test('active arena, all eight weapons, server damage and mobile controls',async(
   }
   await attack.click();
   await expect(arena.locator('svg.combatArt')).toHaveAttribute('data-effect',effect);
+  const visuals={sword:'silver',greatsword:'gold',dagger:'silver',spear:'streak',bow:'streak',crossbow:'streak',staff:'burst',spellblade:'sigil'} as const;
+  const layer=arena.locator('.techniqueArt');
+  await expect(layer).toHaveAttribute('data-technique',visuals[weapon]);
+  await expect(layer.locator('.techniqueSweep, .techniqueTravel')).toHaveAttribute('href',new RegExp('/assets/fx-'+visuals[weapon]+'-'));
+  await expect(arena.locator(`svg.combatArt image[href*="/assets/weapon-${weapon}-"]`)).toHaveCount(1);
   await expect(arena.getByRole('progressbar',{name:'Máu đối thủ',exact:true})).not.toHaveAttribute('aria-valuenow','65');
   await arena.getByRole('button',{name:'Rời trận',exact:true}).click();
   await expect(arena.getByTestId('battle-outcome')).not.toHaveText('Đang chiến đấu');

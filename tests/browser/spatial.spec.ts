@@ -32,6 +32,17 @@ test('Phaser map: server movement, actual projectile damage, skill and mobile la
  await field.focus();const moved=page.waitForResponse(r=>r.url().endsWith('/api/spatial-training/action')&&r.request().postDataJSON()?.command?.kind==='move');
  await page.keyboard.press('d');expect((await moved).status()).toBe(200);
  await expect.poll(async()=>Number(await canvas.getAttribute('data-x'))).toBeGreaterThan(245);
+ const dodge=arena.getByRole('button',{name:'4 · Lướt né',exact:true});
+ await expect(dodge).toBeEnabled();
+ const dash=page.waitForResponse(r=>r.url().endsWith('/api/spatial-training/action')&&r.request().postDataJSON()?.command?.kind==='dodge');
+ await field.focus();
+ await page.keyboard.press('Space');
+ const dodgeResponse=await dash;
+ expect(dodgeResponse.status()).toBe(200);
+ const ev=(await dodgeResponse.json()).state.events.findLast(e=>e.kind==='dodge');
+ expect(Math.hypot(ev.tx-ev.x,ev.ty-ev.y)).toBeGreaterThan(1);
+ await expect(dodge).toBeDisabled();
+ await expect(arena.getByTestId('dodge-status')).toContainText('Hồi lướt né');
  const attack=arena.getByRole('button',{name:'1 · Tấn công bản đồ',exact:true});
  const fired=page.waitForResponse(r=>r.url().endsWith('/api/spatial-training/action')&&r.request().postDataJSON()?.command?.kind==='attack');
  await attack.click();const response=await fired;expect(response.status()).toBe(200);const shot=await response.json();expect(shot.state.shots.length).toBeGreaterThan(0);
@@ -41,6 +52,7 @@ test('Phaser map: server movement, actual projectile damage, skill and mobile la
  await skill.click();const sr=await used;expect(sr.status()).toBe(200);expect((await sr.json()).state.mana).toBeLessThan(65);
  await page.setViewportSize({width:360,height:780});
  await expect(arena.getByRole('button',{name:'Đi trái',exact:true})).toBeVisible();
+ await expect(dodge).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
  await arena.getByRole('button',{name:'Thoát trận bản đồ'}).click();
  await expect(arena.getByTestId('spatial-outcome')).not.toHaveText('Đang đấu');

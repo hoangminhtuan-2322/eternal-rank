@@ -39,8 +39,13 @@ test('graphics options change renderer, effects and FPS limit; persist on reload
 test('preview classes, reset spawn and localized HUD; no gameplay writes',async({page})=>{
  const writes:string[]=[];page.on('request',r=>{if(r.method()!=='GET'&&r.method()!=='OPTIONS')writes.push(r.url());});
  await page.goto('/');await ready(page);
+ const portrait=page.locator('img.heroPortrait');
+ await expect(portrait).toHaveAttribute('src',/berserker-[^/]+\.webp$/);
  await page.getByLabel('Chọn mẫu nhân vật').selectOption('ranger');await ready(page);await expect(page.getByText('Cung',{exact:true})).toBeVisible();
+ await expect(portrait).toHaveAttribute('src',/ranger-[^/]+\.webp$/);
+ await expect.poll(()=>portrait.evaluate(image=>(image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
  await page.getByLabel('Chọn mẫu nhân vật').selectOption('elementalist');await ready(page);await expect(page.getByText('Trượng phép',{exact:true})).toBeVisible();
+ await expect(portrait).toHaveAttribute('src',/elementalist-[^/]+\.webp$/);
  const stage=page.getByRole('region',{name:'Khu vực điều khiển nhân vật',exact:true});await stage.focus();await page.keyboard.down('ArrowDown');await expect.poll(()=>coord(page,'y')).toBeGreaterThan(680);await page.keyboard.up('ArrowDown');
  await page.getByRole('button',{name:'Về điểm xuất phát'}).click();await ready(page);await expect.poll(()=>coord(page,'y')).toBe(650);
  await page.getByRole('button',{name:'EN',exact:true}).click();await expect(page.getByRole('heading',{name:'Origin Sanctuary'})).toBeVisible();await expect(page.getByText('Staff',{exact:true})).toBeVisible();
@@ -65,4 +70,62 @@ test('rendered world is visibly non-blank in both quality modes',async({page})=>
  await page.getByLabel('Chất lượng',{exact:true}).selectOption('low');await ready(page);
  await expect(scene(page)).toHaveAttribute('data-renderer','canvas');
  expect(await colors()).toBeGreaterThan(12);
+});
+
+test('phase 17 atmosphere changes rendered pixels, suppresses rain in economy mode, and closes opt-in audio',async({page})=>{
+ const writes:string[]=[];
+ page.on('request',r=>{if(r.method()!=='GET'&&r.method()!=='OPTIONS')writes.push(r.url());});
+ await page.addInitScript(()=>{
+  const Original=window.AudioContext;
+  const contexts:AudioContext[]=[];
+  Object.defineProperty(window,'erTestAudioContexts',{value:contexts});
+  if(Original){
+   window.AudioContext=class extends Original{
+    constructor(){super();contexts.push(this);}
+   };
+  }
+ });
+ await page.goto('/');await ready(page);
+ await page.getByText('Không khí thế giới',{exact:true}).click();
+ const lighting=page.getByLabel('Ánh sáng',{exact:true}),weather=page.getByLabel('Thời tiết',{exact:true});
+ await lighting.selectOption('day');
+ await expect(scene(page)).toHaveAttribute('data-lighting','day');
+ const canvas=scene(page).locator('canvas');
+ const daytime=await canvas.screenshot();
+ await lighting.selectOption('night');
+ await expect(scene(page)).toHaveAttribute('data-lighting','night');
+ const nighttime=await canvas.screenshot();
+ expect(daytime.equals(nighttime)).toBe(false);
+ await weather.selectOption('mist');
+ await expect(scene(page)).toHaveAttribute('data-weather','mist');
+ await weather.selectOption('rain');
+ await expect(scene(page)).toHaveAttribute('data-weather','rain');
+ await expect(scene(page)).toHaveAttribute('data-rain','0');
+ await page.getByText('Đồ họa & hiệu năng',{exact:true}).click();
+ await page.getByLabel('Giảm chuyển động').uncheck();await ready(page);
+ await canvas.scrollIntoViewIfNeeded();
+ await expect(scene(page)).toHaveAttribute('data-rain','42');
+ await page.getByLabel('Chất lượng',{exact:true}).selectOption('low');await ready(page);
+ await canvas.scrollIntoViewIfNeeded();
+ await expect(scene(page)).toHaveAttribute('data-renderer','canvas');
+ await expect(scene(page)).toHaveAttribute('data-rain','0');
+ const audio=()=>page.evaluate(()=>((window as unknown as {erTestAudioContexts:AudioContext[]}).erTestAudioContexts).map(ctx=>ctx.state));
+ const enable=page.getByRole('button',{name:'Bật âm nền',exact:true});
+ await expect(enable).toHaveAttribute('aria-pressed','false');expect(await audio()).toEqual([]);
+ await enable.click();
+ const mute=page.getByRole('button',{name:'Tắt âm nền',exact:true});
+ await expect(mute).toHaveAttribute('aria-pressed','true');
+ await expect.poll(audio).toEqual(['running']);
+ await mute.click();await expect.poll(audio).toEqual(['closed']);
+ await enable.click();await expect(mute).toHaveAttribute('aria-pressed','true');
+ await page.evaluate(()=>{
+  Object.defineProperty(document,'hidden',{configurable:true,value:true});
+  document.dispatchEvent(new Event('visibilitychange'));
+ });
+ await expect(enable).toHaveAttribute('aria-pressed','false');
+ await expect.poll(audio).toEqual(['closed','closed']);
+ await page.evaluate(()=>{Reflect.deleteProperty(document,'hidden');document.dispatchEvent(new Event('visibilitychange'));});
+ await page.getByRole('button',{name:'EN',exact:true}).click();
+ await expect(page.getByLabel('Weather',{exact:true})).toHaveValue('rain');
+ expect(writes).toEqual([]);
 });
