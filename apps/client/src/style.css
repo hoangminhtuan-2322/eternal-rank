@@ -313,3 +313,12 @@ main > .panel h2,
   border: 1px solid var(--surface-border);
   border-radius: 6px;
 }
+
+.accountField { display:grid; gap:6px; min-width:0; }
+.accountField input[aria-invalid="true"] { border-color:#e9989d; }
+.accountFieldError { margin:0; color:#ffc1c3; font-size:.83rem; line-height:1.45; }
+.account > .lang { flex-wrap:wrap; }
+.accountRecovery { border:1px solid var(--surface-border,#53647b); border-radius:8px; padding:12px; }
+.accountRecovery summary { cursor:pointer; color:var(--ivory,#fff0d6); font-weight:650; }
+.accountRecovery p { margin:8px 0; }
+.accountRecoveryCode { margin-top:12px; display:grid; max-width:440px; gap:8px; }

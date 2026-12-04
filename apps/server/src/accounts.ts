@@ -80,7 +80,7 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
    const token=randomToken(),old=sessionToken(req);
    const logged=await transaction(db!,async tx=>{
     await adminLock(tx);
-    if(!(await tx.query("SELECT 1 FROM er.users WHERE id=$1 AND status='active'",[u.id])).rowCount)return false;
+    if(!(await tx.query("SELECT 1 FROM er.users WHERE id=$1 AND username=$2 AND password_hash=$3 AND status='active'",[u.id,name,u.password_hash])).rowCount)return false;
     if(old)await tx.query('UPDATE er.sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL',[tokenHash(old)]);
     await tx.query("DELETE FROM er.sessions WHERE user_id=$1 AND (expires_at<=now() OR revoked_at IS NOT NULL)",[u.id]);
     await tx.query("INSERT INTO er.sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '7 days')",[tokenHash(token),u.id]);return true;
@@ -88,6 +88,30 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
    if(!logged)return err(reply,401,'INVALID_CREDENTIALS');
    setCookie(reply,token,604800);
    return {user:{id:u.id,username:u.username,role:u.role}};
+  });
+  api.post('/password-recovery/code',async(req,reply)=>{
+   const user=await auth(req);
+   if(!user)return err(reply,401,'UNAUTHORIZED');
+   if(limited(req,'recovery-code',5))return err(reply,429,'TRY_LATER');
+   const data=body(req),password=data.password;
+   if(!only(data,['password'])||!passwordOk(password))return err(reply,400,'INVALID_INPUT');
+   const {rows}=await db!.query("SELECT password_hash FROM er.users WHERE id=$1 AND status='active'",[user.id]);
+   const expected=rows[0]?.password_hash;
+   if(!expected||!await verifyPassword(password,expected))return err(reply,401,'INVALID_CREDENTIALS');
+   const code=randomToken();
+   const issued=(await db!.query('SELECT er.issue_password_recovery($1,$2,$3) AS issued',[sessionHash(req),expected,tokenHash(code)])).rows[0]?.issued;
+   if(!issued)return err(reply,401,'UNAUTHORIZED');
+   return reply.code(201).send({code});
+  });
+  api.post('/password-recovery/reset',async(req,reply)=>{
+   if(limited(req,'password-reset',5))return err(reply,429,'TRY_LATER');
+   const data=body(req),name=username(data.username),code=data.code,password=data.password;
+   if(!only(data,['username','code','password'])||!name||!isToken(code)||!passwordOk(password))return err(reply,400,'INVALID_INPUT');
+   const hash=await hashPassword(password);
+   const reset=(await db!.query('SELECT er.reset_account_password($1,$2,$3) AS reset',[name,tokenHash(code),hash])).rows[0]?.reset;
+   if(!reset)return err(reply,400,'RECOVERY_REJECTED');
+   setCookie(reply,'',0);
+   return {ok:true};
   });
   api.post('/logout',async(req,reply)=>{
    const token=sessionToken(req);if(token)await transaction(db!,async tx=>{await adminLock(tx);await tx.query('UPDATE er.sessions SET revoked_at=clock_timestamp() WHERE token_hash=$1 AND revoked_at IS NULL',[tokenHash(token)]);});

@@ -34,7 +34,7 @@ test('account database integration and authorization',async t=>{
   assert.equal((await owner.query('SELECT count(*)::int n FROM er.quest_counters WHERE character_id=$1',[legacy.id])).rows[0].n,6);
   await owner.query('DELETE FROM er.quest_counters WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.reward_ledger WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.progress_battles WHERE id=$1',[historical]);
   assert.deepEqual((await owner.query('SELECT exp,gold FROM er.progression WHERE character_id=$1',[legacy.id])).rows[0],{exp:'400',gold:'123'});
-  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2,3,4,5,6,7,8,9,10,11]);
+  assert.deepEqual((await owner.query('SELECT version FROM er.schema_migrations ORDER BY version')).rows.map(r=>r.version),[1,2,3,4,5,6,7,8,9,10,11,12]);
   await owner.query('DELETE FROM er.progression WHERE character_id=$1',[legacy.id]);await owner.query('DELETE FROM er.characters WHERE id=$1',[legacy.id]);
   await assert.rejects(bootstrap(owner,'second_admin',password));
   await owner.query("CREATE ROLE er_ci_login LOGIN PASSWORD 'ephemeral-ci-only-password' IN ROLE eternal_app");
@@ -71,6 +71,40 @@ test('account database integration and authorization',async t=>{
    playerCookie=await login('player_one');playerId=(await get('/me',playerCookie)).json().user.id;
    assert.equal((await post('/admin/invites',{},playerCookie)).statusCode,403);
    assert.equal((await post('/admin/invites')).statusCode,401);
+  });
+  await t.test('one-use password recovery, authenticated issuance and six-character passwords',async()=>{
+   const ip='127.0.3.20',path='/password-recovery';
+   const current={password};
+   assert.equal((await post(path+'/code',current,undefined,ip)).statusCode,401);
+   assert.equal((await post(path+'/code',{password:'bad-password'},playerCookie,ip)).statusCode,401);
+   const first=await post(path+'/code',current,playerCookie,ip);
+   assert.equal(first.statusCode,201,first.body);
+   const second=await post(path+'/code',current,playerCookie,ip);
+   assert.equal(second.statusCode,201,second.body);
+   const code=second.json().code;
+   assert.notEqual(code,first.json().code);
+   assert.equal((await owner.query('SELECT token_hash FROM er.password_recovery WHERE user_id=$1',[playerId])).rows[0].token_hash,tokenHash(code));
+   await assert.rejects(runtime!.query('SELECT token_hash FROM er.password_recovery'));
+   await assert.rejects(runtime!.query("UPDATE er.users SET password_hash='raw' WHERE id=$1",[playerId]));
+   const reset=(username:string,value:string,newPassword:string,from=ip)=>post(path+'/reset',{username,code:value,password:newPassword},undefined,from);
+   const unused=await reset('player_one',first.json().code,'a12345');
+   const wrongUser=await reset('player_two',code,'a12345');
+   assert.equal(unused.statusCode,400);assert.equal(unused.body,wrongUser.body);
+   assert.equal((await reset('player_one',code,'12345','127.0.3.21')).json().error,'INVALID_INPUT');
+   const outcomes=await Promise.all([reset('player_one',code,'a12345'),reset('player_one',code,'a12345')]);
+   assert.deepEqual(outcomes.map(r=>r.statusCode).sort(),[200,400]);
+   assert.equal((await get('/me',playerCookie)).statusCode,401);
+   assert.equal((await reset('player_one',code,'b12345')).json().error,'RECOVERY_REJECTED');
+   assert.equal((await post('/login',{username:'player_one',password},undefined,ip)).statusCode,401);
+   const loginWithNew=await post('/login',{username:'player_one',password:'a12345'},undefined,ip);
+   assert.equal(loginWithNew.statusCode,200,loginWithNew.body);
+   const newSession=String(loginWithNew.headers['set-cookie']).split(';')[0];
+   const replacement=await post(path+'/code',{password:'a12345'},newSession,ip);
+   assert.equal(replacement.statusCode,201,replacement.body);
+   const restored=await reset('player_one',replacement.json().code,password,'127.0.3.21');
+   assert.equal(restored.statusCode,200,restored.body);
+   playerCookie=await login('player_one',ip);
+   assert.equal((await get('/me',playerCookie)).json().user.id,playerId);
   });
   await t.test('expired and revoked invitations',async()=>{
    const i=await issue();await owner.query("UPDATE er.invites SET expires_at=now()-interval '1 second' WHERE id=$1",[i.id]);
@@ -1078,7 +1112,7 @@ test('account database integration and authorization',async t=>{
    assert.equal((await get('/admin/overview')).statusCode,401);
    for(const path of ['access','overview','players','invites','audit'])assert.equal((await get('/admin/'+path,a.cookie)).statusCode,403);
    const players=await ok(get('/admin/players',adminSession));assert.equal(players.rows.length,50);assert.equal(new Set(players.rows.map((r:any)=>r.id)).size,50);assert.ok(players.rows.every((r:any)=>!Object.hasOwn(r,'password_hash')&&!Object.hasOwn(r,'token_hash')));
-   const overview=await ok(get('/admin/overview',adminSession));assert.equal(overview.scope,'owner');assert.equal(overview.metrics.used,50);assert.equal(overview.metrics.schema,11);assert.equal(overview.signals.duplicate_asset_ids,0);assert.equal(overview.signals.escrow_mismatch,0);
+   const overview=await ok(get('/admin/overview',adminSession));assert.equal(overview.scope,'owner');assert.equal(overview.metrics.used,50);assert.equal(overview.metrics.schema,12);assert.equal(overview.signals.duplicate_asset_ids,0);assert.equal(overview.signals.escrow_mismatch,0);
    assert.equal(overview.metrics.wallet_gold,(await owner.query('SELECT COALESCE(sum(gold),0)::text n FROM er.progression')).rows[0].n);
    const invites=await ok(get('/admin/invites',adminSession));assert.ok(invites.rows.length>0);assert.ok(invites.rows.every((r:any)=>Object.keys(r).sort().join(',')==='created_at,expires_at,id,status'));
    assert.equal((await staff(a.id,'admin','staff_assignment',adminSession)).statusCode,400);
