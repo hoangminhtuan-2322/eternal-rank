@@ -45,3 +45,19 @@ jobs:
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id }
           }
+      - name: Generate portable package checksum
+        shell: pwsh
+        run: |
+          $file = 'dist-desktop/ETERNAL-RANK-Desktop-Windows-x64.zip'
+          $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ETERNAL-RANK-Desktop-Windows-x64.zip" | Set-Content -Encoding ascii 'dist-desktop/SHA256SUMS.txt'
+      - name: Save tested Windows portable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ETERNAL-RANK-Desktop-Windows-x64
+          path: |
+            dist-desktop/ETERNAL-RANK-Desktop-Windows-x64.zip
+            dist-desktop/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
