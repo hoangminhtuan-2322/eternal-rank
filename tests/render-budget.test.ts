@@ -26,6 +26,14 @@ test('FPS is measured only while visible and starts a fresh sample after resume'
  assert.equal(fps.sample(1,true),0);
  assert.equal(fps.sample(NaN,true),0);
 });
+test('a suspended render loop restarts FPS sampling even without a hidden frame',()=>{
+ const fps=new VisibleFps();fps.sample(0,true);
+ for(let i=1;i<=60;i++)fps.sample(i*1000/60,true);
+ assert.equal(fps.sample(1001,true),60);
+ assert.equal(fps.sample(9000,true),0);
+ for(let i=1;i<=30;i++)fps.sample(9000+i*1000/30,true);
+ assert.equal(fps.sample(10001,true),30);
+});
 test('shared rain frame produces the exact original per-drop pose',()=>{
  for(const t of [0,50,123456,3600000,86400000,NaN]){
   const p=weatherProfile('rain',t,true,false,false),frame=rainFrame(t);
