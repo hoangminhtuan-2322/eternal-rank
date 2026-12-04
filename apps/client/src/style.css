@@ -347,3 +347,44 @@ main > .panel h2,
   border-color: #aff5dc;
   background: #294953;
 }
+
+.techniqueImage, .techniqueHalo, .techniqueSpark {
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+}
+.techniqueSweep { animation: techniqueSweep .48s cubic-bezier(.16,.76,.3,1) both; }
+.techniqueTravel { animation: techniqueTravel .38s cubic-bezier(.2,.62,.25,1) both; }
+.techniqueEcho { animation: techniqueEcho .34s .07s ease-out both; }
+.techniqueHalo { animation: techniqueHalo .52s ease-out both; }
+.techniqueSpark { animation: techniqueSpark .35s ease-out both; }
+
+@keyframes techniqueSweep {
+  0% { opacity: 0; transform: scale(.55) rotate(-14deg); }
+  24% { opacity: .99; transform: scale(1) rotate(0); }
+  63% { opacity: .66; transform: scale(1.13) rotate(5deg); }
+  100% { opacity: 0; transform: scale(1.22) rotate(12deg); }
+}
+@keyframes techniqueTravel {
+  0% { opacity: 0; transform: translateX(-21%) scaleX(.54); }
+  34% { opacity: .95; transform: translateX(0) scaleX(1); }
+  100% { opacity: 0; transform: translateX(19%) scaleX(.86); }
+}
+@keyframes techniqueEcho {
+  0% { opacity: 0; transform: scale(.64); }
+  25% { opacity: .67; transform: scale(.90); }
+  100% { opacity: 0; transform: scale(1.12); }
+}
+@keyframes techniqueHalo {
+  0% { opacity: 0; transform: scale(.65) rotate(-8deg); }
+  39% { opacity: .52; }
+  100% { opacity: 0; transform: scale(1.16) rotate(8deg); }
+}
+@keyframes techniqueSpark {
+  0% { opacity: .88; transform: scale(.57); }
+  100% { opacity: 0; transform: scale(1.27); }
+}
+.combatArt.reduced .techniqueImage { opacity: .65; }
+.combatArt.reduced .techniqueEcho,
+.combatArt.reduced .techniqueHalo { display: none; }
+.combatArt.reduced .techniqueSpark { opacity: .32; }
