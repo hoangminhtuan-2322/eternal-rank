@@ -4,6 +4,7 @@ import {drawTerrain,drawProp,createHero} from './world-art.ts';
 import {preloadSceneArtwork} from './scene-materials.ts';
 import {smoothMotion} from './visual-motion.ts';
 import {lightingProfile} from './environment-light.ts';
+import {weatherClock,weatherProfile,rainDrop,fogBand} from './environment-weather.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
 export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;onFrame:(value:Telemetry)=>void;onReady:()=>void;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
@@ -19,7 +20,6 @@ class GenesisScene extends Phaser.Scene{
  private lastMotes=-1000;
  private rain=0;
  private appliedAtmosphere:Atmosphere={light:'cycle',weather:'clear'};
- private readonly drops=Array.from({length:42},(_,i)=>({x:(i*137+31)%VIEW.width,y:(i*83+17)%VIEW.height,speed:170+(i%5)*24}));
  private lastReport=-1000;
  private gait=0;
  private walkBlend=0;
@@ -69,14 +69,15 @@ class GenesisScene extends Phaser.Scene{
   const v=this.options.atmosphere?.()??{light:'cycle',weather:'clear'};
   const reduced=this.options.settings.reduced,low=this.options.settings.quality==='low';
   const visible=this.options.decorationsVisible?.()!==false;
-  if(!reduced&&visible)this.atmosphereTime+=Math.min(100,Math.max(0,delta));
+  this.atmosphereTime=weatherClock(this.atmosphereTime,delta,visible,reduced);
   const animated=!reduced&&visible&&(!low||v.light==='cycle');
   const rainAnimated=animated&&!low&&v.weather==='rain';
   const key=v.light+'/'+v.weather+'/'+low+'/'+reduced+'/'+visible;
   const interval=!animated?Infinity:rainAnimated?50:!low&&v.weather==='mist'?100:500;
   if(key===this.atmosphereKey&&(time-this.lastAtmosphere<interval||v.light!=='cycle'&&!rainAnimated&&(v.weather!=='mist'||low||!animated)))return;
+  const weather=weatherProfile(v.weather,this.atmosphereTime,visible,reduced,low);
   this.appliedAtmosphere=v;
-  this.rain=rainAnimated?this.drops.length:0;
+  this.rain=weather.rainCount;
   this.lastAtmosphere=time;this.atmosphereKey=key;
   const g=this.atmosphereLayer;g.clear();
   const {width:w,height:h}=VIEW;
@@ -84,23 +85,22 @@ class GenesisScene extends Phaser.Scene{
   g.fillStyle(0x302654,light.coolAlpha).fillRect(0,0,w,h);
   g.fillStyle(0xe2b781,light.warmAlpha).fillRect(0,0,w,h);
   // Update only with the existing throttled atmosphere pass, never each frame.
-  for(const reflection of this.reflections)reflection.setAlpha(light.glowAlpha);
+  for(const reflection of this.reflections)reflection.setAlpha(Math.min(.68,light.glowAlpha*weather.reflectionBoost));
   this.hero.shadow.setPosition(light.shadowX,light.shadowY)
-   .setScale(light.shadowScale,1).setAlpha(light.shadowAlpha);
-  if(v.weather==='mist'||v.weather==='rain'){
-   // A handful of broad translucent bands; no filter or new texture.
-   for(let i=0;i<3;i++){
-    const drift=!animated||low?0:Math.sin(this.atmosphereTime*.00025+i)*35;
-    g.fillStyle(0xc9d6e6,v.weather==='mist'?.026:.018).fillEllipse(w/2+drift,90+i*142,w*1.35,110);
-   }
+   .setScale(light.shadowScale,1).setFillStyle(0x101522,light.shadowAlpha);
+  // Layered soft-edged bands, bounded to four; low quality uses two.
+  for(let i=0;i<weather.fogBands;i++){
+   const band=fogBand(i,w,h,this.atmosphereTime,weather.wind,weather.animated);
+   const alpha=(v.weather==='mist'?.048:.030)*weather.intensity;
+   g.fillStyle(0xc9d6e6,alpha*.44).fillEllipse(band.x,band.y,band.width,band.height);
+   g.fillStyle(0xc9d6e6,alpha*.36).fillEllipse(band.x,band.y,band.width*.92,band.height*.66);
+   g.fillStyle(0xd5e1ed,alpha*.20).fillEllipse(band.x,band.y,band.width*.8,band.height*.34);
   }
-  if(rainAnimated){
-   const seconds=this.atmosphereTime/1000;
-   g.lineStyle(1,0xc8d9ed,.32);
-   for(const d of this.drops){
-    const x=((d.x-seconds*46)%w+w)%w,y=(d.y+seconds*d.speed)%h;
-    g.lineBetween(x,y,x-6,y+17);
-   }
+  // Two depth layers, same total particle budget as the earlier build.
+  for(let i=0;i<weather.rainCount;i++){
+   const d=rainDrop(i,w,h,this.atmosphereTime,weather.wind,weather.intensity);
+   g.lineStyle(d.width, i<24?0xb2c8df:0xe1ebf7,d.alpha)
+    .lineBetween(d.x,d.y,d.x+d.dx,d.y+d.dy);
   }
  }
  update(time:number,delta:number){
