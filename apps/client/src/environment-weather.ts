@@ -13,13 +13,15 @@ export function weatherProfile(weather:WeatherMode,time:number,visible:boolean,r
  return {animated,intensity,wind,rainCount:animated&&weather==='rain'?RAIN_COUNT:0,
   fogBands:weather==='clear'?0:low?2:4,reflectionBoost:weather==='rain'?1+intensity*.18:1};
 }
-export function rainDrop(index:number,width:number,height:number,time:number,wind:number,intensity:number){
- const near=index>=24,seconds=finiteTime(time)/1000;
+export function rainFrame(time:number){
+ const seconds=finiteTime(time)/1000,rate=Math.PI/15;
+ // Shared wind integral, calculated once per atmosphere redraw.
+ return {seconds,displacement:38*seconds+18/rate*(Math.cos(.4)-Math.cos(rate*seconds+.4))};
+}
+export function rainDrop(index:number,width:number,height:number,time:number,wind:number,intensity:number,frame=rainFrame(time)){
+ const near=index>=24,{seconds,displacement}=frame;
  const speed=(near?230:135)+(index%5)*17;
  const length=(near?22:12)*(.65+intensity*.45);
- // Integrate the periodic wind instead of multiplying elapsed time by current wind.
- const rate=Math.PI/15;
- const displacement=38*seconds+18/rate*(Math.cos(.4)-Math.cos(rate*seconds+.4));
  const x=wrap(index*137+31-displacement*(near?1.3:.7),Math.max(1,width));
  const y=wrap(index*83+17+seconds*speed,Math.max(1,height));
  return {x,y,dx:-length*wind/speed,dy:length,alpha:(near?.40:.20)*intensity,width:near?1.5:1};
