@@ -34,7 +34,7 @@ try{
  const app=join(staging,buildName);
  await mkdir(app);
  if(windows){
-  ps('Expand-Archive -LiteralPath $env:ER_ARCHIVE_SOURCE -DestinationPath $env:ER_ARCHIVE_TARGET',archive,app);
+  run('tar.exe',['-xf',archive,'-C',app]);
  }else{
   run('unzip',['-q',archive,'-d',app]);
  }
@@ -53,7 +53,7 @@ try{
  await mkdir(output,{recursive:true});
  const packaged=join(staging,buildName+'.zip');
  if(windows){
-  ps('Compress-Archive -LiteralPath $env:ER_ARCHIVE_SOURCE -DestinationPath $env:ER_ARCHIVE_TARGET -CompressionLevel Fastest',app,packaged);
+  ps("$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory($env:ER_ARCHIVE_SOURCE,$env:ER_ARCHIVE_TARGET,[System.IO.Compression.CompressionLevel]::Fastest,$true)",app,packaged);
  }else{
   run('zip',['-q','-3','-r',packaged,buildName],staging);
  }
