@@ -162,3 +162,25 @@ test('renderer crash after successful connection offers explicit retry',async()=
  assert.deepEqual(f.counts(),{loads:2,dialogs:1,stops:1});
  f.game.close();
 });
+
+test('portable smoke uses only a local file, separate session and denied network',async()=>{
+ const app=new EventEmitter();app.requestSingleInstanceLock=()=>true;app.whenReady=()=>Promise.resolve();app.quit=()=>{};app.setAppUserModelId=()=>{};
+ let options,contents,file,partition,network,permission;
+ class Window extends EventEmitter{
+  constructor(o){super();options=o;contents=new EventEmitter();this.webContents=contents;contents.setWindowOpenHandler=()=>{};}
+  async loadFile(path){file=path;}
+  loadURL(){assert.fail('smoke must not load the live server');}
+ }
+ const electron={app,BrowserWindow:Window,session:{fromPartition:p=>{partition=p;return {setPermissionCheckHandler:f=>{permission=f;},setPermissionRequestHandler(){},webRequest:{onBeforeRequest:f=>{network=f;}}};}}};
+ runInNewContext(readFileSync(__dirname+'/main.cjs','utf8'),{require:name=>name==='electron'?electron:require(name),__dirname,URL,Promise,process:{platform:'win32',argv:['--er-smoke-test']},setTimeout,clearTimeout});
+ await Promise.resolve();
+ assert.equal(partition,'er-portable-smoke');assert.equal(file,join(__dirname,'splash.html'));
+ assert.equal(options.webPreferences.sandbox,true);assert.equal(options.webPreferences.nodeIntegration,false);
+ assert.equal(permission(),false);
+ for(const url of ['https://eternal-rank-beta.onrender.com/','https://example.com/','file:///local/splash.html']){
+  network({url},result=>assert.equal(result.cancel,!url.startsWith('file:')));
+ }
+ for(const event of ['will-navigate','will-frame-navigate','will-redirect','will-attach-webview']){
+  let blocked=false;contents.emit(event,{preventDefault(){blocked=true;}});assert.ok(blocked);
+ }
+});
