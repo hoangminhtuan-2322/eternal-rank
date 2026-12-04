@@ -60,19 +60,26 @@ function Arena({locale,earned=false,onReward,refresh=0}:{locale:Locale;earned?:b
  const [tower,setTower]=useState<{highest:number;totalMs:number;cap:number;next:({floor:number;level:number;unlocked:boolean}|null)}|null>(null);
  async function loadTower(){try{const r=await fetch(apiBase+'/progression/tower',{credentials:'include',signal:AbortSignal.timeout(8000)});if(r.ok){const v=await r.json();if(alive.current)setTower(v);}}catch{}}
  async function loadDungeons(){try{const r=await fetch(apiBase+'/progression/dungeons',{credentials:'include',signal:AbortSignal.timeout(8000)});if(r.ok){const v=await r.json();if(alive.current)setClears(v.bosses);}}catch{}}
- const current=useRef<Battle|null>(null),alive=useRef(false),gate=useRef(new BattleSyncGate()),lastSync=useRef(0);
+ const current=useRef<Battle|null>(null),alive=useRef(false),gate=useRef(new BattleSyncGate<Intent>()),lastSync=useRef(0);
  const [synced,setSynced]=useState(false);
  async function run(intent:Intent,quiet=false){
   const write=intent.command!==undefined||intent.body!==undefined;
   if(!alive.current)return;
-  const state=current.current?.state;
-  if(write&&state?.outcome==='active'&&!freshBattleSnapshot(state.now,state.deadline,lastSync.current,performance.now())){
-   setSynced(false);
-   void run({path:''},true);
-   return;
+  const observed=current.current,state=observed?.state,clock=performance.now();
+  if(write&&observed&&state?.outcome==='active'){
+   const fresh=freshBattleSnapshot(state.now,state.deadline,lastSync.current,clock);
+   if(!fresh&&!gate.current.reading)void run({path:''},true);
+   // A newly clicked action can wait for the current GET, not for another POST.
+   // Never replay a submitted mutation, and never carry the action across a battle or sequence change.
+   if(gate.current.reading&&(intent.command!==undefined||intent.path==='/abandon')){
+    if(gate.current.deferDuringRead(intent,observed.id,state.seq,clock))setBusy(true);
+    return;
+   }
+   if(!fresh){setSynced(false);setError('STALE_ACTION');return;}
   }
   if(!gate.current.begin(write,performance.now(),!quiet))return;
-  setBusy(true);
+  // An ordinary verified poll must not toggle enabled controls every 500ms.
+  if(write||!quiet||!gate.current.ready||state?.outcome!=='active')setBusy(true);
   let result:'verified'|'uncertain'|'unauthorized'='uncertain';
   try{
    let body=intent.body;
@@ -96,8 +103,14 @@ function Arena({locale,earned=false,onReward,refresh=0}:{locale:Locale;earned?:b
    else setError(old=>old==='NETWORK'||old==='TRY_LATER'||old==='UNAUTHORIZED'?'':old);
   }catch{if(alive.current)setError('NETWORK');}
   finally{
-   gate.current.finish(result,performance.now());
-   if(alive.current){setSynced(gate.current.ready);setBusy(false);}
+   const finishedAt=performance.now();
+   gate.current.finish(result,finishedAt);
+   const latest=current.current;
+   const deferred=gate.current.takeDeferred(latest?.id,latest?.state.seq,alive.current&&!document.hidden&&latest?.state.outcome==='active',finishedAt);
+   if(alive.current){
+    setSynced(gate.current.ready);setBusy(false);
+    if(deferred)void run(deferred);
+   }
   }
  }
  useEffect(()=>{
