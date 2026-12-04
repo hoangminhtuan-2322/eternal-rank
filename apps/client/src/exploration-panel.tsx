@@ -8,7 +8,7 @@ const strings={
  vi:{title:'Thánh địa Khởi Nguyên',subtitle:'Khu khám phá thử nghiệm · không tính tiến trình',guest:'Nhân vật thử nghiệm',guide:'Chạm vào sân chơi, dùng WASD hoặc phím mũi tên. Trên điện thoại, giữ nút hướng để di chuyển.',stage:'Khu vực điều khiển nhân vật',settings:'Đồ họa & hiệu năng',fps:'Giới hạn FPS',auto:'Theo màn hình',quality:'Chất lượng',high:'Cao · hiệu ứng',low:'Tiết kiệm · Canvas',reduced:'Giảm chuyển động',reset:'Về điểm xuất phát',map:'Bản đồ',health:'HP',mana:'Mana',preview:'HP / Mana minh họa trong khu khám phá; chỉ số thật ở đấu trường',level:'Cấp',gold:'Gold',exp:'EXP',weapon:'Vũ khí hiển thị',sword:'Đại kiếm',bow:'Cung',staff:'Trượng phép',skills:'Kỹ năng — sử dụng trong đấu trường',slots:'Vị trí trang bị',main:'Tay chính',off:'Tay phụ',armor:'Giáp',empty:'Chưa mở',up:'Lên',down:'Xuống',left:'Trái',right:'Phải',loading:'Đang tải thế giới',failed:'Không thể tải thế giới. Hãy thử lại.',retry:'Tải lại thế giới',fpsReading:'FPS đo tại thiết bị',local:'Vị trí chỉ lưu trong phiên khám phá cục bộ; không gửi lên máy chủ.',classPreview:'Chọn mẫu nhân vật',berserker:'Cuồng chiến binh',ranger:'Cung thủ',elementalist:'Pháp sư nguyên tố'},
  en:{title:'Origin Sanctuary',subtitle:'Exploration preview · no progression rewards',guest:'Preview hero',guide:'Focus the playfield, use WASD or arrow keys. On mobile, hold a direction button.',stage:'Character playfield',settings:'Graphics & performance',fps:'FPS limit',auto:'Display rate',quality:'Quality',high:'High · effects',low:'Economy · Canvas',reduced:'Reduced motion',reset:'Return to spawn',map:'Map',health:'HP',mana:'Mana',preview:'Illustrative exploration HP / Mana; actual stats in the arena',level:'Level',gold:'Gold',exp:'EXP',weapon:'Visual weapon',sword:'Greatsword',bow:'Bow',staff:'Staff',skills:'Skills — use in training arena',slots:'Equipment slots',main:'Main hand',off:'Off hand',armor:'Armor',empty:'Not unlocked',up:'Up',down:'Down',left:'Left',right:'Right',loading:'Loading world',failed:'World could not start. Try again.',retry:'Reload world',fpsReading:'Measured device FPS',local:'Position stays in the local exploration session; it is not sent to the server.',classPreview:'Preview hero class',berserker:'Berserker',ranger:'Ranger',elementalist:'Elementalist'}
 } as const;
-const initial:Telemetry={x:WORLD.spawn.x,y:WORLD.spawn.y,cameraX:400,cameraY:410,fps:0,moving:false,particles:0,renderer:'canvas'};
+const initial:Telemetry={x:WORLD.spawn.x,y:WORLD.spawn.y,cameraX:400,cameraY:410,fps:0,moving:false,particles:0,renderer:'canvas',rain:0,lighting:'cycle',weather:'clear'};
 const arrows:Record<Direction,string>={up:'↑',down:'↓',left:'←',right:'→'};
 const validClass=(v:string):HeroClass=>v==='ranger'||v==='elementalist'?v:'berserker';
 export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|null}){
@@ -59,6 +59,13 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
  const [active,setActive]=useState<Direction[]>([]);
  const host=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null);
  const position=useRef<Point>({...WORLD.spawn});
+ const visible=useRef(true);
+ useEffect(()=>{
+  const el=host.current;
+  if(!el||typeof IntersectionObserver==='undefined')return;
+  const observer=new IntersectionObserver(entries=>{visible.current=entries[0]?.isIntersecting??true;},{rootMargin:'100px'});
+  observer.observe(el);return()=>observer.disconnect();
+ },[]);
  const keys=useRef(new Map<string,Direction>()),pointers=useRef(new Map<number,Direction>());
  const input=useRef(new Set<Direction>());
  function sync(){input.current=new Set([...keys.current.values(),...pointers.current.values()]);setActive([...input.current]);}
@@ -79,11 +86,11 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
   const timeout=window.setTimeout(()=>{if(!disposed)setStatus('unavailable');},12000);
   import('./genesis.ts').then(({mountGenesis})=>{
    if(disposed)return;
-   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,atmosphere:()=>atmosphereRef.current,onFrame:value=>{
+   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,atmosphere:()=>atmosphereRef.current,decorationsVisible:()=>visible.current&&!document.hidden,onFrame:value=>{
     if(disposed)return;
     const previous=previousFrame.current;
     if(value.x!==previous.x||value.y!==previous.y)position.current={x:value.x,y:value.y};
-    if(value.x===previous.x&&value.y===previous.y&&value.cameraX===previous.cameraX&&value.cameraY===previous.cameraY&&value.fps===previous.fps&&value.moving===previous.moving&&value.particles===previous.particles&&value.renderer===previous.renderer)return;
+    if(value.x===previous.x&&value.y===previous.y&&value.cameraX===previous.cameraX&&value.cameraY===previous.cameraY&&value.fps===previous.fps&&value.moving===previous.moving&&value.particles===previous.particles&&value.renderer===previous.renderer&&value.rain===previous.rain&&value.lighting===previous.lighting&&value.weather===previous.weather)return;
     previousFrame.current=value;
     setTelemetry(value);
    },onReady:()=>{if(!disposed){clearTimeout(timeout);setStatus('ready');}}});
@@ -105,7 +112,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
   <div className="worldLayout">
    <div className="playArea">
     <div className="worldStage" ref={stage} tabIndex={0} role="region" aria-label={t.stage} onKeyDown={keyDown} onBlur={clear} onPointerDown={()=>stage.current?.focus({preventScroll:true})}>
-     <div className="scene" ref={host} data-scene={status} data-x={telemetry.x} data-y={telemetry.y} data-camera-x={telemetry.cameraX} data-camera-y={telemetry.cameraY} data-moving={String(telemetry.moving)} data-particles={telemetry.particles} data-renderer={telemetry.renderer} data-fps-limit={settings.fps} aria-hidden="true"/>
+     <div className="scene" ref={host} data-scene={status} data-x={telemetry.x} data-y={telemetry.y} data-camera-x={telemetry.cameraX} data-camera-y={telemetry.cameraY} data-moving={String(telemetry.moving)} data-particles={telemetry.particles} data-renderer={telemetry.renderer} data-fps-limit={settings.fps} data-rain={telemetry.rain} data-lighting={telemetry.lighting} data-weather={telemetry.weather} aria-hidden="true"/>
      {status!=='ready'&&<div className="worldOverlay">{status==='loading'?t.loading:t.failed}{status==='unavailable'&&<button onClick={()=>setGeneration(x=>x+1)}>{t.retry}</button>}</div>}
      <div className="worldCompass" aria-hidden="true">✦ N</div>
     </div>
