@@ -1,0 +1,11 @@
+/* Shared original crest, finite compositor-friendly animation, no network fonts. */
+.brandBoot{min-height:100vh;min-height:100dvh;display:grid;align-content:center;justify-items:center;gap:14px;padding:24px;background:radial-gradient(ellipse at 50% 35%,#30243e,#0a101a 65%);color:#f8e6c6;font:600 16px system-ui,sans-serif;text-align:center}
+.brandBoot strong{font-size:clamp(18px,4vw,28px);letter-spacing:.18em}
+.brandBoot span{font-size:14px;color:#c7bfd0;font-weight:400}
+.brandBoot img,.accountBrand img{object-fit:contain;display:block;flex:none;animation:erBrandReveal .42s ease-out both}
+.accountBrand{display:flex;align-items:center;gap:14px;margin-bottom:12px;min-width:0}
+.accountBrand h2{margin:4px 0 0}
+.accountBrandName{display:block;font-size:.72rem;letter-spacing:.14em;color:#e9cb91;font-weight:700}
+@keyframes erBrandReveal{from{opacity:.65;transform:translateY(4px) scale(.96)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.brandBoot img,.accountBrand img{animation:none}}
+@media(max-width:400px){.accountBrand{gap:10px}.accountBrand img{width:48px;height:48px}.accountBrandName{letter-spacing:.08em}}

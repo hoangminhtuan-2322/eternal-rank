@@ -62,6 +62,8 @@ try{
  await mkdir(entry,{recursive:true});
  await copyFile(join(root,'main.cjs'),join(entry,'main.cjs'));
  await copyFile(icon,join(entry,'eternal-rank.ico'));
+ await copyFile(join(root,'splash.html'),join(entry,'splash.html'));
+ await copyFile(join(root,'..','apps','client','src','art','eternal-rank-logo.webp'),join(entry,'eternal-rank-logo.webp'));
  await copyFile(join(root,'package.json'),join(entry,'package.json'));
  await copyFile(join(root,'README.txt'),join(app,'BAT-DAU.txt'));
  const boot=JSON.parse(await readFile(join(entry,'package.json'),'utf8'));

@@ -1,5 +1,6 @@
 import {useEffect,useId,useState,type FormEvent,type InputHTMLAttributes} from 'react';
 import {ACCOUNT_CODE_PATTERN,PASSWORD_MAX_LENGTH,PASSWORD_MIN_LENGTH} from '../../../packages/shared/src/account-policy.ts';
+import brandLogo from './art/eternal-rank-logo.webp?no-inline';
 import {AdminPanel} from './admin-panel.tsx';
 import type {Locale} from '../../../packages/shared/src/config.ts';
 type User={id:string;username:string;role:'admin'|'player'};
@@ -191,7 +192,7 @@ export function AccountPanel({locale,onCharacter,onSync,refresh=0}:{locale:Local
   navigator.clipboard.writeText(value).then(()=>setNotice('copied')).catch(()=>setNotice('copyFailed'));
  }
  return <section className="account" aria-label={t.title}>
-  <h2>{t.title}</h2>
+  {profile?<h2>{t.title}</h2>:<div className="accountBrand"><img src={brandLogo} alt="" width={64} height={64}/><div><span className="accountBrandName">ETERNAL RANK</span><h2>{t.title}</h2></div></div>}
   {checking?<p>{t.checking}</p>:profile?<><div className="accountIdentity">
    <strong>{profile.user.username} · {t[profile.user.role]}</strong>
    <button disabled={busy} onClick={()=>void perform(async()=>{await api('/logout',{});clearProfile();switchMode('login');setUsername('');})}>{t.logout}</button>

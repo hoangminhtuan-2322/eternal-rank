@@ -6,6 +6,7 @@ const origin='https://eternal-rank-beta.onrender.com';
 const gameURL=origin+'/';
 const partition='persist:eternal-rank';
 let window;
+const appId="com.mtunz.eternalrank";
 
 function isGameURL(value){
  try{
@@ -25,6 +26,7 @@ async function connect(target){
   await target.loadURL(gameURL);
  }catch{
   if(target.isDestroyed())return;
+  target.emit('er-show-game');
   const retry=await dialog.showMessageBox(target,{
    type:'warning',
    title:'ETERNAL RANK',
@@ -40,6 +42,19 @@ async function connect(target){
  }
 }
 
+function createSplash(){
+ const splash=new BrowserWindow({
+  title:'ETERNAL RANK',width:420,height:280,resizable:false,minimizable:false,maximizable:false,
+  frame:false,skipTaskbar:true,show:false,backgroundColor:'#0a101a',
+  icon:join(__dirname,'eternal-rank.ico'),
+  webPreferences:{partition:'er-brand-splash',nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,devTools:false,webviewTag:false},
+ });
+ splash.webContents.on('will-frame-navigate',event=>event.preventDefault());
+ splash.webContents.on('will-redirect',event=>event.preventDefault());
+ splash.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+ return splash;
+}
+
 function createWindow(){
  const gameSession=session.fromPartition(partition);
  gameSession.setPermissionCheckHandler((_contents,permission,requestingOrigin,details)=>{
@@ -49,7 +64,9 @@ function createWindow(){
   callback(permission==='clipboard-sanitized-write'&&details.isMainFrame&&isGameURL(details.requestingUrl));
  });
 
+ const splash=createSplash();
  window=new BrowserWindow({
+  show:false,
   title:'ETERNAL RANK',
   icon:join(__dirname,'eternal-rank.ico'),
   width:1440,
@@ -71,7 +88,25 @@ function createWindow(){
  window.webContents.on('will-frame-navigate',keepGameNavigation);
  window.webContents.on('will-redirect',keepGameNavigation);
  window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
- window.on('closed',()=>{window=undefined;});
+ const game=window;
+ let revealed=false;
+ const reveal=()=>{
+  if(revealed)return;
+  revealed=true;
+  clearTimeout(fallback);
+  if(!splash.isDestroyed())splash.destroy();
+  if(!game.isDestroyed())game.show();
+ };
+ const fallback=setTimeout(reveal,10000);
+ game.once('ready-to-show',reveal);
+ game.once('er-show-game',reveal);
+ game.on('closed',()=>{
+  revealed=true;clearTimeout(fallback);
+  if(!splash.isDestroyed())splash.destroy();
+  window=undefined;
+ });
+ splash.once('ready-to-show',()=>{if(!revealed&&!splash.isDestroyed())splash.show();});
+ splash.loadFile(join(__dirname,'splash.html')).catch(reveal);
 
  Menu.setApplicationMenu(Menu.buildFromTemplate([
   {label:'Game',submenu:[
@@ -93,8 +128,12 @@ if(!app.requestSingleInstanceLock()){
  app.on('second-instance',()=>{
   if(!window)return;
   if(window.isMinimized())window.restore();
+  window.emit('er-show-game');
   window.focus();
  });
- app.whenReady().then(createWindow);
+ app.whenReady().then(()=>{
+  if(process.platform==='win32')app.setAppUserModelId(appId);
+  createWindow();
+ });
  app.on('window-all-closed',()=>app.quit());
 }
