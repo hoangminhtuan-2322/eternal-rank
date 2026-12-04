@@ -1,25 +1,33 @@
 import {test,expect} from '@playwright/test';
+import {createBrowserActor,openBrowserFixtureDb,useBrowserActor} from './actor-fixture.ts';
 test('Phaser map: server movement, actual projectile damage, skill and mobile layout',async({page})=>{
  test.skip(process.env.ER_BROWSER_DB!=='1','Requires isolated browser database');
  test.setTimeout(65000);
+ const owner=openBrowserFixtureDb();
+ try {
+  const player=await createBrowserActor(owner,'browser_spatial','Spatial Keeper','elementalist');
+  await useBrowserActor(page,player);
+ } finally {
+  await owner.end();
+ }
  await page.goto('/');
  const account=page.getByRole('region',{name:'Cổng mạo hiểm',exact:true});
- await account.getByLabel('Tên tài khoản').fill('browser_admin');
- await account.getByLabel('Mật khẩu').fill('browser-test-password-123');
- await account.getByRole('button',{name:'Đăng nhập',exact:true}).last().click();
- await expect(account.getByText('browser_admin · Quản trị viên')).toBeVisible();
- if(await account.getByRole('button',{name:'Tạo nhân vật',exact:true}).isVisible()){
-  await account.getByLabel('Tên nhân vật').fill('Spatial Keeper');
-  await account.getByLabel('Nghề nghiệp').selectOption('elementalist');
-  await account.getByRole('button',{name:'Tạo nhân vật',exact:true}).click();
- }
+ await expect(account.getByText('browser_spatial · Người chơi')).toBeVisible();
  const arena=page.getByRole('region',{name:'Đấu trường bản đồ Phaser',exact:true});
  await arena.getByRole('button',{name:'Mở chiến đấu bản đồ'}).click();
  await arena.getByLabel('Vũ khí bản đồ').selectOption('staff');
  await arena.getByRole('button',{name:'Vào bản đồ chiến đấu'}).click();
  const canvas=arena.getByTestId('spatial-canvas');
  await expect(canvas).toHaveAttribute('data-ready','ready',{timeout:15000});
- await expect(canvas.locator('canvas')).toBeVisible();
+ const drawing=canvas.locator('canvas');
+ await expect(drawing).toBeVisible();
+ const painted=await drawing.evaluate(element=>{
+  const ctx=element.getContext('2d')!;
+  const border=ctx.getImageData(6,6,1,1).data;
+  const marker=ctx.getImageData(70,64,1,1).data;
+  return border[3]===255&&marker[3]===255&&marker[1]>border[1]+50;
+ });
+ expect(painted).toBe(true);
  const field=arena.getByRole('region',{name:'Sân chiến đấu Phaser',exact:true});
  await field.focus();const moved=page.waitForResponse(r=>r.url().endsWith('/api/spatial-training/action')&&r.request().postDataJSON()?.command?.kind==='move');
  await page.keyboard.press('d');expect((await moved).status()).toBe(200);
