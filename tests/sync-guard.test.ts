@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {BattleSyncGate,ReadFence} from '../apps/client/src/sync-guard.ts';
+import {BattleSyncGate,ReadFence,freshBattleSnapshot} from '../apps/client/src/sync-guard.ts';
 test('initial read required and concurrent requests rejected',()=>{
  const g=new BattleSyncGate();assert.equal(g.begin(true,0),false);assert.ok(g.begin(false,0));assert.equal(g.begin(false,0),false);g.finish('verified',0);assert.ok(g.begin(true,1));assert.equal(g.begin(true,1),false);assert.equal(g.begin(false,1),false);g.finish('verified',2);assert.ok(g.ready);
 });
@@ -16,4 +16,12 @@ test('unauthorized halts automatic reads and writes until explicit verified read
 });
 test('session read fence rejects stale reads after newer reads or mutations',()=>{
  const f=new ReadFence(),a=f.begin(),b=f.begin();assert.equal(f.accepts(a),false);assert.ok(f.accepts(b));f.invalidate();assert.equal(f.accepts(b),false);const c=f.begin();assert.ok(f.accepts(c));
+});
+test('battle writes use live snapshot age even when the UI timer was suspended',()=>{
+ assert.equal(freshBattleSnapshot(1000,10000,500,2500),true);
+ assert.equal(freshBattleSnapshot(1000,10000,500,2501),false);
+ assert.equal(freshBattleSnapshot(1000,10000,500,499),false);
+ assert.equal(freshBattleSnapshot(1000,1500,500,1000),false);
+ assert.equal(freshBattleSnapshot(1000,1500,500,999),true);
+ for(const value of [NaN,Infinity,-Infinity])assert.equal(freshBattleSnapshot(1000,10000,500,value),false);
 });
