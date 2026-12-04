@@ -7,7 +7,7 @@ export function tacticalGuide(s:TacticalSnapshot,elapsed:number,reach:number,man
  const age=Number.isFinite(elapsed)?Math.max(0,elapsed):Infinity;
  const now=s.now+Math.min(age,2000),distance=Math.hypot(s.player.x-s.foe.x,s.player.y-s.foe.y);
  const h=s.dungeon?.hazard;
- const dodge=s.outcome==='active'&&now>=(s.dodgeReadyAt??0)&&!busy;
+ const dodge=s.outcome==='active'&&age<=2000&&now<s.deadline&&now>=(s.dodgeReadyAt??0)&&!busy;
  const skillWait=Math.max(0,s.skillReadyAt-now,s.nextActionAt-now);
  const danger=!!h&&contains(h.pattern,s.player.x,s.player.y,h.x,h.y,h.r);
  let tactic:Tactic;
