@@ -40,3 +40,10 @@ test('all eight skills have bounded envelopes and no secondary layers in economy
  assert.ok(skillFrame('spear',229,true,false,false).drift>skillFrame('staff',229,true,false,false).drift);
  assert.ok(skillFrame('dagger',229,true,false,false).echo);
 });
+test('boss rotation remains continuous across the earlier 12-second wrap',()=>{
+ for(const id of bosses){
+  const a=bossFrame(id,3,100,true,false,false,11999,1000,1000).auraRotation;
+  const b=bossFrame(id,3,100,true,false,false,12001,1000,1000).auraRotation;
+  assert.ok(Math.abs(Math.sin(a)-Math.sin(b))<.002&&Math.abs(Math.cos(a)-Math.cos(b))<.002);
+ }
+});
