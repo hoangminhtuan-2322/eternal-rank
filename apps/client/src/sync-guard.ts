@@ -26,3 +26,9 @@ export class ReadFence {
  invalidate(){this.version++;}
  accepts(token:number){return token===this.version;}
 }
+// Use the live monotonic clock at dispatch, not the last React timer render.
+export function freshBattleSnapshot(serverNow:number,deadline:number,receivedAt:number,localNow:number){
+ if(![serverNow,deadline,receivedAt,localNow].every(Number.isFinite))return false;
+ const age=localNow-receivedAt;
+ return age>=0&&age<=2000&&serverNow+age<deadline;
+}
