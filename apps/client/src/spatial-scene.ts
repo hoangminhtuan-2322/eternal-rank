@@ -169,12 +169,68 @@ function bossArt(scene:Phaser.Scene,state:SpatialState){
  }
  return g;
 }
+// Phase 17.4 — bounded client-only effects, based on confirmed server events.
+type Impact={x:number;y:number;at:number;id:number;color:number;kind:'hit'|'enemy_hit'|'phase'|'guard'};
+function strokeArc(g:Phaser.GameObjects.Graphics,x:number,y:number,r:number,start:number,end:number,w:number,c:number,a:number){
+ g.lineStyle(w,c,a).beginPath().arc(x,y,r,start,end,false).strokePath();
+}
+function combatTrail(g:Phaser.GameObjects.Graphics,w:WeaponId,v:SpatialEvent,aim:number,age:number,reduced:boolean){
+ const c=palette[w],t=Math.max(0,Math.min(1,age/430)),a=reduced?.75:1-t,skill=v.kind==='skill';
+ const x=v.x,y=v.y-25,range=spatialWeapons[w].range;
+ const core=0xfff5df;
+ if(w==='sword'||w==='greatsword'||w==='dagger'){
+  const r=w==='greatsword'?64:w==='dagger'?32:42;
+  const spread=skill?1.24:1.05,mid=aim+(reduced?0:(t-.5)*.55);
+  strokeArc(g,x,y,r,mid-spread,mid+spread,skill?19:13,c,a*.17);
+  strokeArc(g,x,y,r,mid-spread,mid+spread,skill?8:5,c,a*.9);
+  strokeArc(g,x,y,r-3,mid-spread*.8,mid+spread*.8,2,core,a*.85);
+  if(w==='dagger')strokeArc(g,x,y,r-10,mid-1,mid+.7,3,c,a*.8);
+ }else if(w==='spellblade'){
+  g.lineStyle(5,c,a*.2).strokeCircle(x,y,45);
+  g.lineStyle(2,c,a*.85).strokeCircle(x,y,43).strokeCircle(x,y,31);
+  for(let i=0;i<6;i++){
+   const q=i*Math.PI/3+(reduced?0:t*.6);
+   const px=x+Math.cos(q)*43,py=y+Math.sin(q)*43;
+   shape(g,c,[px,py-4,px+4,py,px,py+4,px-4,py],a*.8);
+  }
+  g.lineStyle(skill?7:4,c,a).lineBetween(x,y,x+Math.cos(aim)*range*.65,y+Math.sin(aim)*range*.65);
+ }else if(w==='staff'){
+  const px=x+Math.cos(aim)*30,py=y+Math.sin(aim)*30;
+  g.fillStyle(c,a*.13).fillCircle(px,py,skill?27:23);
+  g.lineStyle(2,c,a*.8).strokeCircle(px,py,skill?22:17);
+  gem(g,px,py,skill?12:8,c);
+ }else{
+  // Short visual trails, not new collision or attack indicators.
+  const len=w==='spear'?range:60,dx=Math.cos(aim),dy=Math.sin(aim);
+  const ex=x+dx*len,ey=y+dy*len,side=skill?8:5;
+  shape(g,c,[x-dy*side,y+dx*side,ex,ey,x+dy*side,y-dx*side],a*.25);
+  g.lineStyle(skill?5:3,c,a*.9).lineBetween(x,y,ex,ey);
+  g.lineStyle(1.5,core,a*.9).lineBetween(x+dx*8,y+dy*8,ex,ey);
+ }
+}
+function drawImpact(g:Phaser.GameObjects.Graphics,impact:Impact,time:number,reduced:boolean){
+ const t=Math.max(0,Math.min(1,(time-impact.at)/440)),a=(1-t)*.85;
+ const x=impact.x,y=impact.y-22,c=impact.color;
+ if(reduced){
+  g.lineStyle(2,c,a).strokeCircle(x,y,15);return;
+ }
+ const r=8+t*(impact.kind==='phase'?34:23);
+ g.lineStyle(2,c,a*.65).strokeCircle(x,y,r);
+ const count=impact.kind==='phase'?10:6;
+ for(let i=0;i<count;i++){
+  const q=i*Math.PI*2/count+(impact.id%7)*.31,dist=8+t*(25+(i%3)*6);
+  const dx=Math.cos(q),dy=Math.sin(q),px=x+dx*dist,py=y+dy*dist;
+  g.lineStyle(2,c,a).lineBetween(px,py,px+dx*(7*(1-t)+2),py+dy*(7*(1-t)+2));
+ }
+}
 class SpatialScene extends Phaser.Scene{
  private foeKey='';
  private arenaKey='';
  private floor!:Phaser.GameObjects.Image;
  private groundFx!:Phaser.GameObjects.Graphics;
  private hero!:ReturnType<typeof createHero>;private enemy!:Phaser.GameObjects.Graphics;private weapon!:Phaser.GameObjects.Graphics;private fx!:Phaser.GameObjects.Graphics;
+ private impacts:Impact[]=[];
+ private heroHitAt=-1000;private foeHitAt=-1000;
  private shown=0;private effect:SpatialEvent|undefined;private effectAt=0;private numbers:Phaser.GameObjects.Text[]=[];private aim=0;private lastWeapon:WeaponId|undefined;
  constructor(private readonly opt:Options){super('SpatialTraining');}
  create(){
@@ -214,24 +270,53 @@ class SpatialScene extends Phaser.Scene{
  e.setAlpha(s.enemyHp?1:.3);const size=s.dungeon?.room===3?1.35+(s.dungeon.phase-1)*.12:1;e.setScale(size*(this.opt.reduced?1:1+Math.sin(time*.006)*.025),size);
  for(const event of s.events)if(event.id>this.shown){
   if(event.kind==='attack'||event.kind==='skill'){this.effect=event;this.effectAt=time;if(event.tx!==undefined&&event.ty!==undefined)this.aim=Math.atan2(event.ty-event.y,event.tx-event.x);}
-  if(event.amount!==undefined){const n=this.add.text(event.x,event.y-56,'-'+event.amount,{fontFamily:'sans-serif',fontSize:'20px',color:event.kind==='enemy_hit'?'#ff9e9e':'#ffe7a3',stroke:'#182737',strokeThickness:3}).setOrigin(.5).setDepth(ARENA.height+40);this.numbers.push(n);if(this.numbers.length>12)this.numbers.shift()?.destroy();this.tweens.add({targets:n,y:n.y-(this.opt.reduced?0:24),alpha:0,duration:700,onComplete:()=>{this.numbers=this.numbers.filter(x=>x!==n);n.destroy();}});}
+  if(event.kind==='hit'||event.kind==='enemy_hit'||event.kind==='phase'||event.kind==='guard'){
+   const color=event.kind==='enemy_hit'?0xff9a9c:event.kind==='guard'?0xa7e5e3:event.kind==='phase'?(bossById(s.dungeon?.id)?.color??0xdac5ff):palette[s.weapon];
+   if(this.impacts.length>=8)this.impacts.shift();
+   this.impacts.push({x:event.x,y:event.y,id:event.id,kind:event.kind,at:time,color});
+   if(event.kind==='hit')this.foeHitAt=time;
+   if(event.kind==='enemy_hit')this.heroHitAt=time;
+  }
+  if(event.amount!==undefined){
+   if(this.numbers.length>=12){const old=this.numbers.shift();if(old){this.tweens.killTweensOf(old);old.destroy();}}
+   const n=this.add.text(event.x,event.y-56,'-'+event.amount,{fontFamily:'sans-serif',fontStyle:'bold',fontSize:'22px',color:event.kind==='enemy_hit'?'#ffb1b0':'#fff0bd',stroke:'#101522',strokeThickness:4}).setOrigin(.5).setDepth(ARENA.height+40);
+   this.numbers.push(n);
+   this.tweens.add({targets:n,y:n.y-(this.opt.reduced?0:26),alpha:0,duration:700,onComplete:()=>{this.numbers=this.numbers.filter(x=>x!==n);n.destroy();}});
+  }
   this.shown=event.id;
  }
  if(this.lastWeapon!==s.weapon){weaponArt(this.weapon,s.weapon);this.lastWeapon=s.weapon;}
  const age=time-this.effectAt,active=this.effect&&age<430,angle=active?this.aim:Math.atan2(e.y-p.y,e.x-p.x),swing=active&&!this.opt.reduced?Math.sin(age/430*Math.PI)*.65:0;
- this.weapon.setPosition(p.x+Math.cos(angle)*19,p.y-30+Math.sin(angle)*8).setRotation(angle+swing);
+ // Animate the upper body only. Root, target, camera, and hazard geometry are untouched.
+ const pose=active&&!this.opt.reduced?Math.sin(Math.max(0,age)/430*Math.PI):0;
+ this.hero.body.x=Math.cos(angle)*pose*4;
+ this.hero.body.rotation=this.opt.reduced?0:pose*.055*Math.cos(angle);
+ const heroHit=!this.opt.reduced&&time-this.heroHitAt<130;
+ const foeHit=!this.opt.reduced&&time-this.foeHitAt<130;
+ this.hero.body.setAlpha(heroHit?.8:1);
+ e.setAlpha(s.enemyHp?(foeHit?.78:1):.3);
+ this.weapon.setPosition(p.x+Math.cos(angle)*(19+pose*5),p.y-30+Math.sin(angle)*(8+pose*3)).setRotation(angle+swing);
  this.fx.clear();
  this.groundFx.clear();
  const z=s.dungeon?.hazard;if(z&&s.outcome==='active'){const c=0xff5555;this.groundFx.fillStyle(c,.23);this.groundFx.lineStyle(3,c,.95);if(z.pattern==='circle'){this.groundFx.fillCircle(z.x,z.y,z.r).strokeCircle(z.x,z.y,z.r);}else if(z.pattern==='ring'){this.groundFx.lineStyle(z.r*.52,c,.32).strokeCircle(z.x,z.y,z.r*.74);this.groundFx.lineStyle(3,c,.95).strokeCircle(z.x,z.y,z.r).strokeCircle(z.x,z.y,z.r*.48);}else{this.groundFx.fillRect(z.x-z.r*1.7,z.y-z.r*.23,z.r*3.4,z.r*.46).fillRect(z.x-z.r*.23,z.y-z.r*1.7,z.r*.46,z.r*3.4);this.groundFx.strokeRect(z.x-z.r*1.7,z.y-z.r*.23,z.r*3.4,z.r*.46).strokeRect(z.x-z.r*.23,z.y-z.r*1.7,z.r*.46,z.r*3.4);}}
- if(s.guardUntil>s.now&&s.outcome==='active')this.fx.lineStyle(3,0xb5f1eb,.8).strokeCircle(p.x,p.y-27,36);
- this.groundFx.lineStyle(2,0xe8f5d5,.85).strokeCircle(s.target.x,s.target.y,6);
- for(const shot of s.shots){const c=shot.owner==='enemy'?0xf6a879:palette[s.weapon];this.fx.lineStyle(shot.radius>9?5:3,c,.7).lineBetween(shot.x-shot.vx*.055,shot.y-shot.vy*.055-16,shot.x,shot.y-16);this.fx.fillStyle(c).fillCircle(shot.x,shot.y-16,Math.max(4,shot.radius*.6));}
- if(active&&this.effect){const v=this.effect,c=palette[s.weapon],a=this.opt.reduced ? .8 : 1-age/430;const x=v.x,y=v.y-25,range=spatialWeapons[s.weapon].range;this.fx.lineStyle(v.kind==='skill'?9:5,c,a);
- if(s.weapon==='sword'||s.weapon==='greatsword'||s.weapon==='dagger'){this.fx.beginPath().arc(x,y,s.weapon==='greatsword'?64:38,this.aim-1.1,this.aim+1.1,false).strokePath();if(s.weapon==='dagger')this.fx.beginPath().arc(x,y,28,this.aim-.9,this.aim+.9,false).strokePath();}
- else if(s.weapon==='spellblade'){this.fx.strokeCircle(x,y,43);this.fx.lineBetween(x,y,x+Math.cos(this.aim)*range*.65,y+Math.sin(this.aim)*range*.65);}
- else if(s.weapon==='staff'){this.fx.fillStyle(c,a*.45).fillCircle(x+Math.cos(this.aim)*30,y+Math.sin(this.aim)*30,20);}
- else{const len=s.weapon==='spear'?range:60;this.fx.lineBetween(x,y,x+Math.cos(this.aim)*len,y+Math.sin(this.aim)*len);}
+ if(s.guardUntil>s.now&&s.outcome==='active'){
+  this.fx.lineStyle(3,0xb5f1eb,.8).strokeCircle(p.x,p.y-27,36);
+  this.fx.lineStyle(1,0xd8f8ef,.55).strokeCircle(p.x,p.y-27,31);
  }
+ this.groundFx.lineStyle(2,0xe8f5d5,.85).strokeCircle(s.target.x,s.target.y,6);
+ for(const shot of s.shots){
+  const c=shot.owner==='enemy'?0xf6a879:palette[s.weapon],r=Math.max(4,shot.radius*.6),x=shot.x,y=shot.y-16;
+  if(!this.opt.reduced){
+   this.fx.lineStyle(r*1.7,c,.19).lineBetween(x-shot.vx*.055,y-shot.vy*.055,x,y);
+   this.fx.lineStyle(Math.max(2,r*.8),c,.76).lineBetween(x-shot.vx*.035,y-shot.vy*.035,x,y);
+  }
+  this.fx.fillStyle(c,.23).fillCircle(x,y,r+3);
+  this.fx.fillStyle(c).fillCircle(x,y,r);
+  this.fx.fillStyle(0xfff5df,.9).fillCircle(x,y,Math.max(1.5,r*.43));
+ }
+ if(active&&this.effect)combatTrail(this.fx,s.weapon,this.effect,this.aim,age,this.opt.reduced);
+ this.impacts=this.impacts.filter(v=>time-v.at<440);
+ for(const impact of this.impacts)drawImpact(this.fx,impact,time,this.opt.reduced);
  }
 }
 export function mountSpatial(parent:HTMLDivElement,options:Options){return new Phaser.Game({type:Phaser.CANVAS,parent,width:ARENA.width,height:ARENA.height,backgroundColor:'#111f2b',fps:{target:60,limit:30},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[new SpatialScene(options)]});}
