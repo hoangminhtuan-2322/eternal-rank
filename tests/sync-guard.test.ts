@@ -1,0 +1,19 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {BattleSyncGate,ReadFence} from '../apps/client/src/sync-guard.ts';
+test('initial read required and concurrent requests rejected',()=>{
+ const g=new BattleSyncGate();assert.equal(g.begin(true,0),false);assert.ok(g.begin(false,0));assert.equal(g.begin(false,0),false);g.finish('verified',0);assert.ok(g.begin(true,1));assert.equal(g.begin(true,1),false);assert.equal(g.begin(false,1),false);g.finish('verified',2);assert.ok(g.ready);
+});
+test('uncertain write requires a fresh read and cannot be replayed',()=>{
+ const g=new BattleSyncGate();g.begin(false,0);g.finish('verified',0);g.begin(true,1);g.finish('uncertain',2);assert.equal(g.ready,false);assert.equal(g.begin(true,10000,true),false);assert.equal(g.shouldPoll(false,true,1001),false);assert.equal(g.shouldPoll(false,true,1002),true);assert.ok(g.begin(false,1002));g.finish('verified',1003);assert.ok(g.begin(true,1004));
+});
+test('read failures back off with a cap, manual reads remain available',()=>{
+ const g=new BattleSyncGate();let now=0;for(const delay of [1000,2000,4000,8000,16000,16000]){assert.ok(g.begin(false,now,true));g.finish('uncertain',now);assert.equal(g.shouldPoll(true,true,now+delay-1),false);assert.equal(g.shouldPoll(true,true,now+delay),true);now+=delay;}
+ assert.equal(g.shouldPoll(true,false,now),false);assert.ok(g.begin(false,now,true));g.finish('verified',now);assert.equal(g.shouldPoll(false,true,now),false);
+});
+test('unauthorized halts automatic reads and writes until explicit verified read',()=>{
+ const g=new BattleSyncGate();g.begin(false,0);g.finish('unauthorized',1);assert.equal(g.shouldPoll(true,true,99999),false);assert.equal(g.begin(true,99999,true),false);assert.ok(g.begin(false,99999,true));g.finish('verified',100000);assert.ok(g.ready);
+});
+test('session read fence rejects stale reads after newer reads or mutations',()=>{
+ const f=new ReadFence(),a=f.begin(),b=f.begin();assert.equal(f.accepts(a),false);assert.ok(f.accepts(b));f.invalidate();assert.equal(f.accepts(b),false);const c=f.begin();assert.ok(f.accepts(c));
+});
