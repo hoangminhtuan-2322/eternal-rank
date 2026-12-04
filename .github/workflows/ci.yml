@@ -54,6 +54,18 @@ jobs:
           done
       - run: npm run check
       - run: npm run test:db
+      - name: Private beta capacity and recovery rehearsal
+        timeout-minutes: 3
+        env:
+          ER_PG_SERVICE: ${{ job.services.postgres.id }}
+        run: |
+          node --experimental-strip-types tests/beta/rehearsal.ts prepare
+          umask 077
+          archive="$(mktemp)"
+          trap 'rm -f "$archive"' EXIT
+          docker exec "$ER_PG_SERVICE" pg_dump -U er_ci_owner -Fc eternal_beta > "$archive"
+          docker exec -i "$ER_PG_SERVICE" pg_restore -U er_ci_owner --single-transaction --exit-on-error -d eternal_beta_restore < "$archive"
+          node --experimental-strip-types tests/beta/rehearsal.ts verify
       - name: Prepare isolated browser database
         run: |
           node --input-type=module -e 'import pg from "pg"; const p=new pg.Pool({connectionString:process.env.ER_TEST_OWNER_URL});await p.query("CREATE DATABASE eternal_browser");await p.end()'
