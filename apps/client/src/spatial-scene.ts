@@ -385,7 +385,8 @@ class SpatialScene extends Phaser.Scene{
    .setDisplaySize(size,size).setAlpha((1-t)*(this.opt.reduced?.34:.9));
  }
  update(time:number,dt:number){const s=this.opt.read(),p=this.hero.root;
- if(s!==this.snapshot){this.snapshot=s;this.snapshotAt=time;}
+ const snapshotChanged=s!==this.snapshot;
+ if(snapshotChanged){this.snapshot=s;this.snapshotAt=time;}
  const arenaKey=s.dungeon?.id??'';
  if(arenaKey!==this.arenaKey){
   const previousTexture=this.floor.texture.key;
@@ -427,7 +428,7 @@ class SpatialScene extends Phaser.Scene{
     .setTint(bossById(s.dungeon?.id)?.color??0xdac5ff);
   }
  }
- for(const event of s.events)if(event.id>this.shown){
+ if(snapshotChanged)for(const event of s.events)if(event.id>this.shown){
   if(event.kind==='room')this.dodgePose=undefined;
   if(event.kind==='dodge'&&event.tx!==undefined&&event.ty!==undefined&&s.now-event.at<550){
    this.dodgePose={event,at:time,x:p.x,y:p.y};
@@ -500,11 +501,13 @@ class SpatialScene extends Phaser.Scene{
   if(z.pattern==='ring')this.fx.strokeCircle(z.x,z.y,z.r*.48+3);
  }
  // Rebuild ground graphics only when the authoritative hazard or target changes.
+ if(snapshotChanged||!this.groundKey){
  const groundKey=JSON.stringify([z?.pattern,z?.x,z?.y,z?.r,s.target.x,s.target.y]);
  if(groundKey!==this.groundKey){
   this.groundKey=groundKey;this.groundFx.clear();
   if(z){const c=0xff5555;this.groundFx.fillStyle(c,.23);this.groundFx.lineStyle(3,c,.95);if(z.pattern==='circle'){this.groundFx.fillCircle(z.x,z.y,z.r).strokeCircle(z.x,z.y,z.r);}else if(z.pattern==='ring'){this.groundFx.lineStyle(z.r*.52,c,.32).strokeCircle(z.x,z.y,z.r*.74);this.groundFx.lineStyle(3,c,.95).strokeCircle(z.x,z.y,z.r).strokeCircle(z.x,z.y,z.r*.48);}else{this.groundFx.fillRect(z.x-z.r*1.7,z.y-z.r*.23,z.r*3.4,z.r*.46).fillRect(z.x-z.r*.23,z.y-z.r*1.7,z.r*.46,z.r*3.4);this.groundFx.strokeRect(z.x-z.r*1.7,z.y-z.r*.23,z.r*3.4,z.r*.46).strokeRect(z.x-z.r*.23,z.y-z.r*1.7,z.r*.46,z.r*3.4);}}
   this.groundFx.lineStyle(2,0xe8f5d5,.85).strokeCircle(s.target.x,s.target.y,6);
+ }
  }
  if(s.guardUntil>s.now&&s.outcome==='active'){
   this.fx.lineStyle(3,0xb5f1eb,.8).strokeCircle(p.x,p.y-27,36);
