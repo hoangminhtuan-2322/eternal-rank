@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type KeyboardEvent,type PointerEvent} from 'react';
 import type {Locale} from '../../../packages/shared/src/config.ts';
 import {WORLD,VIEW,obstacles,keyDirection,parseSettings,type GraphicsSettings,type Direction,type HeroClass,type Point} from '../../../packages/game-core/src/exploration.ts';
-import type {Telemetry} from './genesis.ts';
+import type {Telemetry,Atmosphere} from './genesis.ts';
 import {loadGraphicsSettings,saveGraphicsSettings} from './graphics-settings.ts';
 export type Avatar={id:string;name:string;class_id:string;level:number;exp:string;gold:string};
 const strings={
@@ -14,6 +14,42 @@ const validClass=(v:string):HeroClass=>v==='ranger'||v==='elementalist'?v:'berse
 export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|null}){
  const t=strings[locale];
  const [settings,setSettings]=useState(loadGraphicsSettings);
+ const [atmosphere,setAtmosphere]=useState<Atmosphere>({light:'cycle',weather:'clear'});
+ const atmosphereRef=useRef(atmosphere);atmosphereRef.current=atmosphere;
+ const audioRef=useRef<AudioContext|null>(null);
+ const [sound,setSound]=useState(false),[audioFailed,setAudioFailed]=useState(false);
+ const vi=locale==='vi';
+ function stopAmbience(){
+  const ctx=audioRef.current;audioRef.current=null;
+  if(ctx&&ctx.state!=='closed')void ctx.close().catch(()=>{});
+ }
+ async function toggleAmbience(){
+  if(audioRef.current){stopAmbience();setSound(false);return;}
+  setAudioFailed(false);
+  let ctx:AudioContext|undefined;
+  try{
+   // Only a direct user gesture can start sound. Original quiet synthesized ambient chord.
+   ctx=new AudioContext();audioRef.current=ctx;
+   const master=ctx.createGain();master.gain.value=0.035;
+   const filter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=440;
+   master.connect(filter);filter.connect(ctx.destination);
+   for(const [frequency,volume] of [[110,.6],[164.81,.22],[220,.12]]){
+    const voice=ctx.createOscillator(),gain=ctx.createGain();
+    voice.type='sine';voice.frequency.value=frequency;gain.gain.value=volume;
+    voice.connect(gain);gain.connect(master);voice.start();
+   }
+   await ctx.resume();
+   if(audioRef.current===ctx)setSound(true);
+  }catch{
+   if(ctx&&audioRef.current===ctx){stopAmbience();setSound(false);setAudioFailed(true);}
+   else if(!ctx){setSound(false);setAudioFailed(true);}
+  }
+ }
+ useEffect(()=>{
+  const hidden=()=>{if(document.hidden){stopAmbience();setSound(false);}};
+  document.addEventListener('visibilitychange',hidden);
+  return()=>{document.removeEventListener('visibilitychange',hidden);stopAmbience();};
+ },[]);
  const [previewClass,setPreviewClass]=useState<HeroClass>('berserker');
  const kind=avatar?validClass(avatar.class_id):previewClass;
  const [generation,setGeneration]=useState(0);
@@ -43,7 +79,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
   const timeout=window.setTimeout(()=>{if(!disposed)setStatus('unavailable');},12000);
   import('./genesis.ts').then(({mountGenesis})=>{
    if(disposed)return;
-   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,onFrame:value=>{
+   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,atmosphere:()=>atmosphereRef.current,onFrame:value=>{
     if(disposed)return;
     const previous=previousFrame.current;
     if(value.x!==previous.x||value.y!==previous.y)position.current={x:value.x,y:value.y};
@@ -87,6 +123,19 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
   </div>
   <div className="worldBottom"><div className="slotPanel"><span className="eyebrow">{t.skills}</span><div className="slotRow">{['1','2','3','4','R'].map(n=><span key={n} aria-label={t.empty+' '+n}>{n}<small>◇</small></span>)}</div></div><div className="slotPanel"><span className="eyebrow">{t.slots}</span><div className="slotRow gear"><span>{t.main}<small>{visualWeapon}</small></span><span>{t.off}<small>{t.empty}</small></span><span>{t.armor}<small>{t.empty}</small></span></div></div></div>
   <details className="worldSettings"><summary>{t.settings}</summary><div className="settingGrid"><label className="worldField">{t.fps}<select aria-label={t.fps} value={settings.fps} onChange={e=>setSettings(s=>parseSettings({...s,fps:Number(e.target.value)}))}><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="120">120 FPS</option><option value="0">{t.auto}</option></select></label><label className="worldField">{t.quality}<select aria-label={t.quality} value={settings.quality} onChange={e=>setSettings(s=>parseSettings({...s,quality:e.target.value}))}><option value="high">{t.high}</option><option value="low">{t.low}</option></select></label><label className="motionToggle"><input type="checkbox" checked={settings.reduced} onChange={e=>setSettings(s=>({...s,reduced:e.target.checked}))}/>{t.reduced}</label></div></details>
+  <details className="worldSettings"><summary>{vi?'Không khí thế giới':'World atmosphere'}</summary>
+   <div className="settingGrid">
+    <label className="worldField">{vi?'Ánh sáng':'Lighting'}<select aria-label={vi?'Ánh sáng':'Lighting'} value={atmosphere.light} onChange={e=>{const value=e.target.value;setAtmosphere(a=>({...a,light:value==='day'||value==='night'?value:'cycle'}));}}>
+     <option value="cycle">{vi?'Chu kỳ ngày đêm':'Day/night cycle'}</option><option value="day">{vi?'Ban ngày':'Day'}</option><option value="night">{vi?'Ban đêm':'Night'}</option>
+    </select></label>
+    <label className="worldField">{vi?'Thời tiết':'Weather'}<select aria-label={vi?'Thời tiết':'Weather'} value={atmosphere.weather} onChange={e=>{const value=e.target.value;setAtmosphere(a=>({...a,weather:value==='mist'||value==='rain'?value:'clear'}));}}>
+     <option value="clear">{vi?'Quang đãng':'Clear'}</option><option value="mist">{vi?'Sương mù':'Mist'}</option><option value="rain">{vi?'Mưa':'Rain'}</option>
+    </select></label>
+    <button type="button" aria-pressed={sound} onClick={()=>void toggleAmbience()}>{sound?(vi?'Tắt âm nền':'Mute ambience'):(vi?'Bật âm nền':'Enable ambience')}</button>
+   </div>
+   <p className="localNotice">{vi?'Hiệu ứng cục bộ, không ảnh hưởng chiến đấu. Chế độ tiết kiệm và giảm chuyển động bỏ hạt mưa động. Âm nền mặc định tắt.':'Local visual effects only. Economy and reduced-motion modes omit animated rain. Ambience is off by default.'}</p>
+   {audioFailed&&<p className="accountError" role="status">{vi?'Thiết bị không hỗ trợ âm nền.':'Ambience is unavailable on this device.'}</p>}
+  </details>
   <p className="localNotice">{t.local}</p>
  </section>;
 }
