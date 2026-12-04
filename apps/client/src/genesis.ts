@@ -4,8 +4,9 @@ import {drawTerrain,drawProp,createHero} from './world-art.ts';
 import {preloadSceneArtwork} from './scene-materials.ts';
 import {smoothMotion} from './visual-motion.ts';
 import {lightingProfile} from './environment-light.ts';
-import {weatherClock,weatherProfile,rainDrop,fogBand} from './environment-weather.ts';
+import {weatherClock,weatherProfile,rainDrop,rainFrame,fogBand} from './environment-weather.ts';
 import {MOTE_COUNT,ENVIRONMENT_INTERVAL,inView,treeSway,motePose,reflectionPulse} from './environment-motion.ts';
+import {atmosphereInterval,VisibleFps} from './render-budget.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
 export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;onFrame:(value:Telemetry)=>void;onReady:()=>void;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
@@ -27,9 +28,9 @@ class GenesisScene extends Phaser.Scene{
  private lastReport=-1000;
  private gait=0;
  private walkBlend=0;
- private frames=0;
- private sampleStart=0;
- private measuredFps=0;
+ private readonly fpsSample=new VisibleFps();
+ private wasVisible=true;
+ private reportedMoving=false;
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
  preload(){preloadSceneArtwork(this,this.options.kind);}
  create(){
@@ -75,16 +76,13 @@ class GenesisScene extends Phaser.Scene{
   this.game.events.once(Phaser.Core.Events.POST_RENDER,this.options.onReady);
  }
  // Screen-space decoration only: no changes to world coordinates or collision.
- private paintAtmosphere(time:number,delta:number){
+ private paintAtmosphere(time:number,delta:number,visible:boolean){
   const v=this.options.atmosphere?.()??{light:'cycle',weather:'clear'};
   const reduced=this.options.settings.reduced,low=this.options.settings.quality==='low';
-  const visible=this.options.decorationsVisible?.()!==false;
   this.atmosphereTime=weatherClock(this.atmosphereTime,delta,visible,reduced);
-  const animated=!reduced&&visible&&(!low||v.light==='cycle');
-  const rainAnimated=animated&&!low&&v.weather==='rain';
   const key=v.light+'/'+v.weather+'/'+low+'/'+reduced+'/'+visible;
-  const interval=!animated?Infinity:rainAnimated?50:!low&&v.weather==='mist'?100:500;
-  if(key===this.atmosphereKey&&(time-this.lastAtmosphere<interval||v.light!=='cycle'&&!rainAnimated&&(v.weather!=='mist'||low||!animated)))return;
+  const interval=atmosphereInterval(v.light,v.weather,visible,reduced,low);
+  if(key===this.atmosphereKey&&time-this.lastAtmosphere<interval)return;
   const weather=weatherProfile(v.weather,this.atmosphereTime,visible,reduced,low);
   this.appliedAtmosphere=v;
   this.rain=weather.rainCount;
@@ -112,15 +110,19 @@ class GenesisScene extends Phaser.Scene{
    g.fillStyle(0xd5e1ed,alpha*.20).fillEllipse(band.x,band.y,band.width*.8,band.height*.34);
   }
   // Two depth layers, same total particle budget as the earlier build.
-  for(let i=0;i<weather.rainCount;i++){
-   const d=rainDrop(i,w,h,this.atmosphereTime,weather.wind,weather.intensity);
-   g.lineStyle(d.width, i<24?0xb2c8df:0xe1ebf7,d.alpha)
-    .lineBetween(d.x,d.y,d.x+d.dx,d.y+d.dy);
+  if(weather.rainCount){
+   const frame=rainFrame(this.atmosphereTime);
+   for(let i=0;i<weather.rainCount;i++){
+    const d=rainDrop(i,w,h,this.atmosphereTime,weather.wind,weather.intensity,frame);
+    // All drops within a depth layer share the same width and alpha.
+    if(i===0||i===24)g.lineStyle(d.width,i<24?0xb2c8df:0xe1ebf7,d.alpha);
+    g.lineBetween(d.x,d.y,d.x+d.dx,d.y+d.dy);
+   }
   }
  }
  // Decorative motion shares the paused local clock and never changes gameplay coordinates.
- private updateEnvironment(time:number){
-  if(this.options.settings.reduced||this.options.settings.quality==='low'||this.options.decorationsVisible?.()===false)return;
+ private updateEnvironment(time:number,visible:boolean){
+  if(this.options.settings.reduced||this.options.settings.quality==='low'||!visible)return;
   if(time-this.lastMotes<ENVIRONMENT_INTERVAL)return;
   this.lastMotes=time;
   const camera=this.cameras.main,{width,height}=VIEW,sx=camera.scrollX,sy=camera.scrollY;
@@ -145,20 +147,26 @@ class GenesisScene extends Phaser.Scene{
   const dx=next.x-this.position.x,dy=next.y-this.position.y,moving=Math.abs(dx)+Math.abs(dy)>.001;
   this.position=next;if(moving)this.hero.root.setPosition(next.x,next.y).setDepth(next.y);
   if(dx!==0)this.hero.body.scaleX=dx<0?-1:1;
-  const animate=!this.options.settings.reduced;
-  const frame=Math.min(delta,50);
-  this.walkBlend=smoothMotion(this.walkBlend,moving?1:0,frame,84);
-  if(animate)this.gait+=frame*(.009+.008*this.walkBlend);
-  const stride=Math.sin(this.gait);
-  this.hero.setStride(animate?stride*.39*this.walkBlend:0);
-  this.hero.body.y=animate?Phaser.Math.Linear(Math.sin(time*.003)*1.2,-Math.abs(stride)*3.8,this.walkBlend):0;
-  this.paintAtmosphere(time,delta);
-  this.updateEnvironment(time);
-  if(!this.sampleStart)this.sampleStart=time;
-  this.frames++;if(time-this.sampleStart>=1000){this.measuredFps=Math.round(this.frames*1000/(time-this.sampleStart));this.frames=0;this.sampleStart=time;}
-  if(time-this.lastReport>=160){
+  const visible=this.options.decorationsVisible?.()!==false;
+  const visibilityChanged=visible!==this.wasVisible;
+  this.wasVisible=visible;
+  // Local movement remains responsive even if mobile controls are outside the canvas.
+  if(visible||moving||visibilityChanged||this.reportedMoving){
+   const animate=!this.options.settings.reduced;
+   const frame=Math.min(delta,50);
+   this.walkBlend=smoothMotion(this.walkBlend,moving?1:0,frame,84);
+   if(animate)this.gait+=frame*(.009+.008*this.walkBlend);
+   const stride=Math.sin(this.gait);
+   this.hero.setStride(animate?stride*.39*this.walkBlend:0);
+   this.hero.body.y=animate?Phaser.Math.Linear(Math.sin(time*.003)*1.2,-Math.abs(stride)*3.8,this.walkBlend):0;
+  }
+  this.paintAtmosphere(time,delta,visible);
+  this.updateEnvironment(time,visible);
+  const measuredFps=this.fpsSample.sample(time,visible);
+  if(visibilityChanged||moving!==this.reportedMoving||((visible||moving)&&time-this.lastReport>=160)){
+   this.reportedMoving=moving;
    this.lastReport=time;const camera=this.cameras.main;
-   this.options.onFrame({x:Math.round(next.x*10)/10,y:Math.round(next.y*10)/10,cameraX:Math.round(camera.scrollX),cameraY:Math.round(camera.scrollY),fps:this.measuredFps,moving,particles:this.motes.length,renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas',rain:this.rain,lighting:this.appliedAtmosphere.light,weather:this.appliedAtmosphere.weather});
+   this.options.onFrame({x:Math.round(next.x*10)/10,y:Math.round(next.y*10)/10,cameraX:Math.round(camera.scrollX),cameraY:Math.round(camera.scrollY),fps:measuredFps,moving,particles:this.motes.length,renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas',rain:this.rain,lighting:this.appliedAtmosphere.light,weather:this.appliedAtmosphere.weather});
   }
  }
 }
