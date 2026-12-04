@@ -2,11 +2,17 @@ import Phaser from 'phaser';
 import {WORLD,VIEW,obstacles,move,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas'};
-export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;onFrame:(value:Telemetry)=>void;onReady:()=>void};
+export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
+export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;onFrame:(value:Telemetry)=>void;onReady:()=>void;atmosphere?:()=>Atmosphere};
 class GenesisScene extends Phaser.Scene{
  private hero!:ReturnType<typeof createHero>;
  private motes:Phaser.GameObjects.Arc[]=[];
  private position:Point;
+ private atmosphereLayer!:Phaser.GameObjects.Graphics;
+ private lastAtmosphere=-1000;
+ private atmosphereTime=0;
+ private atmosphereKey='';
+ private readonly drops=Array.from({length:42},(_,i)=>({x:(i*137+31)%VIEW.width,y:(i*83+17)%VIEW.height,speed:170+(i%5)*24}));
  private lastReport=-1000;
  private gait=0;
  private frames=0;
@@ -25,7 +31,37 @@ class GenesisScene extends Phaser.Scene{
     this.motes.push(this.add.circle(x,y,1.5+i%3*.4,i%2?0xc5f6b7:0xf7e1a1,.65).setDepth(3000));
    }
   }
+  this.atmosphereLayer=this.add.graphics().setScrollFactor(0).setDepth(4000);
   this.game.events.once(Phaser.Core.Events.POST_RENDER,this.options.onReady);
+ }
+ // Screen-space decoration only: no changes to world coordinates or collision.
+ private paintAtmosphere(time:number,delta:number){
+  const v=this.options.atmosphere?.()??{light:'cycle',weather:'clear'};
+  const reduced=this.options.settings.reduced,low=this.options.settings.quality==='low';
+  if(!reduced)this.atmosphereTime+=Math.min(100,Math.max(0,delta));
+  const key=v.light+'/'+v.weather+'/'+low+'/'+reduced;
+  if(key===this.atmosphereKey&&(reduced||time-this.lastAtmosphere<(low?250:50)))return;
+  this.lastAtmosphere=time;this.atmosphereKey=key;
+  const g=this.atmosphereLayer;g.clear();
+  const {width:w,height:h}=VIEW;
+  const night=v.light==='night'?1:v.light==='day'?0:reduced?.5:(1-Math.cos(this.atmosphereTime/240000*Math.PI*2))*.5;
+  g.fillStyle(0x302654,.03+night*.13).fillRect(0,0,w,h);
+  g.fillStyle(0xe2b781,(1-night)*.065).fillRect(0,0,w,h);
+  if(v.weather==='mist'||v.weather==='rain'){
+   // A handful of broad translucent bands; no filter or new texture.
+   for(let i=0;i<3;i++){
+    const drift=reduced||low?0:Math.sin(this.atmosphereTime*.00025+i)*35;
+    g.fillStyle(0xc9d6e6,v.weather==='mist'?.026:.018).fillEllipse(w/2+drift,90+i*142,w*1.35,110);
+   }
+  }
+  if(v.weather==='rain'&&!low&&!reduced){
+   const seconds=this.atmosphereTime/1000;
+   g.lineStyle(1,0xc8d9ed,.32);
+   for(const d of this.drops){
+    const x=((d.x-seconds*46)%w+w)%w,y=(d.y+seconds*d.speed)%h;
+    g.lineBetween(x,y,x-6,y+17);
+   }
+  }
  }
  update(time:number,delta:number){
   const next=move(this.position,this.options.input(),delta);
@@ -37,6 +73,7 @@ class GenesisScene extends Phaser.Scene{
   const swing=Math.sin(this.gait)*.35;this.hero.left.rotation=swing;this.hero.right.rotation=-swing;
   this.hero.body.y=animate?(moving?-Math.abs(Math.sin(this.gait))*3:Math.sin(time*.003)*1.2):0;
   for(let i=0;i<this.motes.length;i++){const m=this.motes[i];m.y=80+(i*173)%940+Math.sin(time*.001+i)*9;m.alpha=.4+Math.sin(time*.002+i)*.25;}
+  this.paintAtmosphere(time,delta);
   if(!this.sampleStart)this.sampleStart=time;
   this.frames++;if(time-this.sampleStart>=1000){this.measuredFps=Math.round(this.frames*1000/(time-this.sampleStart));this.frames=0;this.sampleStart=time;}
   if(time-this.lastReport>=160){
