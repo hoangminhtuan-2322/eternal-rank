@@ -18,7 +18,8 @@ export function drawProp(scene:Phaser.Scene,o:typeof obstacles[number]){
   const art=scene.add.image(o.x,o.y,painted).setOrigin(.5,.94).setDepth(o.y);
   const height={tree:145,pillar:110,crystal:83,shrine:117}[o.kind];
   art.setScale(Math.min(height/art.height,o.r*2.58/art.width));
-  return;
+  // Only the painted tree sprite may sway; its separate ground shadow stays fixed.
+  return o.kind==='tree'?art:undefined;
  }
  const key='origin-prop-'+o.kind+'-'+o.r;
  if(scene.textures.exists(key)){scene.add.image(o.x,o.y,key).setOrigin(.5,176/208).setDepth(o.y);return;}
