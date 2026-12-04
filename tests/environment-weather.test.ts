@@ -32,3 +32,12 @@ test('fog depth varies by layer and reduced motion stays still',()=>{
  assert.deepEqual(fogBand(2,800,480,0,40,false),fogBand(2,800,480,9000,40,false));
  assert.notDeepEqual(fogBand(2,800,480,0,40,true),fogBand(2,800,480,9000,40,true));
 });
+test('wind drift is continuous after a long session and across cycle boundaries',()=>{
+ for(const index of [0,24])for(const t of [59950,60000,3599950,3600000,86400000]){
+  const a=weatherProfile('rain',t,true,false,false),b=weatherProfile('rain',t+50,true,false,false);
+  const x=rainDrop(index,800,480,t,a.wind,a.intensity).x;
+  const y=rainDrop(index,800,480,t+50,b.wind,b.intensity).x;
+  const travelled=(x-y+800)%800;
+  assert.ok(travelled>=.69&&travelled<=3.65);
+ }
+});
