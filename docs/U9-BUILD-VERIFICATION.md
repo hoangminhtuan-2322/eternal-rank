@@ -1,0 +1,19 @@
+# U9 — Build and release verification (blocked pending budget)
+
+Base: U8 9a5d3d753ff8322b8cfd942734256614b2fa20f1.
+Scope: release pipeline only, no gameplay, data, server or runtime changes.
+
+## Verified in this increment
+- Re-ran all 53 U1–U8 local tests with Node 22.16.0: 53 pass, 0 fail, 0 skip. TypeScript 5.8.3 strict check of ten independent modules: passed. Local Git blob hashes of all 22 files agree with previously verified U8 hashes; U9 changes no tested source files.
+- Local npm cache empty. DNS check for registry.npmjs.org failed and github.com timed out. No Electron Windows ZIP, rcedit or Wine found in inspected local paths. No full build or dependency audit possible here.
+- Found that standalone desktop workflow could publish an artifact independently of full integration CI. Converted it to a reusable workflow and added a portable job with needs: check, exact U9 branch and explicit [u9-free-build-approved] push marker. The caller and callee use the same commit. No independent desktop push/dispatch trigger remains.
+- Eight static workflow assertions passed: original check job unchanged; desktop steps unchanged; needs check; same-commit local workflow reference; branch and marker conditions; no standalone trigger; explicit boolean input; only workflow files changed before this record. Not an Actions execution or YAML/actionlint validation.
+
+## Remaining gates
+- [ ] Owner verifies remaining included Actions compute and artifact allowance and hard stop against paid overage. GitHub connector exposes no billing/quota read. The marker is only authorization, not a billing guard.
+- [ ] Only after verification, trigger one approved U9 push without [skip ci]. General Linux check timeout 12 minutes; Windows packaging timeout 10 minutes; artifact retention one day. Account for other account usage and actual plan, not merely these job timeouts.
+- [ ] Full dependency install, audit, build, existing tests, disposable PostgreSQL recovery, browser/HTTP checks. Only on success does portable job run.
+- [ ] Actual Windows offline launch, embedded icon inspection, checksum, retained downloadable artifact, Windows real-device performance and signed/unsigned executable behavior.
+- [ ] Live deployment/schema compatibility, multi-device sync, authorized release and rollback (not part of this increment). Desktop remains a shell for currently deployed game, requires Internet; local U9 code is not automatically deployed.
+
+Release status: BLOCKED. No EXE generated, no source archive offered, no CI trigger, merge, deploy, production database migration or paid resource creation. All earlier U8 gates remain open.
