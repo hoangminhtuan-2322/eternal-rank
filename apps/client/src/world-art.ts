@@ -220,7 +220,7 @@ export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true){
     body.add(weapon);
    }
   }
-  return {root,body,setStride:(stride:number)=>{art.rotation=stride*.12;}};
+  return {root,body,setStride:(stride:number)=>{art.rotation=stride*.20;art.scaleY=art.scaleX*(1-Math.abs(stride)*.065);}};
  }
  const leg=(x:number)=>{
   const g=scene.add.graphics({x,y:-25});

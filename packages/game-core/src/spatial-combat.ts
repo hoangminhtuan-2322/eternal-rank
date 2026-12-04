@@ -4,22 +4,23 @@ import {towerFloor} from './quest-tower.ts';
 import {ATTACK_MS,COMBAT_DURATION} from './active-combat.ts';
 import type {HeroClass,Point} from './exploration.ts';
 export const ARENA={width:800,height:480,margin:28,step:50,playerSpeed:155} as const;
+export const DODGE={distance:108,cooldown:3500,recovery:240} as const;
 export const pillars=[{x:400,y:128,r:28},{x:400,y:352,r:28}] as const;
 const armor={berserker:{armor:8,resist:3},ranger:{armor:4,resist:5},elementalist:{armor:3,resist:9}} as const;
 const ai={training_slime:{speed:75,range:52,interval:1500},training_wolf:{speed:122,range:58,interval:850},training_sentinel:{speed:64,range:220,interval:1600}} as const;
 export const spatialWeapons:Record<WeaponId,{range:number;speed:number;radius:number;effect:string}>={sword:{range:78,speed:0,radius:26,effect:'arc'},greatsword:{range:100,speed:0,radius:39,effect:'cleave'},dagger:{range:59,speed:0,radius:18,effect:'double'},spear:{range:148,speed:0,radius:15,effect:'thrust'},bow:{range:360,speed:420,radius:6,effect:'arrow'},crossbow:{range:325,speed:620,radius:5,effect:'bolt'},staff:{range:340,speed:285,radius:13,effect:'orb'},spellblade:{range:128,speed:0,radius:33,effect:'rune'}};
-export type SpatialCommand={kind:'move'|'attack'|'skill';x:number;y:number}|{kind:'guard'};
-export type SpatialEvent={id:number;kind:'attack'|'skill'|'hit'|'enemy_hit'|'enemy_shot'|'miss'|'guard'|'victory'|'defeat'|'draw'|'abandon'|'room'|'phase'|'warning'|'blast';x:number;y:number;at:number;amount?:number;tx?:number;ty?:number};
+export type SpatialCommand={kind:'move'|'attack'|'skill'|'dodge';x:number;y:number}|{kind:'guard'};
+export type SpatialEvent={id:number;kind:'attack'|'skill'|'dodge'|'hit'|'enemy_hit'|'enemy_shot'|'miss'|'guard'|'victory'|'defeat'|'draw'|'abandon'|'room'|'phase'|'warning'|'blast';x:number;y:number;at:number;amount?:number;tx?:number;ty?:number};
 export type Shot={id:number;owner:'hero'|'enemy';x:number;y:number;vx:number;vy:number;remaining:number;radius:number;power:number};
 export type CombatBonuses={hp:number;mana:number;attack:number;skill:number;armor:number;resist:number};
 export type DungeonState={id:BossId;room:1|2|3;phase:number;nextHazardAt:number;hazard?:{x:number;y:number;r:number;pattern:BossPattern;at:number;power:number}};
-export type SpatialState={tower?:{floor:number;startedAt:number};loot?:boolean;dungeon?:DungeonState;bonuses?:CombatBonuses;usedSkill?:boolean;kind:HeroClass;weapon:WeaponId;enemy:EnemyId;player:Point;target:Point;foe:Point;hp:number;maxHp:number;mana:number;maxMana:number;enemyHp:number;enemyMaxHp:number;outcome:'active'|'victory'|'defeat'|'draw'|'abandoned';seq:number;now:number;simAt:number;deadline:number;nextActionAt:number;skillReadyAt:number;guardUntil:number;enemyReadyAt:number;manaAt:number;eventId:number;shotId:number;events:SpatialEvent[];shots:Shot[]};
+export type SpatialState={tower?:{floor:number;startedAt:number};loot?:boolean;dungeon?:DungeonState;bonuses?:CombatBonuses;usedSkill?:boolean;kind:HeroClass;weapon:WeaponId;enemy:EnemyId;player:Point;target:Point;foe:Point;hp:number;maxHp:number;mana:number;maxMana:number;enemyHp:number;enemyMaxHp:number;outcome:'active'|'victory'|'defeat'|'draw'|'abandoned';seq:number;now:number;simAt:number;deadline:number;nextActionAt:number;skillReadyAt:number;guardUntil:number;dodgeReadyAt?:number;enemyReadyAt:number;manaAt:number;eventId:number;shotId:number;events:SpatialEvent[];shots:Shot[]};
 export function validPoint(p:unknown):p is Point{if(!p||typeof p!=='object')return false;const v=p as Point;return Number.isFinite(v.x)&&Number.isFinite(v.y)&&v.x>=0&&v.x<=ARENA.width&&v.y>=0&&v.y<=ARENA.height;}
 export function parseCommand(v:unknown):SpatialCommand|null{
  if(!v||typeof v!=='object'||Array.isArray(v))return null;
  const c=v as Record<string,unknown>,kind=c.kind,x=c.x,y=c.y;
  if(kind==='guard'&&Object.keys(c).length===1)return {kind};
- if((kind==='move'||kind==='attack'||kind==='skill')&&Object.keys(c).length===3&&Object.hasOwn(c,'x')&&Object.hasOwn(c,'y')&&typeof x==='number'&&typeof y==='number'&&validPoint({x,y}))return {kind,x,y};
+ if((kind==='move'||kind==='attack'||kind==='skill'||kind==='dodge')&&Object.keys(c).length===3&&Object.hasOwn(c,'x')&&Object.hasOwn(c,'y')&&typeof x==='number'&&typeof y==='number'&&validPoint({x,y}))return {kind,x,y};
  return null;
 }
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -31,12 +32,23 @@ export function segmentCircle(a:Point,b:Point,c:Point,r:number):number|null{
  if(d<0)return null;const t=(-l-Math.sqrt(d))/(2*k);return t>=0&&t<=1?t:null;
 }
 function walk(p:Point,target:Point,speed:number):Point{const d=dist(p,target);if(d<.001)return {...p};const k=Math.min(1,speed/d),v=clamp({x:p.x+(target.x-p.x)*k,y:p.y+(target.y-p.y)*k});const free=(q:Point)=>pillars.every(o=>dist(q,o)>=o.r+15);if(free(v))return v;const x={x:v.x,y:p.y},y={x:p.x,y:v.y};return free(x)&&dist(x,p)>.001?x:free(y)?y:{...p};}
+function dodgeDestination(from:Point,aim:Point):Point{
+ const length=dist(from,aim);
+ if(length<1)return from;
+ const scale=Math.min(1,DODGE.distance/length);
+ const endpoint=clamp({x:from.x+(aim.x-from.x)*scale,y:from.y+(aim.y-from.y)*scale});
+ const travel=dist(from,endpoint);
+ if(travel<1)return from;
+ const hit=Math.min(...pillars.map(pillar=>segmentCircle(from,endpoint,pillar,pillar.r+14.999)??1));
+ const fraction=hit>=1?1:Math.max(0,hit-1/travel);
+ return {x:from.x+(endpoint.x-from.x)*fraction,y:from.y+(endpoint.y-from.y)*fraction};
+}
 function copy(s:SpatialState):SpatialState{return {...s,...(s.dungeon?{dungeon:{...s.dungeon,hazard:s.dungeon.hazard?{...s.dungeon.hazard}:undefined}}:{}),player:{...s.player},foe:{...s.foe},target:{...s.target},shots:s.shots.map(p=>({...p})),events:[...s.events]};}
 function ev(s:SpatialState,kind:SpatialEvent['kind'],p:Point,at:number,amount?:number,target?:Point){s.events=[...s.events,{id:++s.eventId,kind,x:p.x,y:p.y,at,...(amount===undefined?{}:{amount}),...(target?{tx:target.x,ty:target.y}:{})}].slice(-24);}
 function end(s:SpatialState,result:SpatialState['outcome'],at:number){s.outcome=result;s.shots=[];if(s.dungeon)delete s.dungeon.hazard;ev(s,result==='abandoned'?'abandon':result as 'victory'|'defeat'|'draw',s.player,at);}
 export function createSpatial(kind:HeroClass,weapon:WeaponId,enemy:EnemyId,now:number,bonuses?:CombatBonuses):SpatialState{
  if(!Number.isSafeInteger(now)||now<0)throw Error('Invalid clock');const h=createCombat(kind,weapon,enemy),player={x:175,y:240};
- return {kind,weapon,enemy,...(bonuses?{bonuses,usedSkill:false}:{}),player,target:{...player},foe:{x:605,y:240},hp:h.hp+(bonuses?.hp??0),maxHp:h.maxHp+(bonuses?.hp??0),mana:h.mana+(bonuses?.mana??0),maxMana:h.maxMana+(bonuses?.mana??0),enemyHp:h.enemyHp,enemyMaxHp:h.enemyMaxHp,outcome:'active',seq:0,now,simAt:now,deadline:now+COMBAT_DURATION,nextActionAt:now,skillReadyAt:now,guardUntil:0,enemyReadyAt:now+ai[enemy].interval,manaAt:now+2000,eventId:0,shotId:0,events:[],shots:[]};
+ return {kind,weapon,enemy,...(bonuses?{bonuses,usedSkill:false}:{}),player,target:{...player},foe:{x:605,y:240},hp:h.hp+(bonuses?.hp??0),maxHp:h.maxHp+(bonuses?.hp??0),mana:h.mana+(bonuses?.mana??0),maxMana:h.maxMana+(bonuses?.mana??0),enemyHp:h.enemyHp,enemyMaxHp:h.enemyMaxHp,outcome:'active',seq:0,now,simAt:now,deadline:now+COMBAT_DURATION,nextActionAt:now,skillReadyAt:now,guardUntil:0,dodgeReadyAt:now,enemyReadyAt:now+ai[enemy].interval,manaAt:now+2000,eventId:0,shotId:0,events:[],shots:[]};
 }
 export function createDungeon(kind:HeroClass,weapon:WeaponId,id:BossId,now:number,bonuses:CombatBonuses):SpatialState{
  const b=bossById(id);if(!b)throw Error('Unknown boss');
@@ -102,6 +114,16 @@ export function commandSpatial(prev:SpatialState,raw:unknown,now:number):{ok:boo
  if(!c||!Number.isSafeInteger(now)||now<prev.now)return fail('INVALID_INPUT');
  if(s.outcome!=='active')return fail('FINISHED');
  if(c.kind==='move'){s.target=clamp(c);s.seq++;return {ok:true,state:s};}
+ if(c.kind==='dodge'){
+  if(now<(s.dodgeReadyAt??0))return fail('DODGE_COOLDOWN');
+  const start=s.player,destination=dodgeDestination(start,c);
+  if(dist(start,destination)<2)return fail('DODGE_BLOCKED');
+  s.player=destination;s.target={...destination};
+  s.dodgeReadyAt=now+DODGE.cooldown;
+  s.nextActionAt=Math.max(s.nextActionAt,now+DODGE.recovery);
+  s.seq++;ev(s,'dodge',start,now,undefined,destination);
+  return {ok:true,state:s};
+ }
  if(now<s.nextActionAt)return fail('ACTION_WAIT');
  if(c.kind==='guard'){s.guardUntil=now+1500;s.nextActionAt=now+900;s.seq++;ev(s,'guard',s.player,now);return {ok:true,state:s};}
  const w=weaponProfiles[s.weapon],p=spatialWeapons[s.weapon],skill=c.kind==='skill';

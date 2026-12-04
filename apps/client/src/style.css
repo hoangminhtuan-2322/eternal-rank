@@ -322,3 +322,28 @@ main > .panel h2,
 .accountRecovery summary { cursor:pointer; color:var(--ivory,#fff0d6); font-weight:650; }
 .accountRecovery p { margin:8px 0; }
 .accountRecoveryCode { margin-top:12px; display:grid; max-width:440px; gap:8px; }
+
+.dodgeStatus {
+  color: #b0e6dd;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.dodgeStatus progress {
+  width: 52px;
+  height: 6px;
+  accent-color: #7ee6ce;
+}
+
+.spatialAttacks .dodgeAction {
+  border-color: #71aaa7;
+  background: linear-gradient(145deg, #243a4a, #172632);
+  color: #dbfff3;
+}
+
+.spatialAttacks .dodgeAction:not(:disabled):hover {
+  border-color: #aff5dc;
+  background: #294953;
+}

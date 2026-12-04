@@ -19,6 +19,7 @@ class GenesisScene extends Phaser.Scene{
  private readonly drops=Array.from({length:42},(_,i)=>({x:(i*137+31)%VIEW.width,y:(i*83+17)%VIEW.height,speed:170+(i%5)*24}));
  private lastReport=-1000;
  private gait=0;
+ private walkBlend=0;
  private frames=0;
  private sampleStart=0;
  private measuredFps=0;
@@ -81,9 +82,12 @@ class GenesisScene extends Phaser.Scene{
   this.position=next;if(moving)this.hero.root.setPosition(next.x,next.y).setDepth(next.y);
   if(dx!==0)this.hero.body.scaleX=dx<0?-1:1;
   const animate=!this.options.settings.reduced;
-  this.gait=moving&&animate?this.gait+Math.min(delta,50)*.016:0;
-  this.hero.setStride(Math.sin(this.gait)*.35);
-  this.hero.body.y=animate?(moving?-Math.abs(Math.sin(this.gait))*3:Math.sin(time*.003)*1.2):0;
+  const frame=Math.min(delta,50);
+  this.walkBlend+=((moving?1:0)-this.walkBlend)*(1-Math.exp(-frame/84));
+  if(animate)this.gait+=frame*(.009+.008*this.walkBlend);
+  const stride=Math.sin(this.gait);
+  this.hero.setStride(animate?stride*.39*this.walkBlend:0);
+  this.hero.body.y=animate?Phaser.Math.Linear(Math.sin(time*.003)*1.2,-Math.abs(stride)*3.8,this.walkBlend):0;
   const visible=this.options.decorationsVisible?.()!==false;
   if(visible&&time-this.lastMotes>=50){
    this.lastMotes=time;

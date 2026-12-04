@@ -1,11 +1,11 @@
 import Phaser from 'phaser';
 import {bossById} from '../../../packages/content/src/bosses.ts';
-import {ARENA,pillars,spatialWeapons,type SpatialState,type SpatialEvent} from '../../../packages/game-core/src/spatial-combat.ts';
+import {ARENA,pillars,segmentCircle,spatialWeapons,type SpatialState,type SpatialEvent} from '../../../packages/game-core/src/spatial-combat.ts';
 import type {WeaponId} from '../../../packages/game-core/src/combat.ts';
 import type {Point,GraphicsSettings} from '../../../packages/game-core/src/exploration.ts';
 import {createHero} from './world-art.ts';
 import {arenaTexture} from './terrain-art.ts';
-import {bossTextureKey,opponentTextureKey,preloadSceneArtwork,weaponDisplay,weaponTextureKey} from './scene-materials.ts';
+import {bossTextureKey,heroTextureKey,opponentTextureKey,preloadSceneArtwork,weaponDisplay,weaponTextureKey} from './scene-materials.ts';
 const palette:Record<WeaponId,number>={sword:0xe9f2ff,greatsword:0xffb86c,dagger:0xf9efbb,spear:0x99efe0,bow:0xc1ef9e,crossbow:0xf1c692,staff:0x9edbff,spellblade:0xe2b3ff};
 type Options={read:()=>SpatialState;move:(p:Point)=>void;ready:()=>void;reduced:boolean;fps?:GraphicsSettings['fps'];low?:boolean};
 function drawPillars(scene:Phaser.Scene){
@@ -258,6 +258,29 @@ function drawImpact(g:Phaser.GameObjects.Graphics,impact:Impact,time:number,redu
   g.lineStyle(2,c,a).lineBetween(px,py,px+dx*(7*(1-t)+2),py+dy*(7*(1-t)+2));
  }
 }
+const DODGE_POSE_MS=170;
+const DODGE_COLOR=0xa5e7df;
+
+function drawDodge(g:Phaser.GameObjects.Graphics,event:SpatialEvent,time:number,started:number,reduced:boolean){
+ const dx=event.tx!-event.x,dy=event.ty!-event.y;
+ const length=Math.hypot(dx,dy),nx=-dy/length,ny=dx/length;
+ const t=Math.min(1,(time-started)/310),alpha=1-t;
+ const x=event.x,y=event.y-10;
+ if(reduced){
+  g.lineStyle(2,DODGE_COLOR,alpha*.65).strokeEllipse(event.tx!,event.ty!,27,12);
+  return;
+ }
+ const endX=x+dx*Math.min(1,t*1.85),endY=y+dy*Math.min(1,t*1.85);
+ g.lineStyle(14,DODGE_COLOR,alpha*.13).lineBetween(x,y,endX,endY);
+ g.lineStyle(3,0xd6fff3,alpha*.7).lineBetween(x,y,endX,endY);
+ g.lineStyle(1,DODGE_COLOR,alpha*.55).strokeEllipse(x,y+10,18+39*t,8+18*t);
+ for(let i=0;i<9;i++){
+  const u=i/8*Math.min(1,t*1.85),scatter=((i*13)%17-8)*(1+t);
+  const px=x+dx*u+nx*scatter,py=y+dy*u+ny*scatter;
+  g.fillStyle(i%3===0?0xf6e5ba:DODGE_COLOR,alpha*.57).fillCircle(px,py,i%3===0?2:1.3);
+ }
+}
+
 class SpatialScene extends Phaser.Scene{
  private foeKey='';
  private arenaKey='';
@@ -266,6 +289,11 @@ class SpatialScene extends Phaser.Scene{
  private groundKey='';
  private hero!:ReturnType<typeof createHero>;private enemy!:Phaser.GameObjects.Graphics|Phaser.GameObjects.Container;private weapon!:Phaser.GameObjects.Container;private weaponVector!:Phaser.GameObjects.Graphics;private paintedWeapon?:Phaser.GameObjects.Image;private fx!:Phaser.GameObjects.Graphics;
  private impacts:Impact[]=[];
+ private snapshot?:SpatialState;
+ private snapshotAt=0;
+ private dodgePose?:{event:SpatialEvent;at:number;x:number;y:number};
+ private dodgeEchoes:Phaser.GameObjects.Image[]=[];
+ private motion=0;
  private heroHitAt=-1000;private foeHitAt=-1000;
  private shown=0;private effect:SpatialEvent|undefined;private effectAt=0;private numbers:Phaser.GameObjects.Text[]=[];private aim=0;private lastWeapon:WeaponId|undefined;
  constructor(private readonly opt:Options){super('SpatialTraining');}
@@ -278,6 +306,14 @@ class SpatialScene extends Phaser.Scene{
   this.groundFx=this.add.graphics().setDepth(-5);
   this.hero=createHero(this,state.kind,false);
   this.hero.root.setPosition(state.player.x,state.player.y).setScale(.82);
+  const artwork=heroTextureKey(state.kind);
+  if(!this.opt.reduced&&!this.opt.low&&this.textures.exists(artwork)){
+   for(let i=0;i<3;i++){
+    const echo=this.add.image(0,0,artwork).setOrigin(.5,1).setVisible(false);
+    echo.setScale(86/echo.height);
+    this.dodgeEchoes.push(echo);
+   }
+  }
   this.foeKey=state.dungeon?.room===3?state.dungeon.id:state.enemy;
   this.enemy=(state.dungeon?.room===3?bossArt(this,state):foeArt(this,state.enemy)).setPosition(state.foe.x,state.foe.y);
   this.weaponVector=this.add.graphics();
@@ -288,6 +324,7 @@ class SpatialScene extends Phaser.Scene{
   this.game.events.once(Phaser.Core.Events.POST_RENDER,this.opt.ready);
  }
  update(time:number,dt:number){const s=this.opt.read(),p=this.hero.root;
+ if(s!==this.snapshot){this.snapshot=s;this.snapshotAt=time;}
  const arenaKey=s.dungeon?.id??'';
  if(arenaKey!==this.arenaKey){
   const previousTexture=this.floor.texture.key;
@@ -298,15 +335,32 @@ class SpatialScene extends Phaser.Scene{
   }
   this.arenaKey=arenaKey;
  }
- const key=s.dungeon?.room===3?s.dungeon.id:s.enemy;if(key!==this.foeKey){this.enemy.destroy();this.enemy=(s.dungeon?.room===3?bossArt(this,s):foeArt(this,s.enemy)).setPosition(s.foe.x,s.foe.y);this.foeKey=key;}const e=this.enemy;const k=this.opt.reduced?1:Math.min(1,dt/100);
+ const key=s.dungeon?.room===3?s.dungeon.id:s.enemy;if(key!==this.foeKey){this.enemy.destroy();this.enemy=(s.dungeon?.room===3?bossArt(this,s):foeArt(this,s.enemy)).setPosition(s.foe.x,s.foe.y);this.foeKey=key;}const e=this.enemy;
+ const frame=Math.min(dt,100),k=this.opt.reduced?1:1-Math.exp(-frame/65);
  const moving=Math.hypot(p.x-s.player.x,p.y-s.player.y)>1;
- p.setPosition(Phaser.Math.Linear(p.x,s.player.x,k),Phaser.Math.Linear(p.y,s.player.y,k));e.setPosition(Phaser.Math.Linear(e.x,s.foe.x,k),Phaser.Math.Linear(e.y,s.foe.y,k));
+ const dash=this.dodgePose;
+ if(dash&&!this.opt.reduced&&time-dash.at<DODGE_POSE_MS){
+  const progress=1-(1-(time-dash.at)/DODGE_POSE_MS)**3;
+  p.setPosition(Phaser.Math.Linear(dash.x,dash.event.tx!,progress),Phaser.Math.Linear(dash.y,dash.event.ty!,progress));
+ }else if(dash&&!this.opt.reduced&&time-dash.at<DODGE_POSE_MS+frame){
+  p.setPosition(dash.event.tx!,dash.event.ty!);
+ }else{
+  p.setPosition(Phaser.Math.Linear(p.x,s.player.x,k),Phaser.Math.Linear(p.y,s.player.y,k));
+ }
+ e.setPosition(Phaser.Math.Linear(e.x,s.foe.x,k),Phaser.Math.Linear(e.y,s.foe.y,k));
  depthAt(p,p.y);
  depthAt(e,e.y,.2);
  depthAt(this.weapon,p.y,.1);
- this.hero.body.scaleX=s.foe.x>=s.player.x?1:-1;this.hero.setStride(moving&&!this.opt.reduced?Math.sin(time*.015)*.33:0);this.hero.body.y=this.opt.reduced?0:moving?-Math.abs(Math.sin(time*.012))*3:Math.sin(time*.004);
+ this.motion+=((moving?1:0)-this.motion)*(1-Math.exp(-frame/92));
+ this.hero.body.scaleX=s.foe.x>=s.player.x?1:-1;
+ this.hero.setStride(this.opt.reduced?0:Math.sin(time*.017)*.34*this.motion);
+ this.hero.body.y=this.opt.reduced?0:Phaser.Math.Linear(Math.sin(time*.004),-Math.abs(Math.sin(time*.017))*3.4,this.motion);
  const size=s.dungeon?.room===3?1.35+(s.dungeon.phase-1)*.12:1;e.setScale(size*(this.opt.reduced?1:1+Math.sin(time*.006)*.025),size);
  for(const event of s.events)if(event.id>this.shown){
+  if(event.kind==='room')this.dodgePose=undefined;
+  if(event.kind==='dodge'&&event.tx!==undefined&&event.ty!==undefined&&s.now-event.at<550){
+   this.dodgePose={event,at:time,x:p.x,y:p.y};
+  }
   if(event.kind==='attack'||event.kind==='skill'){this.effect=event;this.effectAt=time;if(event.tx!==undefined&&event.ty!==undefined)this.aim=Math.atan2(event.ty-event.y,event.tx-event.x);}
   if(event.kind==='hit'||event.kind==='enemy_hit'||event.kind==='phase'||event.kind==='guard'){
    const color=event.kind==='enemy_hit'?0xff9a9c:event.kind==='guard'?0xa7e5e3:event.kind==='phase'?(bossById(s.dungeon?.id)?.color??0xdac5ff):palette[s.weapon];
@@ -352,6 +406,26 @@ class SpatialScene extends Phaser.Scene{
  this.weapon.setPosition(p.x+Math.cos(angle)*(19+pose*5),p.y-30+Math.sin(angle)*(8+pose*3)).setRotation(angle+swing);
  this.fx.clear();
  const z=s.outcome==='active'?s.dungeon?.hazard:undefined;
+ const glide=this.dodgePose;
+ if(glide&&time-glide.at<310){
+  drawDodge(this.fx,glide.event,time,glide.at,this.opt.reduced);
+  const {event}=glide,life=(time-glide.at)/310;
+  for(let i=0;i<this.dodgeEchoes.length;i++){
+   const echo=this.dodgeEchoes[i],fraction=Math.min(.84,life*1.55)-i*.19;
+   const x=Phaser.Math.Linear(event.x,event.tx!,Math.max(0,fraction));
+   const y=Phaser.Math.Linear(event.y,event.ty!,Math.max(0,fraction));
+   echo.setPosition(x,y).setDepth(y-.2).setFlipX(event.tx!<event.x).setAlpha((1-life)*(.30-i*.055)).setVisible(fraction>=0);
+  }
+ }else if(glide||this.dodgeEchoes[0]?.visible){
+  this.dodgePose=undefined;
+  for(const echo of this.dodgeEchoes)echo.setVisible(false);
+ }
+ if(z&&!this.opt.reduced&&z.pattern!=='cross'){
+  const remaining=Math.max(0,z.at-s.now-(time-this.snapshotAt));
+  const pulse=.22+.42*(1-Math.min(1,remaining/900));
+  this.fx.lineStyle(1.5,0xffc498,pulse).strokeCircle(z.x,z.y,z.r-3);
+  if(z.pattern==='ring')this.fx.strokeCircle(z.x,z.y,z.r*.48+3);
+ }
  // Rebuild ground graphics only when the authoritative hazard or target changes.
  const groundKey=JSON.stringify([z?.pattern,z?.x,z?.y,z?.r,s.target.x,s.target.y]);
  if(groundKey!==this.groundKey){
@@ -364,7 +438,17 @@ class SpatialScene extends Phaser.Scene{
   this.fx.lineStyle(1,0xd8f8ef,.55).strokeCircle(p.x,p.y-27,31);
  }
  for(const shot of s.shots){
-  const c=shot.owner==='enemy'?0xf6a879:palette[s.weapon],r=Math.max(4,shot.radius*.6),x=shot.x,y=shot.y-16;
+  const c=shot.owner==='enemy'?0xf6a879:palette[s.weapon],r=Math.max(4,shot.radius*.6);
+  let x=shot.x,y=shot.y-16;
+  if(!this.opt.reduced){
+   const speed=Math.hypot(shot.vx,shot.vy);
+   const ahead=Math.min(.19,(time-this.snapshotAt)/1000,shot.remaining/speed);
+   const to={x:shot.x+shot.vx*ahead,y:shot.y+shot.vy*ahead};
+   let edge=1;
+   for(const pillar of pillars)edge=Math.min(edge,segmentCircle(shot,to,pillar,pillar.r+shot.radius)??1);
+   x=Phaser.Math.Clamp(shot.x+(to.x-shot.x)*edge,0,ARENA.width);
+   y=Phaser.Math.Clamp(shot.y+(to.y-shot.y)*edge,0,ARENA.height)-16;
+  }
   if(!this.opt.reduced){
    this.fx.lineStyle(r*1.7,c,.19).lineBetween(x-shot.vx*.055,y-shot.vy*.055,x,y);
    this.fx.lineStyle(Math.max(2,r*.8),c,.76).lineBetween(x-shot.vx*.035,y-shot.vy*.035,x,y);
