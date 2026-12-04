@@ -17,3 +17,6 @@ Scope: release pipeline only, no gameplay, data, server or runtime changes.
 - [ ] Live deployment/schema compatibility, multi-device sync, authorized release and rollback (not part of this increment). Desktop remains a shell for currently deployed game, requires Internet; local U9 code is not automatically deployed.
 
 Release status: BLOCKED. No EXE generated, no source archive offered, no CI trigger, merge, deploy, production database migration or paid resource creation. All earlier U8 gates remain open.
+
+## Owner authorization
+Owner explicitly confirmed remaining included Actions compute and artifact quota and a stop against paid overage. Authorized one U9 CI execution, followed by portable packaging only after integration succeeds. No merge, deployment or live migration authorized. Actual billing settings have not been independently inspected by the connector.
