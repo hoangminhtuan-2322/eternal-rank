@@ -101,7 +101,7 @@ function createSmokeWindow(){
  smokeSession.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));
  smokeSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith('file:')}));
  window=new BrowserWindow({
-  title:'ETERNAL RANK — Portable smoke test',width:720,height:520,backgroundColor:'#0a101a',
+  show:false,title:'ETERNAL RANK — Portable smoke test',width:720,height:520,backgroundColor:'#0a101a',
   icon:join(__dirname,'eternal-rank.ico'),
   webPreferences:{partition:'er-portable-smoke',nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,devTools:false,webviewTag:false,backgroundThrottling:true},
  });
@@ -109,7 +109,9 @@ function createSmokeWindow(){
  for(const event of ['will-navigate','will-frame-navigate','will-redirect','will-attach-webview'])game.webContents.on(event,e=>e.preventDefault());
  game.webContents.setWindowOpenHandler(()=>({action:'deny'}));
  game.on('closed',()=>{window=undefined;});
- game.loadFile(join(__dirname,'splash.html')).catch(()=>{if(!game.isDestroyed())game.close();});
+ game.loadFile(join(__dirname,'splash.html')).then(()=>{
+  if(!game.isDestroyed()){game.setTitle('ETERNAL RANK — Portable smoke ready');game.show();}
+ }).catch(()=>{if(!game.isDestroyed())game.close();});
 }
 
 function createWindow(){
