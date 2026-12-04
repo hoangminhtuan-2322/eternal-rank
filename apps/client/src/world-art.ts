@@ -1,40 +1,14 @@
 import Phaser from 'phaser';
-import {WORLD,obstacles,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
-const ink=0x192a35;
+import {obstacles,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
+import {sanctuaryTexture} from './terrain-art.ts';
+const ink=0x142333;
 export const palette:Record<HeroClass,{hair:number;coat:number;trim:number;weapon:number}>={
  berserker:{hair:0x263b58,coat:0xa64654,trim:0xf7c36b,weapon:0xdce8f5},
  ranger:{hair:0xa36e3d,coat:0x287f79,trim:0xb3ead4,weapon:0xe7b77c},
  elementalist:{hair:0xa99cdb,coat:0x6552a2,trim:0xdcd3ff,weapon:0x86e4fc}
 };
 export function drawTerrain(scene:Phaser.Scene){
- const g=scene.make.graphics({x:0,y:0},false);
- g.fillStyle(0x254d49).fillRect(0,0,WORLD.width,WORLD.height);
- g.fillStyle(0x2c5b50).fillEllipse(800,650,1420,870);
- g.fillStyle(0x356c58).fillEllipse(800,680,1180,720);
- g.fillStyle(0x426f58).fillEllipse(800,685,730,410);
- // Ancient stone road and sanctuary plaza.
- g.lineStyle(106,0x25443f,.75).lineBetween(800,100,800,1090);
- g.lineStyle(80,0x798575,1).lineBetween(800,100,800,1090);
- g.lineStyle(64,0x9b9b80,1).lineBetween(800,100,800,1090);
- g.fillStyle(0x576f65).fillEllipse(800,330,400,310);
- g.fillStyle(0x8b9d86).fillEllipse(800,330,368,280);
- g.fillStyle(0x6f8b7a).fillEllipse(800,330,326,242);
- g.lineStyle(3,0xb7c5a4,.8).strokeEllipse(800,330,316,232);
- for(let y=110;y<1100;y+=34){g.lineStyle(1,0x516b5f,.55).lineBetween(770,y,830,y);g.lineBetween(y%68===0?784:815,y,y%68===0?784:815,y+34);}
- // River at the eastern edge: decorative terrain, not a hidden collision.
- g.fillStyle(0x23565f,.8).fillEllipse(1580,540,210,1060);
- g.fillStyle(0x3f8990,.7).fillEllipse(1593,540,150,1040);
- for(let i=0;i<46;i++){const y=20+(i*67)%1060,x=1530+(i*31)%65;g.lineStyle(2,0x91d5cc,.32).lineBetween(x,y,x+14,y+2);}
- // Stable deterministic flecks; no per-frame texture generation.
- for(let i=0;i<510;i++){
-  const x=22+(i*137+19)%1555,y=20+(i*251+31)%1060;
-  if(Math.abs(x-800)<58||Math.hypot(x-800,y-330)<190||x>1480)continue;
-  g.fillStyle(i%3===0?0xa9c48b:0x163d3b,.33).fillEllipse(x,y,5+i%7,3+i%4);
-  if(i%11===0){g.lineStyle(1,0x9dd197,.7).lineBetween(x,y,x-4,y-7);g.lineBetween(x,y,x+3,y-6);g.fillStyle(i%2?0xe7cb8d:0xcaa5e4,.9).fillCircle(x-4,y-8,2);}
- }
- g.lineStyle(8,0x152e35,.9).strokeRect(0,0,WORLD.width,WORLD.height);
- g.generateTexture('origin-terrain',WORLD.width,WORLD.height);g.destroy();
- scene.add.image(0,0,'origin-terrain').setOrigin(0,0).setDepth(-100);
+ scene.add.image(0,0,sanctuaryTexture(scene)).setOrigin(0).setDepth(-100);
 }
 export function drawProp(scene:Phaser.Scene,o:typeof obstacles[number]){
  const key='origin-prop-'+o.kind+'-'+o.r;
@@ -48,6 +22,7 @@ export function drawProp(scene:Phaser.Scene,o:typeof obstacles[number]){
   g.fillStyle(0xc4a57a,.6).fillRect(-4,-62,4,52);
   for(const [x,y,r] of [[-34,-78,38],[30,-82,39],[0,-116,48],[0,-76,52]]){
    g.fillStyle(ink).fillCircle(x,y,r+3);g.fillStyle(0x285849).fillCircle(x,y,r);g.fillStyle(0x3c8062).fillCircle(x-8,y-9,r*.8);g.fillStyle(0x79ab73,.65).fillEllipse(x-12,y-16,r*1.15,r*.65);
+   g.fillStyle(0xb6d28b,.37).fillTriangle(x-r*.55,y-18,x-8,y-r*.77,x+r*.42,y-15);
   }
   for(let i=0;i<6;i++){g.fillStyle(0xd8cf91,.75).fillCircle(-35+i*13,-107+(i*19)%42,2);}
  }else if(o.kind==='pillar'){
@@ -85,6 +60,8 @@ export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true){
  art.fillStyle(ink).fillRoundedRect(-19,-51,38,36,9);
  art.fillStyle(p.coat).fillRoundedRect(-16,-49,32,31,8);
  art.fillStyle(p.trim).fillRoundedRect(-15,-32,30,6,2);
+ art.fillStyle(p.trim,.58).fillTriangle(-15,-47,0,-40,-12,-34).fillTriangle(15,-47,0,-40,12,-34);
+ art.lineStyle(1.5,0xffefd0,.75).lineBetween(-13,-28,-6,-20).lineBetween(13,-28,6,-20);
  art.fillStyle(0xf6e2bd).fillCircle(0,-29,4);
  art.fillStyle(ink).fillRoundedRect(-27,-46,13,25,5).fillRoundedRect(14,-46,13,25,5);
  art.fillStyle(p.trim).fillRoundedRect(-24,-43,8,19,3).fillRoundedRect(16,-43,8,19,3);
@@ -99,6 +76,15 @@ export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true){
  art.lineStyle(2,0xa97169).lineBetween(-2,-52,4,-52);
  art.fillStyle(p.hair).fillTriangle(-24,-69,-12,-91,10,-73).fillTriangle(-12,-84,4,-91,-3,-63).fillTriangle(2,-86,24,-70,13,-62).fillTriangle(-22,-76,-19,-55,-9,-80);
  art.fillStyle(p.trim,.42).fillTriangle(-17,-78,-8,-87,3,-80);
+ if(kind==='berserker'){
+  art.fillStyle(p.trim).fillTriangle(-25,-48,-16,-53,-13,-45).fillTriangle(25,-48,16,-53,13,-45);
+ }else if(kind==='ranger'){
+  art.fillStyle(0x163e3c).fillTriangle(-23,-76,-27,-58,-17,-68);
+  art.fillStyle(0x7ecbb2).fillTriangle(-24,-77,-28,-60,-20,-68);
+ }else{
+  art.fillStyle(p.trim).fillTriangle(-8,-79,0,-87,8,-79);
+  art.fillStyle(p.weapon).fillCircle(0,-81,3);
+ }
  if(armed&&kind==='berserker'){
   art.lineStyle(5,ink).lineBetween(24,-20,47,-78);art.lineStyle(3,p.weapon).lineBetween(24,-20,47,-78);
   art.fillStyle(p.trim).fillRoundedRect(20,-40,21,5,2);

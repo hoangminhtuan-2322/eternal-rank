@@ -46,5 +46,5 @@ class GenesisScene extends Phaser.Scene{
  }
 }
 export function mountGenesis(parent:HTMLDivElement,options:WorldOptions){
- return new Phaser.Game({type:options.settings.quality==='low'?Phaser.CANVAS:Phaser.AUTO,parent,width:VIEW.width,height:VIEW.height,backgroundColor:'#254d49',render:{antialias:options.settings.quality==='high',roundPixels:true},fps:{target:60,limit:options.settings.fps,smoothStep:false},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[new GenesisScene(options)]});
+ return new Phaser.Game({type:options.settings.quality==='low'?Phaser.CANVAS:Phaser.AUTO,parent,width:VIEW.width,height:VIEW.height,backgroundColor:'#102631',render:{antialias:options.settings.quality==='high',roundPixels:true},fps:{target:60,limit:options.settings.fps,smoothStep:false},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[new GenesisScene(options)]});
 }
