@@ -37,6 +37,8 @@ test('desktop window uses the existing game origin and isolates remote web conte
  const [splash,game]=windows;
  assert.equal(splashPath,join(__dirname,'splash.html'));
  assert.equal(splash.settings.skipTaskbar,true);
+ assert.equal(splash.settings.title,'ETERNAL RANK — Starting');
+ assert.equal(settings.title,'ETERNAL RANK');
  assert.equal(splash.settings.webPreferences.sandbox,true);
  assert.notEqual(splash.settings.webPreferences.partition,settings.webPreferences.partition);
  assert.equal(splash.popup().action,'deny');

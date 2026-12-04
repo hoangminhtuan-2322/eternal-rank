@@ -44,7 +44,7 @@ async function connect(target){
 
 function createSplash(){
  const splash=new BrowserWindow({
-  title:'ETERNAL RANK',width:420,height:280,resizable:false,minimizable:false,maximizable:false,
+  title:'ETERNAL RANK — Starting',width:420,height:280,resizable:false,minimizable:false,maximizable:false,
   frame:false,skipTaskbar:true,show:false,backgroundColor:'#0a101a',
   icon:join(__dirname,'eternal-rank.ico'),
   webPreferences:{partition:'er-brand-splash',nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,devTools:false,webviewTag:false},

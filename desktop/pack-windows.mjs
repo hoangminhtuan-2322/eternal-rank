@@ -37,6 +37,8 @@ if(await sha256(archive)!==electronSha256){
  throw new Error('The Electron ZIP does not match the published SHA-256 for '+electronVersion);
 }
 if(await sha256(editor)!==rceditSha256)throw new Error('Unexpected rcedit executable');
+// Refuse to package an unapproved or partially imported crest.
+run(process.execPath,[join(root,'..','scripts','import-brand-assets.mjs'),'--check'],join(root,'..'));
 const icon=join(root,'eternal-rank.ico');
 const staging=await mkdtemp(join(tmpdir(),'er-desktop-build-'));
 try{

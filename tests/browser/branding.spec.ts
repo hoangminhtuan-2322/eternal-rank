@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {test,expect} from '@playwright/test';
 test('original crest remains visible in account modes and favicon',async({page})=>{
  await page.goto('/');
@@ -15,6 +16,11 @@ test('original crest remains visible in account modes and favicon',async({page})
  const response=await page.request.get(new URL(href!,page.url()).href);
  expect(response.ok()).toBe(true);
  expect(response.headers()['content-type']).toContain('image/webp');
+ const official='b84faa6faff24425a6078e4b46e8d8c648a9e0724ec3d1940c9e04c59e99fc0d';
+ expect(createHash('sha256').update(await response.body()).digest('hex')).toBe(official);
+ const headerResponse=await page.request.get(new URL(source!,page.url()).href);
+ expect(headerResponse.ok()).toBe(true);
+ expect(createHash('sha256').update(await headerResponse.body()).digest('hex')).toBe(official);
  const account=page.getByRole('region',{name:'Cổng mạo hiểm'});
  await account.getByRole('button',{name:'Đăng ký bằng mã mời',exact:true}).click();
  await expect(crest).toBeVisible();
