@@ -7,6 +7,7 @@ const guide=(s=state,elapsed=0,busy=false,blocked=false)=>tacticalGuide(s,elapse
 test('finished and stale snapshots take precedence over combat advice',()=>{
  assert.equal(guide({...state,outcome:'victory'},9000).tactic,'finished');
  assert.equal(guide(state,2001).tactic,'sync');assert.equal(guide(state,NaN).tactic,'sync');
+ assert.equal(guide(state,2001).dodge,false);assert.equal(guide({...state,deadline:1001},2).dodge,false);
  assert.equal(guide({...state,deadline:1001},2).tactic,'sync');
 });
 test('hazards override attacking even when dodge is cooling down',()=>{
