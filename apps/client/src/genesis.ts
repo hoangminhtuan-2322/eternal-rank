@@ -97,7 +97,10 @@ class GenesisScene extends Phaser.Scene{
   // Update only with the existing throttled atmosphere pass, never each frame.
   this.reflectionBase=Math.min(.68,light.glowAlpha*weather.reflectionBoost);
   this.environmentWind=weather.wind;
-  for(const reflection of this.reflections)reflection.setAlpha(this.reflectionBase);
+  for(let i=0;i<this.reflections.length;i++){
+   const alpha=visible&&!reduced&&!low?reflectionPulse(this.reflectionBase,i,this.atmosphereTime):this.reflectionBase;
+   this.reflections[i].setAlpha(alpha);
+  }
   this.hero.shadow.setPosition(light.shadowX,light.shadowY)
    .setScale(light.shadowScale,1).setFillStyle(0x101522,light.shadowAlpha);
   // Layered soft-edged bands, bounded to four; low quality uses two.
