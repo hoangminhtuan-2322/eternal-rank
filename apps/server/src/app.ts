@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import {health} from './health.ts';
 import {installAccounts} from './accounts.ts';
 import {installBetaClient} from './beta-client.ts';
+import {schemaVersion} from './migrate.ts';
 import type {Db} from './db.ts';
 export async function buildApp(options:{db?:Db;origin?:string;secure?:boolean;logger?:boolean;clientRoot?:string}={}){
  const origin=options.origin||'http://localhost:5173';
@@ -33,7 +34,7 @@ export async function buildApp(options:{db?:Db;origin?:string;secure?:boolean;lo
  app.get('/health',async()=>health(!!options.db));
  app.get('/ready',async(_req,reply)=>{
   if(!options.db)return reply.code(503).send({status:'not-configured'});
-  try{const r=await options.db.query('SELECT version FROM er.schema_migrations WHERE version=11');return r.rowCount?{status:'ready'}:reply.code(503).send({status:'not-ready'});}
+  try{const r=await options.db.query('SELECT version FROM er.schema_migrations WHERE version=$1',[schemaVersion]);return r.rowCount?{status:'ready'}:reply.code(503).send({status:'not-ready'});}
   catch{return reply.code(503).send({status:'not-ready'});}
  });
  if(options.clientRoot)await installBetaClient(app,options.clientRoot);

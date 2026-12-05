@@ -39,8 +39,13 @@ test('graphics options change renderer, effects and FPS limit; persist on reload
 test('preview classes, reset spawn and localized HUD; no gameplay writes',async({page})=>{
  const writes:string[]=[];page.on('request',r=>{if(r.method()!=='GET'&&r.method()!=='OPTIONS')writes.push(r.url());});
  await page.goto('/');await ready(page);
+ const portrait=page.locator('img.heroPortrait');
+ await expect(portrait).toHaveAttribute('src',/berserker-[^/]+\.webp$/);
  await page.getByLabel('Chọn mẫu nhân vật').selectOption('ranger');await ready(page);await expect(page.getByText('Cung',{exact:true})).toBeVisible();
+ await expect(portrait).toHaveAttribute('src',/ranger-[^/]+\.webp$/);
+ await expect.poll(()=>portrait.evaluate(image=>(image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
  await page.getByLabel('Chọn mẫu nhân vật').selectOption('elementalist');await ready(page);await expect(page.getByText('Trượng phép',{exact:true})).toBeVisible();
+ await expect(portrait).toHaveAttribute('src',/elementalist-[^/]+\.webp$/);
  const stage=page.getByRole('region',{name:'Khu vực điều khiển nhân vật',exact:true});await stage.focus();await page.keyboard.down('ArrowDown');await expect.poll(()=>coord(page,'y')).toBeGreaterThan(680);await page.keyboard.up('ArrowDown');
  await page.getByRole('button',{name:'Về điểm xuất phát'}).click();await ready(page);await expect.poll(()=>coord(page,'y')).toBe(650);
  await page.getByRole('button',{name:'EN',exact:true}).click();await expect(page.getByRole('heading',{name:'Origin Sanctuary'})).toBeVisible();await expect(page.getByText('Staff',{exact:true})).toBeVisible();

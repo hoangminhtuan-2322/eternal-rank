@@ -1,0 +1,73 @@
+name: ETERNAL RANK Windows desktop
+on:
+  workflow_call:
+    inputs:
+      free_budget_confirmed:
+        description: 'Free runner and artifact allowance verified by owner'
+        required: true
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: inputs.free_budget_confirmed == true
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: node scripts/import-brand-assets.mjs --check
+      - run: node --test desktop/main.test.cjs
+      - name: Assemble Windows x64 portable build
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri 'https://github.com/electron/electron/releases/download/v45.6.1/electron-v45.6.1-win32-x64.zip' -OutFile electron.zip -TimeoutSec 120
+          Invoke-WebRequest -Uri 'https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe' -OutFile rcedit-x64.exe -TimeoutSec 60
+          $env:ER_RCEDIT = (Resolve-Path rcedit-x64.exe).Path
+          node desktop/pack-windows.mjs electron.zip
+      - name: Start desktop application
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath dist-desktop/ETERNAL-RANK-Desktop-Windows-x64.zip -DestinationPath smoke
+          $directory = Resolve-Path smoke/ETERNAL-RANK-Desktop-Windows-x64
+          $exe = Join-Path $directory 'ETERNAL RANK.exe'
+          $assets = @{'eternal-rank.ico'='desktop/eternal-rank.ico'; 'eternal-rank-logo.webp'='apps/client/src/art/eternal-rank-logo.webp'; 'splash.html'='desktop/splash.html'}
+          foreach ($name in $assets.Keys) {
+            $packaged = Join-Path $directory "resources/app/$name"
+            if (-not (Test-Path -LiteralPath $packaged)) { throw "Missing packaged asset: $name" }
+            if ((Get-FileHash -LiteralPath $packaged -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $assets[$name] -Algorithm SHA256).Hash) { throw "Packaged asset mismatch: $name" }
+          }
+          $process = Start-Process -FilePath $exe -WorkingDirectory $directory -ArgumentList '--er-smoke-test' -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(30)
+            do {
+              Start-Sleep -Milliseconds 350
+              $process.Refresh()
+              if ($process.HasExited) { throw "Desktop exited with code $($process.ExitCode)" }
+            } until (($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -eq 'ETERNAL RANK — Portable smoke ready') -or (Get-Date) -ge $deadline)
+            if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -ne 'ETERNAL RANK — Portable smoke ready') { throw 'Offline smoke window did not finish loading' }
+            Write-Output $process.MainWindowTitle
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id }
+          }
+      - name: Generate portable package checksum
+        shell: pwsh
+        run: |
+          $file = 'dist-desktop/ETERNAL-RANK-Desktop-Windows-x64.zip'
+          $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ETERNAL-RANK-Desktop-Windows-x64.zip" | Set-Content -Encoding ascii 'dist-desktop/SHA256SUMS.txt'
+      - name: Save tested Windows portable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ETERNAL-RANK-Desktop-Windows-x64
+          path: |
+            dist-desktop/ETERNAL-RANK-Desktop-Windows-x64.zip
+            dist-desktop/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

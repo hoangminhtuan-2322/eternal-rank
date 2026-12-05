@@ -90,4 +90,13 @@ jobs:
           ER_BROWSER_DB: '1'
           DATABASE_URL: postgresql://er_ci_login:ephemeral-ci-only-password@127.0.0.1:5432/eternal_browser
         run: npm run test:browser
+  portable:
+    needs: check
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/feature/u9-build-verification' &&
+      contains(github.event.head_commit.message, '[u9-free-build-approved]')
+    uses: ./.github/workflows/desktop-windows.yml
+    with:
+      free_budget_confirmed: true
 # Test-only disposable database; no deployment or cloud credentials.

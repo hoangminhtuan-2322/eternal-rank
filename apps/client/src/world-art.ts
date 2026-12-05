@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import {obstacles,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {sanctuaryTexture} from './terrain-art.ts';
+import {classWeapon,heroGrip,heroTextureKey,propTextureKey,weaponDisplay,weaponTextureKey} from './scene-materials.ts';
+import {classMotion} from './character-motion.ts';
 const ink=0x142333;
 export const palette:Record<HeroClass,{hair:number;coat:number;trim:number;weapon:number}>={
  berserker:{hair:0x263b58,coat:0xa64654,trim:0xf7c36b,weapon:0xdce8f5},
@@ -11,6 +13,15 @@ export function drawTerrain(scene:Phaser.Scene){
  scene.add.image(0,0,sanctuaryTexture(scene)).setOrigin(0).setDepth(-100);
 }
 export function drawProp(scene:Phaser.Scene,o:typeof obstacles[number]){
+ const painted=propTextureKey(o.kind);
+ if(scene.textures.exists(painted)){
+  scene.add.ellipse(o.x,o.y+4,o.r*2.05,o.r*.54,ink,.42).setDepth(o.y-1);
+  const art=scene.add.image(o.x,o.y,painted).setOrigin(.5,.94).setDepth(o.y);
+  const height={tree:145,pillar:110,crystal:83,shrine:117}[o.kind];
+  art.setScale(Math.min(height/art.height,o.r*2.58/art.width));
+  // Only the painted tree sprite may sway; its separate ground shadow stays fixed.
+  return o.kind==='tree'?art:undefined;
+ }
  const key='origin-prop-'+o.kind+'-'+o.r;
  if(scene.textures.exists(key)){scene.add.image(o.x,o.y,key).setOrigin(.5,176/208).setDepth(o.y);return;}
  const g=scene.make.graphics({x:0,y:0},false);
@@ -21,14 +32,27 @@ export function drawProp(scene:Phaser.Scene,o:typeof obstacles[number]){
   g.fillStyle(0x8b7655).fillRoundedRect(-7,-82,14,83,4);
   g.fillStyle(0xc4a57a,.6).fillRect(-4,-62,4,52);
   for(const [x,y,r] of [[-34,-78,38],[30,-82,39],[0,-116,48],[0,-76,52]]){
-   g.fillStyle(ink).fillCircle(x,y,r+3);g.fillStyle(0x285849).fillCircle(x,y,r);g.fillStyle(0x3c8062).fillCircle(x-8,y-9,r*.8);g.fillStyle(0x79ab73,.65).fillEllipse(x-12,y-16,r*1.15,r*.65);
-   g.fillStyle(0xb6d28b,.37).fillTriangle(x-r*.55,y-18,x-8,y-r*.77,x+r*.42,y-15);
+   g.fillStyle(ink).fillEllipse(x,y,r*2.16,r*1.88);
+   g.fillStyle(0x2b584e).fillEllipse(x,y,r*2,r*1.76);
+   for(let i=0;i<8;i++){
+    const angle=i*Math.PI/4;
+    const dx=Math.cos(angle)*r*.58,dy=Math.sin(angle)*r*.45;
+    const shade=i>=4?0x64866b:0x395f53;
+    g.fillStyle(shade,.82).fillEllipse(x+dx,y+dy-6,r*.84,r*.57);
+    g.lineStyle(1,0xa1b782,.4).lineBetween(x+dx-5,y+dy-7,x+dx+3,y+dy-11);
+   }
+   g.fillStyle(0x8aa27a,.45).fillEllipse(x-9,y-18,r*.92,r*.38);
   }
   for(let i=0;i<6;i++){g.fillStyle(0xd8cf91,.75).fillCircle(-35+i*13,-107+(i*19)%42,2);}
  }else if(o.kind==='pillar'){
   g.fillStyle(ink).fillRoundedRect(-27,-25,54,32,5);g.fillStyle(0x73877e).fillRoundedRect(-24,-27,48,30,4);
   g.fillStyle(0xb0b6a0).fillRoundedRect(-16,-95,32,77,4);g.fillStyle(0x718a80).fillRect(5,-90,11,65);
-  g.fillStyle(0xc1c8b0).fillRoundedRect(-23,-104,46,15,4);g.lineStyle(2,0x526f69).lineBetween(-8,-80,-8,-35);
+  g.fillStyle(0xc1c8b0).fillRoundedRect(-23,-104,46,15,4);
+  g.fillStyle(0x59646d).fillRect(-21,-96,42,5);
+  g.lineStyle(2,0x526f69).lineBetween(-8,-80,-8,-35);
+  g.lineStyle(1,0xc8bd95,.8).lineBetween(-13,-89,13,-89).lineBetween(-13,-37,13,-37);
+  poly(g,0x4a5966,[0,-78,6,-67,0,-56,-6,-67]);
+  poly(g,0xd5bf86,[0,-75,4,-67,0,-59,-4,-67],.75);
  }else if(o.kind==='crystal'){
   g.fillStyle(0x8cdce3,.12).fillCircle(0,-22,48);
   for(const [x,y,s] of [[-15,-5,.65],[15,-3,.8],[0,-8,1.2]]){
@@ -134,19 +158,55 @@ function heroTexture(scene:Phaser.Scene,kind:HeroClass,armed:boolean){
   poly(g,p.trim,[-6,-94,0,-98,6,-94,0,-89]);
   g.fillStyle(p.weapon).fillCircle(0,-94,2.6);
  }
- // Weapons in exploration only; spatial arena keeps its authoritative aim layer.
- if(armed&&kind==='berserker'){
+ // Engraved fittings and asymmetric materials help identify the class at game scale.
+ if(kind==='berserker'){
+  poly(g,0x5b303d,[-15,-48,-8,-43,-11,-37,-17,-42]);
+  g.lineStyle(1.5,shine,.7).lineBetween(-23,-56,-19,-54).lineBetween(19,-54,23,-56);
+  g.fillStyle(p.trim).fillCircle(-16,-53,2).fillCircle(16,-53,2);
+ }else if(kind==='ranger'){
+  poly(g,0x203d3d,[-20,-88,-25,-95,-19,-105,-7,-109,9,-108,22,-101,23,-91,15,-95,8,-101,-8,-100,-15,-94]);
+  g.lineStyle(1.6,p.trim,.6).lineBetween(-21,-96,-16,-103).lineBetween(-16,-103,-7,-107).lineBetween(-7,-107,8,-106);
+ }else{
+  poly(g,dark,[-13,-91,-10,-98,-5,-94,0,-103,5,-94,10,-98,13,-91,0,-86]);
+  poly(g,p.trim,[-11,-92,-9,-96,-5,-92,0,-100,5,-92,9,-96,11,-92,0,-88]);
+  g.fillStyle(p.weapon).fillCircle(0,-94,2);
+ }
+ // Material-specific engraved trim for the procedural fallback.
+ if(kind==='berserker'){
+  for(const side of [-1,1]){
+   g.lineStyle(1,shine,.52).lineBetween(side*18,-61,side*25,-58).lineBetween(side*19,-58,side*24,-55);
+   g.fillStyle(p.trim,.9).fillCircle(side*20,-51,1.4);
+  }
+  poly(g,0x90a2b7,[-9,-42,0,-39,9,-42,7,-34,0,-30,-7,-34],.72);
+ }else if(kind==='ranger'){
+  for(let i=0;i<4;i++)g.lineStyle(1,p.trim,.65).lineBetween(-12+i*3,-54+i*5,-8+i*3,-52+i*5);
+  poly(g,0xc7ac70,[0,-48,4,-44,0,-40,-4,-44],.85);
+ }else{
+  for(const side of [-1,1]){
+   g.lineStyle(1,p.trim,.72).lineBetween(side*7,-46,side*12,-39).lineBetween(side*12,-39,side*8,-32);
+  }
+  poly(g,p.weapon,[0,-46,5,-40,0,-34,-5,-40],.92);
+  g.fillStyle(shine,.82).fillCircle(0,-40,1.5);
+ }
+ if(armed)drawHeldWeapon(g,kind);
+ g.generateTexture(key,128,128);g.destroy();return key;
+}
+
+// Exploration keeps a separate held weapon so artwork can be reused in the arena.
+function drawHeldWeapon(g:Phaser.GameObjects.Graphics,kind:HeroClass){
+ const p=palette[kind],dark=0x101522,shine=0xe4e8f1;
+ if(kind==='berserker'){
   poly(g,dark,[25,-28,39,-79,50,-94,51,-75,30,-24]);
   poly(g,0xa7b7cd,[28,-30,42,-79,49,-90,47,-76,31,-29]);
   poly(g,shine,[42,-79,49,-90,44,-76,30,-30]);
   g.lineStyle(5,0x241e29).lineBetween(22,-23,29,-39);
   g.lineStyle(4,p.trim).lineBetween(22,-41,38,-35);
- }else if(armed&&kind==='ranger'){
+ }else if(kind==='ranger'){
   g.lineStyle(6,dark).beginPath().arc(17,-47,30,-1.16,1.16,false).strokePath();
   g.lineStyle(3,p.weapon).beginPath().arc(17,-47,30,-1.16,1.16,false).strokePath();
   g.lineStyle(1.3,shine).lineBetween(29,-74,29,-19);
   g.lineStyle(2,p.trim).lineBetween(41,-51,46,-47);
- }else if(armed){
+ }else{
   g.lineStyle(6,dark).lineBetween(28,-5,32,-89);
   g.lineStyle(3,p.trim).lineBetween(28,-5,32,-89);
   g.fillStyle(p.weapon,.18).fillCircle(32,-91,18);
@@ -154,12 +214,64 @@ function heroTexture(scene:Phaser.Scene,kind:HeroClass,armed:boolean){
   poly(g,p.weapon,[24,-90,32,-106,40,-90,32,-83]);
   poly(g,0xe9fcff,[24,-90,32,-106,32,-85]);
  }
- g.generateTexture(key,128,128);g.destroy();return key;
 }
-export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true){
+// A small cached insignia behind the shoulders, never a ground hazard.
+function heroCrest(scene:Phaser.Scene,kind:HeroClass){
+ const key='hero-crest-u3-'+kind;
+ if(!scene.textures.exists(key)){
+  const g=scene.make.graphics({x:0,y:0},false),color=classMotion[kind].crest;
+  g.fillStyle(color,.10).fillCircle(48,48,46);
+  g.fillStyle(color,.13).fillCircle(48,48,36);
+  g.lineStyle(2,color,.9).strokeCircle(48,48,42);
+  g.lineStyle(1,color,.6).strokeCircle(48,48,35);
+  for(let i=0;i<8;i++){
+   const a=i*Math.PI/4,x=48+Math.cos(a)*39,y=48+Math.sin(a)*39;
+   poly(g,color,[x,y-3,x+3,y,x,y+3,x-3,y],.88);
+  }
+  if(kind==='berserker'){
+   poly(g,color,[48,13,71,28,66,57,48,79,30,57,25,28],.25);
+   g.lineStyle(2,color,.82).lineBetween(48,16,48,77);
+  }else if(kind==='ranger'){
+   g.lineStyle(2,color,.82).beginPath().arc(48,48,29,-1.1,1.1,false).strokePath();
+   g.lineBetween(61,22,61,74);
+  }else{
+   g.lineStyle(2,color,.82).strokeTriangle(48,17,75,64,21,64);
+   g.strokeTriangle(48,79,75,32,21,32);
+  }
+  g.generateTexture(key,96,96);g.destroy();
+ }
+ return scene.add.image(0,-56,key).setVisible(false);
+}
+export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true,detail=false){
  const p=palette[kind],root=scene.add.container(0,0);
  const shadow=scene.add.ellipse(0,1,43,13,0x101522,.52);
  const body=scene.add.container(0,0);
+ root.add(shadow);
+ const crest=detail?heroCrest(scene,kind):undefined;
+ if(crest)root.add(crest);
+ root.add(body);
+ const painted=heroTextureKey(kind);
+ if(scene.textures.exists(painted)){
+  const art=scene.add.image(0,0,painted).setOrigin(.5,1);
+  art.setScale(106/art.height);
+  body.add(art);
+  let held:Phaser.GameObjects.Image|undefined;
+  if(armed){
+   const item=classWeapon[kind];
+   const texture=weaponTextureKey(item);
+   if(scene.textures.exists(texture)){
+    const {x,y}=heroGrip[kind],display=weaponDisplay[item];
+    const weapon=scene.add.image(x,y,texture).setOrigin(.5,display.grip).setRotation(.38);
+    weapon.setScale(display.height/weapon.height);
+    body.add(weapon);held=weapon;
+   }else{
+    const weapon=scene.add.graphics();
+    drawHeldWeapon(weapon,kind);
+    body.add(weapon);
+   }
+  }
+  return {root,body,shadow,crest,setStride:(stride:number)=>{art.rotation=stride*.20;art.scaleY=art.scaleX*(1-Math.abs(stride)*.065);if(held)held.rotation=.38-stride*.16;}};
+ }
  const leg=(x:number)=>{
   const g=scene.add.graphics({x,y:-25});
   poly(g,0x111723,[-6,-2,6,-2,7,13,5,25,-7,25,-7,12]);
@@ -171,5 +283,6 @@ export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true){
  };
  const left=leg(-8),right=leg(8);
  const art=scene.add.image(0,0,heroTexture(scene,kind,armed)).setOrigin(.5,112/128);
- body.add([left,right,art]);root.add([shadow,body]);return {root,body,left,right};
+ body.add([left,right,art]);
+ return {root,body,shadow,crest,setStride:(stride:number)=>{left.rotation=stride;right.rotation=-stride;}};
 }

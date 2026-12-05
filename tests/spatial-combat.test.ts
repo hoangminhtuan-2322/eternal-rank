@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ARENA,spatialWeapons,pillars,segmentCircle,createSpatial,tickSpatial,commandSpatial,parseCommand,abandonSpatial,type SpatialState} from '../packages/game-core/src/spatial-combat.ts';
+import {ARENA,DODGE,createDungeon,spatialWeapons,pillars,segmentCircle,createSpatial,tickSpatial,commandSpatial,parseCommand,abandonSpatial,type SpatialState} from '../packages/game-core/src/spatial-combat.ts';
 import {weaponProfiles,type WeaponId} from '../packages/game-core/src/combat.ts';
 const start=1000;
 const s=()=>createSpatial('elementalist','staff','training_sentinel',start);
@@ -60,4 +60,38 @@ test('skill cost, cooldown, outcomes and catch-up remain bounded',()=>{
  assert.deepEqual(a,b);
  const ended=abandonSpatial(a,start+4000);assert.notEqual(ended.outcome,'active');assert.equal(commandSpatial(ended,{kind:'guard'},start+5000).ok,false);
  const huge=tickSpatial(prev,start+3600000);assert.notEqual(huge.outcome,'active');assert.ok(huge.events.length<=24);assert.ok(huge.shots.length<=32);
+});
+
+test('dodge is bounded, has its own cooldown and accepts pre-upgrade battle state',()=>{
+ const {dodgeReadyAt:unused,...old}=s();
+ const input={kind:'dodge',x:770,y:240};
+ assert.equal(parseCommand({...input,distance:999}),null);
+ const result=commandSpatial({...old,nextActionAt:start+900},input,start);
+ assert.ok(result.ok);
+ assert.equal(result.state.player.x,old.player.x+DODGE.distance);
+ assert.deepEqual(result.state.target,result.state.player);
+ assert.equal(result.state.nextActionAt,start+900);
+ assert.equal(result.state.dodgeReadyAt,start+DODGE.cooldown);
+ assert.deepEqual(result.state.events.at(-1),{id:1,kind:'dodge',x:175,y:240,at:start,tx:283,ty:240});
+ const repeated=commandSpatial(result.state,input,start+200);
+ assert.equal(repeated.reason,'DODGE_COOLDOWN');
+ assert.equal(repeated.state.seq,result.state.seq);
+ const wall={...old,player:{x:340,y:128},target:{x:340,y:128}};
+ const stopped=commandSpatial(wall,{kind:'dodge',x:600,y:128},start);
+ assert.ok(stopped.ok);
+ assert.ok(stopped.state.player.x<357);
+ const edge={...old,player:{x:ARENA.margin,y:240},target:{x:ARENA.margin,y:240}};
+ const blocked=commandSpatial(edge,{kind:'dodge',x:0,y:240},start);
+ assert.equal(blocked.reason,'DODGE_BLOCKED');
+ assert.equal(blocked.state.dodgeReadyAt,undefined);
+});
+test('dodge can leave a boss telegraph before impact',()=>{
+ const prev=createDungeon('berserker','sword','moss_king',start,{hp:0,mana:0,attack:0,skill:0,armor:0,resist:0});
+ prev.dungeon!.room=3;
+ prev.enemyReadyAt=start+5000;
+ prev.dungeon!.hazard={...prev.player,r:68,pattern:'circle',at:start+50,power:20};
+ const dodge=commandSpatial(prev,{kind:'dodge',x:400,y:240},start);
+ assert.ok(dodge.ok);
+ assert.equal(tickSpatial(prev,start+50).hp,prev.hp-20);
+ assert.equal(tickSpatial(dodge.state,start+50).hp,prev.hp);
 });

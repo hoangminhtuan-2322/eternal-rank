@@ -1,4 +1,5 @@
 import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
+import {ACCOUNT_CODE_PATTERN,PASSWORD_MIN_LENGTH,PASSWORD_MAX_LENGTH} from '../../../packages/shared/src/account-policy.ts';
 const params={N:32768,r:8,p:3,maxmem:64*1024*1024};
 let pending=0;
 async function derive(password:string,salt:Buffer):Promise<Buffer>{
@@ -17,7 +18,7 @@ export async function verifyPassword(password:string,stored:string){
 }
 export const randomToken=()=>randomBytes(32).toString('base64url');
 export const tokenHash=(value:string)=>createHash('sha256').update(value).digest('hex');
-export const isToken=(value:unknown):value is string=>typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value);
+export const isToken=(value:unknown):value is string=>typeof value==='string'&&ACCOUNT_CODE_PATTERN.test(value);
 export function username(value:unknown){if(typeof value!=='string')return null;const v=value.trim().toLowerCase();return /^[a-z0-9_]{3,24}$/.test(v)?v:null;}
-export function passwordOk(value:unknown):value is string{return typeof value==='string'&&value.length>=12&&value.length<=128&&Buffer.byteLength(value,'utf8')<=512;}
+export function passwordOk(value:unknown):value is string{return typeof value==='string'&&value.length>=PASSWORD_MIN_LENGTH&&value.length<=PASSWORD_MAX_LENGTH&&Buffer.byteLength(value,'utf8')<=512;}
 export function characterName(value:unknown){if(typeof value!=='string')return null;const name=value.normalize('NFC').trim();if(!/^[\p{L}\p{M}\p{N}_ -]{3,24}$/u.test(name))return null;return {name,key:name.toLowerCase().normalize('NFC')};}

@@ -94,3 +94,313 @@ footer{border-top:1px solid #3b394c;padding-top:20px;color:#b6adbf}
 @media(max-width:760px){main{padding:16px 14px 28px}.worldLayout{grid-template-columns:1fr}.introHero{min-height:260px;background-position:65% center}.introHero .heroText{padding:26px 22px}.account,.exploration,.combatPanel{padding:14px}.panel{padding:14px}}
 @media(max-width:400px){.brand{letter-spacing:.09em}.brand .mark{width:36px;height:36px;font-size:23px}.brand small{font-size:8px}.lang button{padding:6px 9px}.introHero{min-height:245px}.introHero .heroText{padding:22px 18px}.modules div{padding:14px}}
 @media(prefers-reduced-motion:reduce){button,.battleTrack i{transition:none!important}}
+
+/* Release visual theme */
+:root {
+  --surface: #111a28;
+  --surface-raised: #172435;
+  --surface-border: #35465a;
+  --brass: #e0b980;
+  --ivory: #fff2d7;
+  --muted: #bcc9db;
+  color: #e9eef7;
+  background: #0a101a;
+}
+
+body {
+  background: radial-gradient(ellipse 80% 32rem at 50% 0%, #1c293b 0%, transparent 88%), #0a101a;
+}
+
+main {
+  width: min(100%, 1280px);
+  padding: 20px clamp(16px, 4vw, 48px) 24px;
+}
+
+main > header {
+  min-height: 58px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #354459;
+}
+
+.brand {
+  color: var(--ivory);
+  gap: 11px;
+  font-size: 14px;
+  letter-spacing: .13em;
+}
+
+.brand small { color: var(--muted); }
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  color: var(--brass);
+  background: #222a36;
+  border: 1px solid #72604b;
+  border-radius: 9px;
+  font-size: 22px;
+}
+
+button {
+  background: #1a293c;
+  border-color: #52657d;
+  color: #e9eef7;
+  font: inherit;
+  font-size: .875rem;
+}
+
+button:not(:disabled):hover { border-color: var(--brass); }
+button:focus-visible { outline-color: var(--brass); }
+
+main > header .lang { gap: 6px; }
+main > header .lang button { min-height: 40px; }
+
+.introHero {
+  display: grid;
+  align-items: center;
+  min-height: clamp(300px, 33vw, 414px);
+  margin-top: 18px;
+  background-color: #152235;
+  background-image:
+    linear-gradient(90deg, #0b1422f5 0%, #0b1422d9 29%, #0b142270 59%, #0b14221f 100%),
+    url('./art/origin-citadel.webp');
+  background-size: cover;
+  background-position: 65% 50%;
+  border: 1px solid #657282;
+  border-radius: 18px;
+  box-shadow: 0 18px 40px #060b14a0;
+}
+
+.introHero .heroText {
+  max-width: 680px;
+  padding: clamp(24px, 5vw, 64px);
+}
+
+.introHero .heroText p:first-child {
+  color: #e9c998;
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .18em;
+}
+
+.introHero h1 {
+  max-width: 14ch;
+  margin: 15px 0 13px;
+  color: var(--ivory);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(2.55rem, 6.1vw, 5.2rem);
+  font-weight: 700;
+  line-height: 1.05;
+  text-shadow: 0 3px 18px #050a12;
+  text-wrap: balance;
+}
+
+.introHero .heroText p:last-child {
+  color: #e2e9f4;
+  font-size: clamp(.95rem, 1.6vw, 1.13rem);
+  line-height: 1.6;
+}
+
+main > .notice {
+  margin: 16px 0 12px;
+  padding: 4px 0 4px 12px;
+  border-left: 2px solid #bc9364;
+  color: var(--muted);
+}
+
+main > .panel,
+.exploration,
+.account,
+.combatPanel {
+  background: linear-gradient(150deg, var(--surface-raised), var(--surface) 75%);
+  border-color: var(--surface-border);
+  box-shadow: 0 8px 23px #050b1457;
+}
+
+main > .panel { border-radius: 10px; }
+
+main > .panel h2,
+.worldHeader h2,
+.account h2,
+.combatPanel header h2 {
+  color: var(--ivory);
+}
+
+.worldHeader h2 {
+  font-family: Georgia, 'Times New Roman', serif;
+  line-height: 1.15;
+  font-size: clamp(1.65rem, 4vw, 2.35rem);
+}
+
+.worldHeader .eyebrow { color: var(--brass); }
+
+.worldStage,
+.spatialCanvas {
+  border-color: #647285;
+  background: #101b29;
+}
+
+.worldCompass {
+  background: #101a2ae8;
+  border-color: #8d754f;
+  color: var(--ivory);
+}
+
+.heroHud,
+.mapCard,
+.slotPanel,
+.worldSettings,
+.modules div {
+  border-color: var(--surface-border);
+  background: #131e2d;
+}
+
+.hudBar.hp { background: linear-gradient(90deg, #853548, #a74657); }
+.hudBar.mana { background: linear-gradient(90deg, #284b7b, #34669c); }
+.modules span { color: var(--brass); }
+
+@media (max-width: 600px) {
+  .brand { font-size: 12px; }
+  .brand small { letter-spacing: .09em; }
+
+  .introHero {
+    min-height: 304px;
+    align-items: end;
+    background-image:
+      linear-gradient(0deg, #0b1422fa 0%, #0b1422c7 35%, #0b14222b 86%),
+      url('./art/origin-citadel.webp');
+    background-position: 69% center;
+  }
+
+  .introHero .heroText { padding: 22px; }
+  .introHero h1 { max-width: 13ch; }
+}
+
+.combatArt {
+  width: min(100%, 800px);
+  max-height: none;
+  margin-inline: auto;
+  background: #172133;
+  border-color: #5c6577;
+}
+
+.combatWeaponEffect { filter: drop-shadow(0 0 3px #f4dbad70); }
+
+.combatImpact {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: combatImpact .42s ease-out both;
+}
+
+@keyframes combatImpact {
+  from { opacity: .85; transform: scale(.62); }
+  to { opacity: 0; transform: scale(1.38); }
+}
+
+.combatArt.reduced .combatWeaponEffect { filter: none; }
+.combatArt.reduced .combatImpact { opacity: .55; }
+
+.heroPortrait {
+  display: block;
+  width: 100%;
+  height: clamp(76px, 12vw, 126px);
+  object-fit: contain;
+  object-position: center top;
+  padding-top: 5px;
+  background: radial-gradient(ellipse at 50% 70%, #35475c, #172535 75%);
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+}
+
+.accountField { display:grid; gap:6px; min-width:0; }
+.accountField input[aria-invalid="true"] { border-color:#e9989d; }
+.accountFieldError { margin:0; color:#ffc1c3; font-size:.83rem; line-height:1.45; }
+.account > .lang { flex-wrap:wrap; }
+.accountRecovery { border:1px solid var(--surface-border,#53647b); border-radius:8px; padding:12px; }
+.accountRecovery summary { cursor:pointer; color:var(--ivory,#fff0d6); font-weight:650; }
+.accountRecovery p { margin:8px 0; }
+.accountRecoveryCode { margin-top:12px; display:grid; max-width:440px; gap:8px; }
+
+.dodgeStatus {
+  color: #b0e6dd;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.dodgeStatus progress {
+  width: 52px;
+  height: 6px;
+  accent-color: #7ee6ce;
+}
+
+.spatialAttacks .dodgeAction {
+  border-color: #71aaa7;
+  background: linear-gradient(145deg, #243a4a, #172632);
+  color: #dbfff3;
+}
+
+.spatialAttacks .dodgeAction:not(:disabled):hover {
+  border-color: #aff5dc;
+  background: #294953;
+}
+
+.techniqueImage, .techniqueHalo, .techniqueSpark {
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+}
+.techniqueSweep { animation: techniqueSweep .48s cubic-bezier(.16,.76,.3,1) both; }
+.techniqueTravel { animation: techniqueTravel .38s cubic-bezier(.2,.62,.25,1) both; }
+.techniqueEcho { animation: techniqueEcho .34s .07s ease-out both; }
+.techniqueHalo { animation: techniqueHalo .52s ease-out both; }
+.techniqueSpark { animation: techniqueSpark .35s ease-out both; }
+
+@keyframes techniqueSweep {
+  0% { opacity: 0; transform: scale(.55) rotate(-14deg); }
+  24% { opacity: .99; transform: scale(1) rotate(0); }
+  63% { opacity: .66; transform: scale(1.13) rotate(5deg); }
+  100% { opacity: 0; transform: scale(1.22) rotate(12deg); }
+}
+@keyframes techniqueTravel {
+  0% { opacity: 0; transform: translateX(-21%) scaleX(.54); }
+  34% { opacity: .95; transform: translateX(0) scaleX(1); }
+  100% { opacity: 0; transform: translateX(19%) scaleX(.86); }
+}
+@keyframes techniqueEcho {
+  0% { opacity: 0; transform: scale(.64); }
+  25% { opacity: .67; transform: scale(.90); }
+  100% { opacity: 0; transform: scale(1.12); }
+}
+@keyframes techniqueHalo {
+  0% { opacity: 0; transform: scale(.65) rotate(-8deg); }
+  39% { opacity: .52; }
+  100% { opacity: 0; transform: scale(1.16) rotate(8deg); }
+}
+@keyframes techniqueSpark {
+  0% { opacity: .88; transform: scale(.57); }
+  100% { opacity: 0; transform: scale(1.27); }
+}
+.combatArt.reduced .techniqueImage { opacity: .65; }
+.combatArt.reduced .techniqueEcho,
+.combatArt.reduced .techniqueHalo { display: none; }
+.combatArt.reduced .techniqueSpark { opacity: .32; }
+
+/* U5: compact, static tactical and quest information. */
+.u5Tactics { margin: 10px 0; padding: 12px 14px; border: 1px solid #52647b; border-radius: 8px; background: #172335; color: #e5edf8; overflow-wrap: anywhere; }
+.u5Tactics strong, .u5Tactics summary { color: #f1d6a4; font-weight: 650; }
+.u5Tactics summary { cursor: pointer; }
+.u5Tactics p { margin: 7px 0; line-height: 1.5; }
+.u5Tactics small { display: block; margin-top: 8px; color: #b5c3d4; }
+.u5Tactics .u5Danger { color: #ffc0b8; font-weight: 650; }
+.u5Metrics, .u5QuestFilters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: .86rem; }
+.u5QuestFilters { margin: 10px 0; color: #d8e5f4; }
+.u5QuestFilters label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
+.u5QuestFilters select { max-width: 100%; }
+
+/* U8: use the approved crest without introducing a second brand. */
+.brandLogo { width:44px;height:44px;object-fit:contain;flex:none; }
+@media(max-width:400px){.brandLogo{width:36px;height:36px;}}

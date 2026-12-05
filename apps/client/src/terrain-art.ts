@@ -2,7 +2,24 @@ import type Phaser from 'phaser';
 import {WORLD,obstacles} from '../../../packages/game-core/src/exploration.ts';
 import {ARENA} from '../../../packages/game-core/src/spatial-combat.ts';
 
+import {groundTextureKey} from './scene-materials.ts';
+import {groundDetails,riverEdge,shadowProfile} from './environment-art.ts';
+
 type Brush = CanvasRenderingContext2D;
+
+function paintStoneGrain(scene: Phaser.Scene, ctx: Brush, width: number, height: number, opacity: number) {
+ if (!scene.textures.exists(groundTextureKey)) return;
+ const image = scene.textures.get(groundTextureKey).getSourceImage();
+ if (!(image instanceof HTMLImageElement)) return;
+ const pattern = ctx.createPattern(image, 'repeat');
+ if (!pattern) return;
+ ctx.save();
+ ctx.globalAlpha = opacity;
+ ctx.globalCompositeOperation = 'soft-light';
+ ctx.fillStyle = pattern;
+ ctx.fillRect(0, 0, width, height);
+ ctx.restore();
+}
 
 function ellipse(ctx:Brush,x:number,y:number,rx:number,ry:number,color:string){
  ctx.beginPath();
@@ -27,11 +44,16 @@ function polygon(ctx:Brush,color:string,points:number[]){
  ctx.closePath();ctx.fillStyle=color;ctx.fill();
 }
 function stone(ctx:Brush,x:number,y:number,w:number,h:number,tone:string){
- // Rounded-looking bevels without a filter or an additional texture.
+ // Chipped edges are stable per stone and baked once with the terrain.
+ const variation=(Math.floor(x)*17+Math.floor(y)*23)%7;
+ const a=2+variation%3,b=2+(variation+1)%4;
  polygon(ctx,'#0a111b80',[x+3,y+5,x+w+3,y+5,x+w+3,y+h+4,x+3,y+h+4]);
- polygon(ctx,tone,[x+3,y,x+w-3,y,x+w,y+3,x+w,y+h-3,x+w-3,y+h,x+3,y+h,x,y+h-3,x,y+3]);
- line(ctx,'#c9c0ad48',1,x+3,y+1,x+w-3,y+1,x+w-1,y+3);
- line(ctx,'#11131c66',1,x+3,y+h-1,x+w-3,y+h-1,x+w-1,y+h-3);
+ polygon(ctx,tone,[x+a,y,x+w-b,y+1,x+w,y+b,x+w-1,y+h-a,x+w-a,y+h,x+b,y+h-1,x,y+h-b,x+1,y+a]);
+ line(ctx,'#c9c0ad48',1,x+a,y+1,x+w-b,y+2,x+w-1,y+b+1);
+ line(ctx,'#11131c66',1,x+b,y+h-2,x+w-a,y+h-1,x+w-2,y+h-a);
+ if(variation>3&&w>20&&h>15){
+  line(ctx,'#17212c59',1,x+w*.48,y+2,x+w*.42,y+h*.28,x+w*.57,y+h*.51,x+w*.52,y+h*.73);
+ }
 }
 function seedRandom(seed:number){
  return ()=>{
@@ -95,12 +117,12 @@ export function sanctuaryTexture(scene:Phaser.Scene){
   light(ctx,480,865,290,'#b9a16a26');
   for(let i=0;i<145;i++){
    const x=random()*width,y=random()*height;
-   ellipse(ctx,x,y,22+random()*43,8+random()*17,i%3===0?'#17243730':'#8aab7d13');
+   light(ctx,x,y,25+random()*71,i%3===0?'#1324352d':'#90aa6b15');
   }
   for(let i=0;i<1500;i++){
    const x=random()*width,y=random()*height;
-   const r=2+random()*15;
-   ellipse(ctx,x,y,r,r*.42,i%3?'#a4bf9822':'#101b2c40');
+   const r=1+random()*7;
+   polygon(ctx,i%3?'#a4bf9820':'#101b2c31',[x-r,y,x-r*.3,y-r*.37,x+r*.7,y-r*.16,x+r,y+r*.18,x+r*.2,y+r*.41]);
    if(i%7===0){
     line(ctx,'#95c9a659',1,x,y,x-3,y-7,x+2,y-5,x,y);
     ellipse(ctx,x+2,y-5,1.4,1.4,i%2?'#bdb6ec':'#dbc391');
@@ -115,6 +137,17 @@ export function sanctuaryTexture(scene:Phaser.Scene){
    line(ctx,'#96b68b80',1,x,y,x+4,y-h*.7);
    if(i%8===0)ellipse(ctx,x+4,y-h*.7,2,1.4,i%16===0?'#e3c4a6':'#b4a2d2');
   }
+  // Weathered meadow: seeded micro-stones and moss, baked into the same texture.
+  for(const d of groundDetails(width,height)){
+   if(Math.abs(d.x-800)<122||(d.x-800)**2/223**2+(d.y-325)**2/176**2<1||d.x>riverEdge(d.y)-22)continue;
+   if(d.variant===0){
+    ellipse(ctx,d.x+1,d.y+2,d.size,d.size*.44,'#0b172b65');
+    polygon(ctx,'#8d9b9760',[d.x-d.size,d.y,d.x-d.size*.4,d.y-d.size*.5,d.x+d.size*.6,d.y-d.size*.4,d.x+d.size,d.y+d.size*.2]);
+    line(ctx,'#cad0bc5e',1,d.x-d.size*.4,d.y-d.size*.5,d.x+d.size*.6,d.y-d.size*.4);
+   }else{
+    ellipse(ctx,d.x,d.y,d.size*1.2,d.size*.45,d.variant===1?'#80976b38':'#213d3c50');
+   }
+  }
   // River and its near bank are paint layers over the original walkable map.
   ellipse(ctx,1632,550,198,589,'#101b2b');
   ellipse(ctx,1634,550,190,583,'#827b6a');
@@ -123,8 +156,26 @@ export function sanctuaryTexture(scene:Phaser.Scene){
   light(ctx,1585,390,154,'#c1d4df45');
   for(let i=0;i<122;i++){
    const y=random()*height;
-   const x=1640-177*Math.sqrt(1-((y-550)/578)**2)+random()*75;
+   const x=riverEdge(y)+6+random()*75;
    if(x<width)line(ctx,i%3?'#77c6cb50':'#d1ede980',i%3?1:2,x,y,x+8+random()*29,y-1);
+  }
+  // Broken shoreline highlights follow the existing elliptical river bank.
+  for(let y=12;y<height-8;y+=19){
+   const x=riverEdge(y);
+   if(x>width-7)continue;
+   line(ctx,'#b8d1c34a',1,x-3,y,x+2,y+7,x+9,y+13);
+   if(y%3===0)ellipse(ctx,x-9,y+4,4,2,'#9baf9385');
+  }
+  // Weathered terrace slabs mark the route to the sanctuary without changing its collision geometry.
+  for(const side of [-1,1]){
+   const inner=800+side*82, outer=800+side*118;
+   line(ctx,'#191d29b0',6,inner,487,inner,1020);
+   line(ctx,'#bcab8b65',2,outer,510,outer,1014);
+   for(let y=518;y<1010;y+=48){
+    const edge=Math.min(inner,outer)+3;
+    stone(ctx,edge,y,Math.abs(inner-outer)-6,16,Math.floor(y/48)%2===0?'#59636b':'#636765');
+    line(ctx,'#c1a47a58',1,inner,y+23,outer,y+23);
+   }
   }
   // A broad, beveled flagstone causeway follows the existing central path.
   ctx.fillStyle='#172630';ctx.fillRect(740,96,120,1004);
@@ -161,6 +212,23 @@ export function sanctuaryTexture(scene:Phaser.Scene){
   for(let y=221;y<422;y+=25)for(let x=650;x<955;x+=30){
    if((x-800)**2/144**2+(y-319)**2/104**2<.83)ellipse(ctx,x,y,12,4,'#a6aeb00c');
   }
+  ctx.save();
+  ctx.translate(800,319);
+  ctx.scale(1,.74);
+  for(let i=0;i<8;i++){
+   ctx.rotate(Math.PI/4);
+   polygon(ctx,'#182c3c8a',[0,-145,19,-118,0,-91,-19,-118]);
+   line(ctx,'#bdab8888',1.5,0,-140,15,-118,0,-96,-15,-118,0,-140);
+  }
+  ctx.restore();
+  // Surface texture stays in one canvas; no new per-frame draw layer.
+  paintStoneGrain(scene,ctx,width,height,.88);
+  for(let i=0;i<24;i++){
+   const a=i*Math.PI/12;
+   const x=800+Math.cos(a)*158,y=319+Math.sin(a)*115;
+   ellipse(ctx,x+1,y+2,3.2,2,'#14232c80');
+   ellipse(ctx,x,y,2.1,1.3,'#ddc79a99');
+  }
   light(ctx,800,315,145,'#a2cde94a');
   seal(ctx,800,317,164,117,'#e6d9adbf');
   seal(ctx,800,317,91,65,'#a0d2e18c');
@@ -169,8 +237,12 @@ export function sanctuaryTexture(scene:Phaser.Scene){
   }
   // Painted contact shadows anchor the existing props without adding collisions.
   for(const o of obstacles){
+   const p=shadowProfile(o.r,o.kind);
+   for(let i=0;i<3;i++){
+    const scale=1-i*.17;
+    ellipse(ctx,o.x+p.dx,o.y+p.dy,p.rx*scale,p.ry*scale,i===0?'#10182722':i===1?'#10182730':'#1018273c');
+   }
    if(o.kind==='tree'){
-    ellipse(ctx,o.x+12,o.y+10,o.r*1.24,o.r*.45,'#10182750');
     for(let i=0;i<12;i++){
      const a=random()*Math.PI*2,r=o.r*(.76+random()*.5);
      ellipse(ctx,o.x+Math.cos(a)*r,o.y+Math.sin(a)*r*.48,3+random()*5,2,i%2?'#a5a17b35':'#15283155');
@@ -217,6 +289,23 @@ export function arenaTexture(scene:Phaser.Scene,accent=0x70cbb5){
   }
   for(const y of [39,height-39])for(let x=56;x<width-50;x+=43){
    line(ctx,'#b4a08970',1,x-7,y,x,y-5,x+7,y,x,y+5,x-7,y);
+  }
+  paintStoneGrain(scene,ctx,width,height,.66);
+  // Low-contrast worn masonry accents; preserve telegraph contrast.
+  for(const d of groundDetails(width,height,851,180)){
+   if(d.x<52||d.x>width-52||d.y<51||d.y>height-51)continue;
+   ellipse(ctx,d.x,d.y,d.size*.8,d.size*.24,d.variant===0?'#b2b5b41c':'#121a2429');
+  }
+  // Recessed metal channel and inlaid corners frame the arena at low contrast.
+  for(const offset of [14,18]){
+   ctx.strokeStyle=offset===14?'#121723':'#a4917552';
+   ctx.lineWidth=offset===14?5:1;
+   ctx.strokeRect(offset,offset,width-offset*2,height-offset*2);
+  }
+  for(const x of [57,width-57])for(const y of [56,height-56]){
+   ellipse(ctx,x,y,31,22,'#161d29');
+   ellipse(ctx,x,y,27,19,'#746a5d');
+   ellipse(ctx,x,y,23,16,'#252c37');
   }
   light(ctx,width/2,height/2,225,color+'26');
   seal(ctx,width/2,height/2,99,87,color+'91');

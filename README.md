@@ -1,13 +1,13 @@
-# ETERNAL RANK v0.12.0 — Admin Dashboard
+# ETERNAL RANK 1.0.0
 
-Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. Phase 02 implements invitation-only registration, cookie sessions, admin invitation issuance/revocation and persistent starting characters. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons, server-owned loot, quests and sequential tower floors are implemented; asynchronous PvP, marketplace and six global ranking boards are implemented; crafting remains a future phase.
+Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. The official release candidate includes invitation-only registration, cookie sessions, administrator invitation management, persistent characters, updated game artwork and single-use password recovery codes. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons, server-owned loot, quests and sequential tower floors are implemented; asynchronous PvP, marketplace and six global ranking boards are implemented; crafting remains a future phase.
 
 ## Local development
 Node 22 LTS. Run npm ci, npm run check. For a disposable local Postgres 17 database set DATABASE_OWNER_URL (owner only) and run npm run db:migrate. Create a runtime LOGIN role with membership in eternal_app, no owner/superuser powers, and set DATABASE_URL to its connection string. Production URLs must use TLS. Keep all secrets in untracked .env; see .env.example. Never share owner credentials with application server.
 
 Bootstrap the first administrator once using npm run db:bootstrap with DATABASE_OWNER_URL, BOOTSTRAP_USERNAME and a strong password supplied via protected stdin; never put a real password in shell history, repository, chat or CI logs. Use a password manager or secure local prompt to supply stdin. Admin counts toward the 50 accounts. No live admin is initialized by CI.
 
-Run npm run dev:server and npm run dev:client in separate terminals. Open http://localhost:5173. API /health indicates process status; /ready checks schema access. Without DB configuration account requests return unavailable. For production use an approved same-origin proxy, HTTPS, secure cookies and origin configuration; no deployment has been authorized.
+Run npm run dev:server and npm run dev:client in separate terminals. Open http://localhost:5173. API /health indicates process status; /ready checks schema access. Without DB configuration account requests return unavailable. For production use the approved same-origin service with HTTPS, secure cookies and origin configuration. The 1.0.0 candidate requires schema 12. See the [release checklist](docs/OFFICIAL-RELEASE-READINESS.md) for verification and rollout.
 
 ## Tests
 npm run check; npm run audit:dependencies. npm run test:db requires a fresh disposable loopback Postgres database named eternal_test (never a real database). CI uses an isolated PostgreSQL service and separate browser DB with disposable fixture credentials, not Neon. Browser tests run against production build with Chromium. See docs/PHASE02-ACCEPTANCE.md. Existing foundation evidence remains in docs/ACCEPTANCE.md.
