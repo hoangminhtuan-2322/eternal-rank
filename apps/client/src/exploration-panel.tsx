@@ -16,6 +16,14 @@ const validClass=(v:string):HeroClass=>v==='ranger'||v==='elementalist'?v:'berse
 export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|null}){
  const t=strings[locale];
  const [settings,setSettings]=useState(loadGraphicsSettings);
+ const settingsRef=useRef(settings);
+ function changeSettings(update:(previous:GraphicsSettings)=>GraphicsSettings){
+  const next=update(settingsRef.current);
+  settingsRef.current=next;
+  // Publish immediately, before the exploration scene is rebuilt by the effect.
+  saveGraphicsSettings(next);
+  setSettings(next);
+ }
  const [atmosphere,setAtmosphere]=useState<Atmosphere>({light:'cycle',weather:'clear'});
  const atmosphereRef=useRef(atmosphere);atmosphereRef.current=atmosphere;
  const audioRef=useRef<AudioContext|null>(null);
@@ -85,7 +93,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
   setStatus('loading');
   setGeneration(x=>x+1);
  }
- useEffect(()=>{saveGraphicsSettings(settings);},[settings]);
+ useEffect(()=>{saveGraphicsSettings(settingsRef.current);},[]);
  useEffect(()=>{
   const release=(e:globalThis.KeyboardEvent)=>{shiftKeys.current.delete(e.code);if(keys.current.delete(e.code))sync();};
   const hidden=()=>{if(document.hidden)clear();};
@@ -153,7 +161,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
    </aside>
   </div>
   <div className="worldBottom"><div className="slotPanel"><span className="eyebrow">{t.skills}</span><div className="slotRow">{['1','2','3','4','R'].map(n=><span key={n} aria-label={t.empty+' '+n}>{n}<small>◇</small></span>)}</div></div><div className="slotPanel"><span className="eyebrow">{t.slots}</span><div className="slotRow gear"><span>{t.main}<small>{visualWeapon}</small></span><span>{t.off}<small>{t.empty}</small></span><span>{t.armor}<small>{t.empty}</small></span></div></div></div>
-  <details className="worldSettings"><summary>{t.settings}</summary><div className="settingGrid"><label className="worldField">{t.fps}<select aria-label={t.fps} value={settings.fps} onChange={e=>setSettings(s=>parseSettings({...s,fps:Number(e.target.value)}))}><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="120">120 FPS</option><option value="0">{t.auto}</option></select></label><label className="worldField">{t.quality}<select aria-label={t.quality} value={settings.quality} onChange={e=>setSettings(s=>parseSettings({...s,quality:e.target.value}))}><option value="high">{t.high}</option><option value="low">{t.low}</option></select></label><label className="motionToggle"><input type="checkbox" checked={settings.reduced} onChange={e=>setSettings(s=>({...s,reduced:e.target.checked}))}/>{t.reduced}</label></div></details>
+  <details className="worldSettings"><summary>{t.settings}</summary><div className="settingGrid"><label className="worldField">{t.fps}<select aria-label={t.fps} value={settings.fps} onChange={e=>changeSettings(s=>parseSettings({...s,fps:Number(e.target.value)}))}><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="120">120 FPS</option><option value="0">{t.auto}</option></select></label><label className="worldField">{t.quality}<select aria-label={t.quality} value={settings.quality} onChange={e=>changeSettings(s=>parseSettings({...s,quality:e.target.value}))}><option value="high">{t.high}</option><option value="low">{t.low}</option></select></label><label className="motionToggle"><input type="checkbox" checked={settings.reduced} onChange={e=>changeSettings(s=>({...s,reduced:e.target.checked}))}/>{t.reduced}</label></div></details>
   <details className="worldSettings"><summary>{vi?'Không khí thế giới':'World atmosphere'}</summary>
    <div className="settingGrid">
     <label className="worldField">{vi?'Ánh sáng':'Lighting'}<select aria-label={vi?'Ánh sáng':'Lighting'} value={atmosphere.light} onChange={e=>{const value=e.target.value;setAtmosphere(a=>({...a,light:value==='day'||value==='night'?value:'cycle'}));}}>

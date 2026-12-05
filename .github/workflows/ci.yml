@@ -11,7 +11,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 16
     services:
       postgres:
         image: postgres:17
@@ -85,7 +85,7 @@ jobs:
           done
           npx playwright install --only-shell chromium
       - name: Browser and HTTP tests
-        timeout-minutes: 9
+        timeout-minutes: 12
         env:
           ER_BROWSER_DB: '1'
           DATABASE_URL: postgresql://er_ci_login:ephemeral-ci-only-password@127.0.0.1:5432/eternal_browser

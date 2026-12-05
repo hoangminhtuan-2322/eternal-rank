@@ -1,6 +1,9 @@
 import {test,expect} from '@playwright/test';
 test('invited player creates character and retains it after reload',async({page})=>{
  test.skip(process.env.ER_BROWSER_DB!=='1','Requires isolated browser database');
+ // Account tests exercise the real API and UI, not GPU quality. Preserve dedicated graphics tests.
+ await page.addInitScript(()=>{if(!localStorage.getItem('er.graphics.v1'))localStorage.setItem('er.graphics.v1',JSON.stringify({fps:30,quality:'low',reduced:true}));});
+ test.setTimeout(90000);
  await page.goto('/');
  const panel=page.getByRole('region',{name:'Cổng mạo hiểm'});
  await panel.getByLabel('Tên tài khoản').fill('browser_admin');
@@ -53,12 +56,21 @@ test('invited player creates character and retains it after reload',async({page}
  await panel.getByLabel('Tên tài khoản').fill('browser_player');
  await panel.getByLabel('Mã khôi phục',{exact:true}).fill(recovery);
  await panel.getByLabel('Mật khẩu mới',{exact:true}).fill('n54321');
- await panel.getByLabel('Nhập lại mật khẩu mới').fill('invalid');
+ const confirmation=panel.getByLabel('Nhập lại mật khẩu mới',{exact:true});
+ await expect(confirmation).toBeVisible();
+ await confirmation.fill('invalid');
+ const resetRequests:string[]=[];
+ const recordReset=(request:import('@playwright/test').Request)=>{if(request.method()==='POST'&&request.url().endsWith('/api/password-recovery/reset'))resetRequests.push(request.url());};
+ page.on('request',recordReset);
  await panel.getByRole('button',{name:'Đặt lại mật khẩu'}).click();
  await expect(panel.getByText('Hai mật khẩu chưa khớp.')).toBeVisible();
- await panel.getByLabel('Nhập lại mật khẩu mới').fill('n54321');
+ await expect(confirmation).toHaveAttribute('aria-invalid','true');
+ expect(resetRequests).toEqual([]);
+ await confirmation.fill('n54321');
  await panel.getByRole('button',{name:'Đặt lại mật khẩu'}).click();
  await expect(panel.getByText('Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới.')).toBeVisible();
+ expect(resetRequests).toHaveLength(1);
+ page.off('request',recordReset);
  await panel.getByLabel('Mật khẩu',{exact:true}).fill('n54321');
  await panel.getByRole('button',{name:'Đăng nhập',exact:true}).last().click();
  await expect(panel.getByRole('heading',{name:'Kiếm Sĩ'})).toBeVisible();

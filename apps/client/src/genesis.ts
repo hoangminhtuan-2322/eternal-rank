@@ -190,6 +190,9 @@ class GenesisScene extends Phaser.Scene{
   this.lantern?.setPosition(next.x,next.y+1);
   if(dx!==0)this.hero.body.scaleX=dx<0?-1:1;
   const visible=this.options.decorationsVisible?.()!==false;
+  // Avoid software/GPU rendering of the offscreen Sanctuary. Keep simulation and mobile input alive.
+  const cameraVisible=visible||input.size>0||moving;
+  if(this.cameras.main.visible!==cameraVisible)this.cameras.main.setVisible(cameraVisible);
   const visibilityChanged=visible!==this.wasVisible;
   this.wasVisible=visible;
   // Local movement remains responsive even if mobile controls are outside the canvas.

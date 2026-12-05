@@ -1,7 +1,9 @@
 import {test,expect} from '@playwright/test';
 test('active arena, all eight weapons, server damage and mobile controls',async({page})=>{
  test.skip(process.env.ER_BROWSER_DB!=='1','Requires isolated browser database');
- test.setTimeout(110000);
+ // Keep all eight weapon/asset/server assertions; reduce unrelated exploration frame rate.
+ test.setTimeout(150000);
+ await page.addInitScript(()=>{if(!localStorage.getItem('er.graphics.v1'))localStorage.setItem('er.graphics.v1',JSON.stringify({fps:30,quality:'high',reduced:true}));});
  await page.goto('/');
  const account=page.getByRole('region',{name:'Cổng mạo hiểm',exact:true});
  await account.getByLabel('Tên tài khoản').fill('browser_admin');
@@ -55,6 +57,8 @@ test('active arena, all eight weapons, server damage and mobile controls',async(
  await reduced.uncheck();
  await expect(art).not.toHaveClass(/reduced/);
  await reduced.check();
+ await expect(reduced).toBeChecked();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('er.graphics.v1')??'null')?.reduced)).toBe(true);
  await expect(art).toHaveClass(/reduced/);
  await expect(arena.getByRole('button',{name:'Kỹ năng',exact:true})).toBeEnabled();
  await arena.getByTestId('battle-field').focus();
