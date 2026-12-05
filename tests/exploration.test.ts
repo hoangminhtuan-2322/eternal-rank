@@ -44,3 +44,24 @@ test('turning reacts quickly while blocked directions lose stored velocity',()=>
  assert.ok(tangent.position.y>p.y);
  assert.ok(canStand(tangent.position));
 });
+test('sprinting is faster after startup and keeps normalized diagonal input',()=>{
+ const start={position:{x:800,y:650},velocity:{x:0,y:0}};
+ const travel=(direction:ReadonlySet<Direction>,running:boolean)=>{
+  let state=start;
+  for(let i=0;i<30;i++)state=stepWalk(state,direction,1000/60,running);
+  return distance(state.position,start.position);
+ };
+ const walking=travel(dirs('right'),false);
+ const running=travel(dirs('down'),true);
+ assert.ok(running>walking*1.35&&running<walking*1.4);
+ assert.ok(Math.abs(running-travel(dirs('left','down'),true))<1e-6);
+});
+test('glancing diagonal contacts slide symmetrically without entering pillars',()=>{
+ const p={x:679,y:341},q={x:761,y:341};
+ const a=stepWalk({position:p,velocity:{x:140,y:140}},dirs('right','down'),50,true);
+ const b=stepWalk({position:q,velocity:{x:-140,y:140}},dirs('left','down'),50,true);
+ assert.ok(a.position.y>p.y&&b.position.y>q.y);
+ assert.ok(canStand(a.position)&&canStand(b.position));
+ assert.ok(Math.abs(a.position.x+b.position.x-1440)<1e-6);
+ assert.ok(Math.abs(a.position.y-b.position.y)<1e-6);
+});

@@ -11,7 +11,7 @@ import {walkPose} from './character-motion.ts';
 import {sceneGrade,sceneLight} from './cinematic-light.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
-export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;motionReset?:()=>number;onFrame:(value:Telemetry)=>void;onReady:()=>void;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
+export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
 class GenesisScene extends Phaser.Scene{
  private hero!:ReturnType<typeof createHero>;
  private motes:Phaser.GameObjects.Arc[]=[];
@@ -34,6 +34,8 @@ class GenesisScene extends Phaser.Scene{
  private appliedAtmosphere:Atmosphere={light:'cycle',weather:'clear'};
  private lastReport=-1000;
  private gait=0;
+ private nextFoot=0;
+ private footfalls:{light:Phaser.GameObjects.Ellipse;at:number}[]=[];
  private walkBlend=0;
  private readonly fpsSample=new VisibleFps();
  private wasVisible=true;
@@ -48,6 +50,11 @@ class GenesisScene extends Phaser.Scene{
    if(animateEnvironment&&tree)this.trees.push(tree);
   }
   this.hero=createHero(this,this.options.kind);
+  if(animateEnvironment){
+   for(let i=0;i<6;i++)this.footfalls.push({
+    light:this.add.ellipse(0,0,9,5,0xe7c988,.15).setVisible(false),at:-1000,
+   });
+  }
   this.hero.root.setPosition(this.position.x,this.position.y).setDepth(this.position.y);
   this.cameras.main.setBounds(0,0,WORLD.width,WORLD.height);
   this.cameraPosition=cameraFor(this.position);
@@ -157,13 +164,14 @@ class GenesisScene extends Phaser.Scene{
  }
  update(time:number,delta:number){
   const input=this.options.input(),reset=this.options.motionReset?.()??0;
+  const running=this.options.running?.()===true;
   if(reset!==this.resetVersion){
    this.resetVersion=reset;
    this.velocity={x:0,y:0};
   }
   const nextState=this.options.settings.reduced
-   ?{position:input.size?move(this.position,input,delta):this.position,velocity:{x:0,y:0}}
-   :stepWalk({position:this.position,velocity:this.velocity},input,delta);
+   ?{position:input.size?move(this.position,input,delta,running):this.position,velocity:{x:0,y:0}}
+   :stepWalk({position:this.position,velocity:this.velocity},input,delta,running);
   this.velocity=nextState.velocity;
   const next=nextState.position;
   const dx=next.x-this.position.x,dy=next.y-this.position.y,moving=Math.abs(dx)+Math.abs(dy)>.001;
@@ -184,12 +192,31 @@ class GenesisScene extends Phaser.Scene{
   // Local movement remains responsive even if mobile controls are outside the canvas.
   if(visible||moving||visibilityChanged||this.reportedMoving){
    const frame=Math.min(delta,50),travel=Math.hypot(dx,dy);
-   const strength=frame>0?Math.min(1,travel*1000/(frame*WORLD.speed)):0;
-   this.walkBlend=smoothMotion(this.walkBlend,strength,frame,44);
-   this.gait=(this.gait+travel)%92;
+   const speed=frame>0?travel*1000/frame:0;
+   const strength=Math.min(1,speed/WORLD.speed);
+   const effort=Phaser.Math.Clamp((speed-WORLD.speed)/(WORLD.runSpeed-WORLD.speed),0,1);
+   this.walkBlend=smoothMotion(this.walkBlend,strength,frame,38);
+   const pace=1+effort*.18,previous=this.gait;
+   this.gait=(this.gait+travel*pace)%92;
    const pose=walkPose(this.options.kind,this.gait,this.walkBlend,time,this.options.settings.reduced);
-   this.hero.setStride(pose.stride);
-   this.hero.body.y=pose.bob;
+   this.hero.setStride(pose.stride*(1+effort*.16));
+   this.hero.body.y=pose.bob*(1+effort*.22);
+   const lean=this.options.settings.reduced||!moving?0:.037*dx/travel*this.walkBlend*(1+effort*.55);
+   this.hero.body.rotation=smoothMotion(this.hero.body.rotation,lean,frame,40);
+   if(visible&&this.footfalls.length&&Math.floor((previous+travel*pace)/46)>Math.floor(previous/46)){
+    const foot=this.footfalls[this.nextFoot];
+    foot.at=time;
+    const offset=this.nextFoot%2?4:-4;
+    foot.light.setPosition(next.x-dx*.8-dy/travel*offset,next.y-dy*.8+dx/travel*offset+2)
+     .setDepth(next.y-.1).setScale(.65).setVisible(true);
+    this.nextFoot=(this.nextFoot+1)%this.footfalls.length;
+   }
+   for(const foot of this.footfalls){
+    if(!foot.light.visible)continue;
+    const progress=(time-foot.at)/220;
+    if(progress>=1)foot.light.setVisible(false);
+    else foot.light.setScale(.65+progress*.9).setAlpha(.27*(1-progress));
+   }
   }
   this.paintAtmosphere(time,delta,visible);
   this.updateEnvironment(time,visible);

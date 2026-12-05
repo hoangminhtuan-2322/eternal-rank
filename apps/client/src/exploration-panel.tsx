@@ -6,8 +6,8 @@ import {loadGraphicsSettings,saveGraphicsSettings} from './graphics-settings.ts'
 import {heroArtwork} from './scene-materials.ts';
 export type Avatar={id:string;name:string;class_id:string;level:number;exp:string;gold:string};
 const strings={
- vi:{title:'Thánh địa Khởi Nguyên',subtitle:'Khám phá tự do · không tính tiến trình',guest:'Nhân vật khám phá',guide:'Chạm vào sân chơi, dùng WASD hoặc phím mũi tên. Trên điện thoại, giữ nút hướng để di chuyển.',stage:'Khu vực điều khiển nhân vật',settings:'Đồ họa & hiệu năng',fps:'Giới hạn FPS',auto:'Theo màn hình',quality:'Chất lượng',high:'Cao · hiệu ứng',low:'Tiết kiệm · Canvas',reduced:'Giảm chuyển động',reset:'Về điểm xuất phát',map:'Bản đồ',health:'HP',mana:'Mana',preview:'HP / Mana minh họa trong khu khám phá; chỉ số thật ở đấu trường',level:'Cấp',gold:'Gold',exp:'EXP',weapon:'Vũ khí hiển thị',sword:'Đại kiếm',bow:'Cung',staff:'Trượng phép',skills:'Kỹ năng — sử dụng trong đấu trường',slots:'Vị trí trang bị',main:'Tay chính',off:'Tay phụ',armor:'Giáp',empty:'Chưa mở',up:'Lên',down:'Xuống',left:'Trái',right:'Phải',loading:'Đang tải thế giới',failed:'Không thể tải thế giới. Hãy thử lại.',retry:'Tải lại thế giới',fpsReading:'FPS đo tại thiết bị',local:'Vị trí chỉ lưu trong phiên khám phá cục bộ; không gửi lên máy chủ.',classPreview:'Chọn mẫu nhân vật',berserker:'Cuồng chiến binh',ranger:'Cung thủ',elementalist:'Pháp sư nguyên tố'},
- en:{title:'Origin Sanctuary',subtitle:'Free exploration · no progression rewards',guest:'Explorer',guide:'Focus the playfield, use WASD or arrow keys. On mobile, hold a direction button.',stage:'Character playfield',settings:'Graphics & performance',fps:'FPS limit',auto:'Display rate',quality:'Quality',high:'High · effects',low:'Economy · Canvas',reduced:'Reduced motion',reset:'Return to spawn',map:'Map',health:'HP',mana:'Mana',preview:'Illustrative exploration HP / Mana; actual stats in the arena',level:'Level',gold:'Gold',exp:'EXP',weapon:'Visual weapon',sword:'Greatsword',bow:'Bow',staff:'Staff',skills:'Skills — use in training arena',slots:'Equipment slots',main:'Main hand',off:'Off hand',armor:'Armor',empty:'Not unlocked',up:'Up',down:'Down',left:'Left',right:'Right',loading:'Loading world',failed:'World could not start. Try again.',retry:'Reload world',fpsReading:'Measured device FPS',local:'Position stays in the local exploration session; it is not sent to the server.',classPreview:'Explorer class',berserker:'Berserker',ranger:'Ranger',elementalist:'Elementalist'}
+ vi:{title:'Thánh địa Khởi Nguyên',subtitle:'Khám phá tự do · không tính tiến trình',guest:'Nhân vật khám phá',guide:'WASD hoặc phím mũi tên để di chuyển. Giữ Shift hoặc bật Chạy nhanh để chạy.',run:'Chạy nhanh',stage:'Khu vực điều khiển nhân vật',settings:'Đồ họa & hiệu năng',fps:'Giới hạn FPS',auto:'Theo màn hình',quality:'Chất lượng',high:'Cao · hiệu ứng',low:'Tiết kiệm · Canvas',reduced:'Giảm chuyển động',reset:'Về điểm xuất phát',map:'Bản đồ',health:'HP',mana:'Mana',preview:'HP / Mana minh họa trong khu khám phá; chỉ số thật ở đấu trường',level:'Cấp',gold:'Gold',exp:'EXP',weapon:'Vũ khí hiển thị',sword:'Đại kiếm',bow:'Cung',staff:'Trượng phép',skills:'Kỹ năng — sử dụng trong đấu trường',slots:'Vị trí trang bị',main:'Tay chính',off:'Tay phụ',armor:'Giáp',empty:'Chưa mở',up:'Lên',down:'Xuống',left:'Trái',right:'Phải',loading:'Đang tải thế giới',failed:'Không thể tải thế giới. Hãy thử lại.',retry:'Tải lại thế giới',fpsReading:'FPS đo tại thiết bị',local:'Vị trí chỉ lưu trong phiên khám phá cục bộ; không gửi lên máy chủ.',classPreview:'Chọn mẫu nhân vật',berserker:'Cuồng chiến binh',ranger:'Cung thủ',elementalist:'Pháp sư nguyên tố'},
+ en:{title:'Origin Sanctuary',subtitle:'Free exploration · no progression rewards',guest:'Explorer',guide:'Use WASD, arrow keys, or the direction buttons. Hold Shift or toggle Run to sprint.',run:'Run',stage:'Character playfield',settings:'Graphics & performance',fps:'FPS limit',auto:'Display rate',quality:'Quality',high:'High · effects',low:'Economy · Canvas',reduced:'Reduced motion',reset:'Return to spawn',map:'Map',health:'HP',mana:'Mana',preview:'Illustrative exploration HP / Mana; actual stats in the arena',level:'Level',gold:'Gold',exp:'EXP',weapon:'Visual weapon',sword:'Greatsword',bow:'Bow',staff:'Staff',skills:'Skills — use in training arena',slots:'Equipment slots',main:'Main hand',off:'Off hand',armor:'Armor',empty:'Not unlocked',up:'Up',down:'Down',left:'Left',right:'Right',loading:'Loading world',failed:'World could not start. Try again.',retry:'Reload world',fpsReading:'Measured device FPS',local:'Position stays in the local exploration session; it is not sent to the server.',classPreview:'Explorer class',berserker:'Berserker',ranger:'Ranger',elementalist:'Elementalist'}
 } as const;
 const initial:Telemetry={x:WORLD.spawn.x,y:WORLD.spawn.y,cameraX:400,cameraY:410,fps:0,moving:false,particles:0,renderer:'canvas',rain:0,lighting:'cycle',weather:'clear'};
 const arrows:Record<Direction,string>={up:'↑',down:'↓',left:'←',right:'→'};
@@ -70,11 +70,14 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
  const keys=useRef(new Map<string,Direction>()),pointers=useRef(new Map<number,Direction>());
  const input=useRef(new Set<Direction>());
  const motionReset=useRef(0);
+ const runToggle=useRef(false);
+ const shiftKeys=useRef(new Set<string>());
+ const [runSelected,setRunSelected]=useState(false);
  function sync(){input.current=new Set([...keys.current.values(),...pointers.current.values()]);setActive([...input.current]);}
- function clear(){keys.current.clear();pointers.current.clear();motionReset.current++;sync();}
+ function clear(){keys.current.clear();pointers.current.clear();shiftKeys.current.clear();motionReset.current++;sync();}
  useEffect(()=>{saveGraphicsSettings(settings);},[settings]);
  useEffect(()=>{
-  const release=(e:globalThis.KeyboardEvent)=>{if(keys.current.delete(e.code))sync();};
+  const release=(e:globalThis.KeyboardEvent)=>{shiftKeys.current.delete(e.code);if(keys.current.delete(e.code))sync();};
   const hidden=()=>{if(document.hidden)clear();};
   window.addEventListener('keyup',release);window.addEventListener('blur',clear);document.addEventListener('visibilitychange',hidden);
   return()=>{window.removeEventListener('keyup',release);window.removeEventListener('blur',clear);document.removeEventListener('visibilitychange',hidden);};
@@ -88,7 +91,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
   const timeout=window.setTimeout(()=>{if(!disposed)setStatus('unavailable');},12000);
   import('./genesis.ts').then(({mountGenesis})=>{
    if(disposed)return;
-   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,motionReset:()=>motionReset.current,atmosphere:()=>atmosphereRef.current,decorationsVisible:()=>visible.current&&!document.hidden,onFrame:value=>{
+   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,motionReset:()=>motionReset.current,running:()=>runToggle.current||shiftKeys.current.size>0,atmosphere:()=>atmosphereRef.current,decorationsVisible:()=>visible.current&&!document.hidden,onFrame:value=>{
     if(disposed)return;
     const previous=previousFrame.current;
     if(value.x!==previous.x||value.y!==previous.y)position.current={x:value.x,y:value.y};
@@ -101,6 +104,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
  },[kind,settings,generation]);
  function keyDown(e:KeyboardEvent<HTMLDivElement>){
   if(e.target!==stage.current)return;
+  if(e.key==='Shift'){e.preventDefault();shiftKeys.current.add(e.code);return;}
   const direction=keyDirection(e.key);if(!direction)return;e.preventDefault();keys.current.set(e.code,direction);sync();
  }
  function touchDown(e:PointerEvent<HTMLButtonElement>,direction:Direction){
@@ -118,7 +122,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
      {status!=='ready'&&<div className="worldOverlay">{status==='loading'?t.loading:t.failed}{status==='unavailable'&&<button onClick={()=>setGeneration(x=>x+1)}>{t.retry}</button>}</div>}
      <div className="worldCompass" aria-hidden="true">✦ N</div>
     </div>
-    <div className="controlDeck"><div className="dpad" role="group" aria-label={locale==='vi'?'Nút điều hướng':'Direction controls'}>{(['up','left','down','right'] as Direction[]).map(d=><button key={d} className={'direction '+d} aria-label={t[d]} aria-pressed={active.includes(d)} onPointerDown={e=>touchDown(e,d)} onPointerUp={touchEnd} onPointerCancel={touchEnd} onLostPointerCapture={touchEnd} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();keys.current.set(e.code,d);sync();}}} onBlur={clear}>{arrows[d]}</button>)}</div><div className="controlText"><p>{t.guide}</p><button onClick={()=>{position.current={...WORLD.spawn};setGeneration(x=>x+1);}}>{t.reset}</button></div></div>
+    <div className="controlDeck"><div className="dpad" role="group" aria-label={locale==='vi'?'Nút điều hướng':'Direction controls'}>{(['up','left','down','right'] as Direction[]).map(d=><button key={d} className={'direction '+d} aria-label={t[d]} aria-pressed={active.includes(d)} onPointerDown={e=>touchDown(e,d)} onPointerUp={touchEnd} onPointerCancel={touchEnd} onLostPointerCapture={touchEnd} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();keys.current.set(e.code,d);sync();}}} onBlur={clear}>{arrows[d]}</button>)}</div><div className="controlText"><p>{t.guide}</p><button type="button" className="runToggle" aria-pressed={runSelected} onClick={()=>{runToggle.current=!runToggle.current;setRunSelected(runToggle.current);}}>{t.run}</button><button onClick={()=>{position.current={...WORLD.spawn};setGeneration(x=>x+1);}}>{t.reset}</button></div></div>
    </div>
    <aside className="worldSide">
     <div className="heroHud"><img className="heroPortrait" src={heroArtwork[kind]} alt="" decoding="async"/><span className="eyebrow">HERO / STATUS</span><strong>{avatar?.name||t.guest}</strong><span>{t[kind]} · {t.level} {avatar?.level??1}</span>

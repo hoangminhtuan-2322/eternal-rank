@@ -152,3 +152,28 @@ test('normal movement brakes after release and focus loss cancels drift',async({
  expect(await coord(page,'y')).toBe(y);
  await page.keyboard.up('w');
 });
+test('Shift sprint and the touch toggle switch pace without sticking',async({page})=>{
+ await page.goto('/');await ready(page);
+ const stage=page.getByRole('region',{name:'Khu vực điều khiển nhân vật',exact:true});
+ await stage.focus();
+ const origin=await coord(page,'x');
+ await page.keyboard.down('Shift');
+ await page.keyboard.down('d');
+ await expect.poll(()=>coord(page,'x')).toBeGreaterThan(origin+45);
+ await page.keyboard.up('Shift');
+ await page.keyboard.up('d');
+ await expect(scene(page)).toHaveAttribute('data-moving','false');
+ await page.setViewportSize({width:360,height:780});
+ const toggle=page.getByRole('button',{name:'Chạy nhanh',exact:true});
+ await toggle.click();await expect(toggle).toHaveAttribute('aria-pressed','true');
+ const direction=page.getByRole('button',{name:'Xuống',exact:true});
+ await direction.scrollIntoViewIfNeeded();
+ const box=(await direction.boundingBox())!;
+ const y=await coord(page,'y');
+ await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
+ await expect.poll(()=>coord(page,'y')).toBeGreaterThan(y+38);
+ await page.mouse.up();
+ await expect(scene(page)).toHaveAttribute('data-moving','false');
+ await toggle.click();await expect(toggle).toHaveAttribute('aria-pressed','false');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});

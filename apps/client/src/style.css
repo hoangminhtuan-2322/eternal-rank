@@ -404,3 +404,4 @@ main > .panel h2,
 /* U8: use the approved crest without introducing a second brand. */
 .brandLogo { width:44px;height:44px;object-fit:contain;flex:none; }
 @media(max-width:400px){.brandLogo{width:36px;height:36px;}}
+.controlText .runToggle{margin-inline-end:8px}.controlText .runToggle[aria-pressed=true]{border-color:#e9b66b;color:#fff0bd;background:#4e3c29}
