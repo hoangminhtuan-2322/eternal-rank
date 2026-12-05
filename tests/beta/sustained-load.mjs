@@ -26,7 +26,9 @@ async function waitFor(check,ms,label){
 }
 async function request(path,cookie,body,status=200){
  const response=await fetch(address+'/api'+path,{method:body===undefined?'GET':'POST',headers:{cookie,...(body===undefined?{}:{origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
- const data=await response.json();assert.equal(response.status,status,path);return data;
+ const data=await response.json();
+ assert.equal(response.status,status,typeof data?.error==='string'?`${path}: ${data.error}`:path);
+ return data;
 }
 async function login(name,slot){
  const response=await app.inject({method:'POST',url:'/api/login',remoteAddress:'127.0.0.'+slot,headers:{origin},payload:{username:name,password}});
@@ -96,6 +98,10 @@ try{
  const {rows}=await owner.query('SELECT u.username,c.id,c.class_id,COALESCE(p.exp,0)::text AS exp,COALESCE(p.gold,0)::text AS gold FROM er.users u JOIN er.characters c ON c.owner_id=u.id LEFT JOIN er.progression p ON p.character_id=c.id');
  assert.equal(rows.length,50);assert.deepEqual(rows.map(r=>r.username).sort(),[...names].sort());assert.ok(rows.every(r=>r.exp==='0'&&r.gold==='0'));
  const {rows:[fresh]}=await owner.query('SELECT (SELECT count(*)::int FROM er.reward_ledger) AS rewards,(SELECT count(*)::int FROM er.idle_runs) AS idle,(SELECT count(*)::int FROM er.users) AS users');assert.deepEqual(fresh,{rewards:0,idle:0,users:50});
+ // Unlock only the first idle zone in the disposable fixture. All rewards
+ // must still come from the API so the zero-balance baseline stays intact.
+ const unlocked=await owner.query('INSERT INTO er.progression(character_id,unlocked) SELECT id,1 FROM er.characters WHERE id=ANY($1::uuid[]) ON CONFLICT (character_id) DO UPDATE SET unlocked=EXCLUDED.unlocked',[rows.map(row=>row.id)]);
+ assert.equal(unlocked.rowCount,rows.length);
  app=await buildApp({db,origin,secure:true});address=await app.listen({host:'127.0.0.1',port:0});
  for(let i=0;i<names.length;i++){
   const row=rows.find(r=>r.username===names[i]);const cookies=[await login(names[i],i+1),await login(names[i],i+1)];assert.notEqual(cookies[0],cookies[1]);
