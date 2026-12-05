@@ -8,12 +8,13 @@ import {arenaTexture} from './terrain-art.ts';
 import {bossTextureKey,heroTextureKey,opponentTextureKey,preloadSceneArtwork,weaponDisplay,weaponTextureKey} from './scene-materials.ts';
 import {preloadTechniqueArtwork,techniqueTexture,techniques} from './spell-art.ts';
 import {smoothMotion} from './visual-motion.ts';
+import {boundedFrameDelta,cameraNeeded} from './adaptive-render.ts';
 import {traceProjectile,projectileAt} from './projectile-motion.ts';
 import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {bossVisual,bossFrame,skillFrame} from './boss-skill-motion.ts';
 import {characterPose,crestPose,walkPose} from './character-motion.ts';
 const palette:Record<WeaponId,number>={sword:0xe9f2ff,greatsword:0xffb86c,dagger:0xf9efbb,spear:0x99efe0,bow:0xc1ef9e,crossbow:0xf1c692,staff:0x9edbff,spellblade:0xe2b3ff};
-type Options={read:()=>SpatialState;move:(p:Point)=>void;ready:()=>void;reduced:boolean;fps?:GraphicsSettings['fps'];low?:boolean};
+type Options={read:()=>SpatialState;move:(p:Point)=>void;ready:()=>void;reduced:boolean;fps?:GraphicsSettings['fps'];low?:boolean;visible?:()=>boolean};
 function drawPillars(scene:Phaser.Scene){
  for(const p of pillars){
   const g=scene.add.graphics({x:p.x,y:p.y}).setDepth(p.y);
@@ -356,6 +357,7 @@ class SpatialScene extends Phaser.Scene{
  private dodgePose?:{event:SpatialEvent;at:number;x:number;y:number};
  private dodgeEchoes:Phaser.GameObjects.Image[]=[];
  private technique?:{strike:Phaser.GameObjects.Image;echo:Phaser.GameObjects.Image;halo:Phaser.GameObjects.Image;impact:Phaser.GameObjects.Image};
+ private firstRenderPending=true;
  private motion=0;
  private gait=0;
  private bossHalo?:Phaser.GameObjects.Image;
@@ -398,7 +400,7 @@ class SpatialScene extends Phaser.Scene{
   this.syncBossHalo(state.dungeon?.id);
   this.shown=Math.max(0,state.eventId-1);
   this.input.on('pointerdown',(p:Phaser.Input.Pointer)=>this.opt.move({x:Math.round(p.worldX),y:Math.round(p.worldY)}));
-  this.game.events.once(Phaser.Core.Events.POST_RENDER,this.opt.ready);
+  this.game.events.once(Phaser.Core.Events.POST_RENDER,()=>{this.firstRenderPending=false;this.opt.ready();});
  }
  private syncBossHalo(id?:BossId){
   if(this.bossHaloId===id)return;
@@ -459,6 +461,9 @@ class SpatialScene extends Phaser.Scene{
    .setDisplaySize(size,size).setAlpha((1-t)*(this.opt.reduced?.34:.9));
  }
  update(time:number,dt:number){const s=this.opt.read(),p=this.hero.root;
+ const visible=cameraNeeded(this.firstRenderPending,this.opt.visible?.()!==false);
+ if(this.cameras.main.visible!==visible)this.cameras.main.setVisible(visible);
+ // Keep authoritative snapshots and combat presentation clocks advancing offscreen.
  const snapshotChanged=s!==this.snapshot;
  if(snapshotChanged){
   this.snapshot=s;this.snapshotAt=time;
@@ -476,7 +481,7 @@ class SpatialScene extends Phaser.Scene{
   this.syncBossHalo(s.dungeon?.id);
  }
  const key=s.dungeon?.room===3?s.dungeon.id:s.enemy;if(key!==this.foeKey){this.phaseAt=-10000;this.foeHitAt=-1000;this.enemy.destroy();this.enemy=(s.dungeon?.room===3?bossArt(this,s):foeArt(this,s.enemy)).setPosition(s.foe.x,s.foe.y);this.foeKey=key;}const e=this.enemy;
- const frame=Math.min(dt,100),k=this.opt.reduced?1:1-Math.exp(-frame/65);
+ const frame=boundedFrameDelta(dt,100),k=this.opt.reduced?1:1-Math.exp(-frame/65);
  const px=p.x,py=p.y;
  const dash=this.dodgePose;
  if(dash&&!this.opt.reduced&&time-dash.at<DODGE_POSE_MS){

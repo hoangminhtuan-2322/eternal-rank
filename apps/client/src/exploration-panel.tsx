@@ -3,6 +3,7 @@ import type {Locale} from '../../../packages/shared/src/config.ts';
 import {WORLD,VIEW,obstacles,keyDirection,parseSettings,type GraphicsSettings,type Direction,type HeroClass,type Point} from '../../../packages/game-core/src/exploration.ts';
 import type {Telemetry,Atmosphere} from './genesis.ts';
 import {loadGraphicsSettings,saveGraphicsSettings} from './graphics-settings.ts';
+import {sameMembers} from './adaptive-render.ts';
 import {heroArtwork} from './scene-materials.ts';
 import {ExplorationTrialPanel,TrialMapRoute,useExplorationTrial} from './exploration-trial-panel.tsx';
 export type Avatar={id:string;name:string;class_id:string;level:number;exp:string;gold:string};
@@ -18,7 +19,8 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
  const [settings,setSettings]=useState(loadGraphicsSettings);
  const settingsRef=useRef(settings);
  function changeSettings(update:(previous:GraphicsSettings)=>GraphicsSettings){
-  const next=update(settingsRef.current);
+  const previous=settingsRef.current,next=update(previous);
+  if(next.fps===previous.fps&&next.quality===previous.quality&&next.reduced===previous.reduced)return;
   settingsRef.current=next;
   // Publish immediately, before the exploration scene is rebuilt by the effect.
   saveGraphicsSettings(next);
@@ -84,7 +86,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
  const runToggle=useRef(false);
  const shiftKeys=useRef(new Set<string>());
  const [runSelected,setRunSelected]=useState(false);
- function sync(){input.current=new Set([...keys.current.values(),...pointers.current.values()]);setActive([...input.current]);}
+ function sync(){const next=new Set([...keys.current.values(),...pointers.current.values()]);if(sameMembers(input.current,next))return;input.current=next;setActive([...next]);}
  function clear(){keys.current.clear();pointers.current.clear();shiftKeys.current.clear();motionReset.current++;sync();}
  function returnToSpawn(){
   clear();
@@ -125,7 +127,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
  function keyDown(e:KeyboardEvent<HTMLDivElement>){
   if(e.target!==stage.current)return;
   if(e.key==='Shift'){e.preventDefault();shiftKeys.current.add(e.code);return;}
-  const direction=keyDirection(e.key);if(!direction)return;e.preventDefault();keys.current.set(e.code,direction);sync();
+  const direction=keyDirection(e.key);if(!direction)return;e.preventDefault();if(keys.current.get(e.code)===direction)return;keys.current.set(e.code,direction);sync();
  }
  function touchDown(e:PointerEvent<HTMLButtonElement>,direction:Direction){
   if(e.button!==0&&e.pointerType==='mouse')return;

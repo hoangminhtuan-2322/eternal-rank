@@ -7,6 +7,7 @@ import {lightingProfile} from './environment-light.ts';
 import {weatherClock,weatherProfile,rainDrop,rainFrame,fogBand} from './environment-weather.ts';
 import {MOTE_COUNT,ENVIRONMENT_INTERVAL,inView,treeSway,motePose,reflectionPulse} from './environment-motion.ts';
 import {atmosphereInterval,VisibleFps} from './render-budget.ts';
+import {AdaptiveDecorations,boundedFrameDelta,cameraNeeded} from './adaptive-render.ts';
 import {walkPose} from './character-motion.ts';
 import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {createTrialBeacon} from './trial-beacon.ts';
@@ -40,6 +41,7 @@ class GenesisScene extends Phaser.Scene{
  private footfalls:{light:Phaser.GameObjects.Ellipse;at:number}[]=[];
  private walkBlend=0;
  private readonly fpsSample=new VisibleFps();
+ private readonly decorationBudget=new AdaptiveDecorations();
  private wasVisible=true;
  private firstRenderPending=true;
  private reportedMoving=false;
@@ -101,12 +103,12 @@ class GenesisScene extends Phaser.Scene{
   });
  }
  // Screen-space decoration only: no changes to world coordinates or collision.
- private paintAtmosphere(time:number,delta:number,visible:boolean){
+ private paintAtmosphere(time:number,delta:number,visible:boolean,budget:1|2){
   const v=this.options.atmosphere?.()??{light:'cycle',weather:'clear'};
   const reduced=this.options.settings.reduced,low=this.options.settings.quality==='low';
   this.atmosphereTime=weatherClock(this.atmosphereTime,delta,visible,reduced);
   const key=v.light+'/'+v.weather+'/'+low+'/'+reduced+'/'+visible;
-  const interval=atmosphereInterval(v.light,v.weather,visible,reduced,low);
+  const interval=atmosphereInterval(v.light,v.weather,visible,reduced,low)*budget;
   if(key===this.atmosphereKey&&time-this.lastAtmosphere<interval)return;
   const weather=weatherProfile(v.weather,this.atmosphereTime,visible,reduced,low);
   this.appliedAtmosphere=v;
@@ -149,9 +151,9 @@ class GenesisScene extends Phaser.Scene{
   }
  }
  // Decorative motion shares the paused local clock and never changes gameplay coordinates.
- private updateEnvironment(time:number,visible:boolean){
+ private updateEnvironment(time:number,visible:boolean,budget:1|2){
   if(this.options.settings.reduced||this.options.settings.quality==='low'||!visible)return;
-  if(time-this.lastMotes<ENVIRONMENT_INTERVAL)return;
+  if(time-this.lastMotes<ENVIRONMENT_INTERVAL*budget)return;
   this.lastMotes=time;
   const camera=this.cameras.main,{width,height}=VIEW,sx=camera.scrollX,sy=camera.scrollY;
   for(let i=0;i<this.trees.length;i++){
@@ -169,7 +171,8 @@ class GenesisScene extends Phaser.Scene{
    if(inView(light.x,light.y,sx,sy,width,height,160))light.setAlpha(reflectionPulse(this.reflectionBase,i,this.atmosphereTime));
   }
  }
- update(time:number,delta:number){
+ update(time:number,rawDelta:number){
+  const delta=boundedFrameDelta(rawDelta,100);
   const input=this.options.input(),reset=this.options.motionReset?.()??0;
   const running=this.options.running?.()===true;
   if(reset!==this.resetVersion){
@@ -195,7 +198,7 @@ class GenesisScene extends Phaser.Scene{
   if(dx!==0)this.hero.body.scaleX=dx<0?-1:1;
   const visible=this.options.decorationsVisible?.()!==false;
   // Avoid software/GPU rendering of the offscreen Sanctuary. Keep simulation and mobile input alive.
-  const cameraVisible=this.firstRenderPending||visible||input.size>0||moving;
+  const cameraVisible=cameraNeeded(this.firstRenderPending,visible,input.size>0||moving);
   if(this.cameras.main.visible!==cameraVisible)this.cameras.main.setVisible(cameraVisible);
   const visibilityChanged=visible!==this.wasVisible;
   this.wasVisible=visible;
@@ -231,8 +234,9 @@ class GenesisScene extends Phaser.Scene{
   const checkpoint=this.options.trialCheckpoint?.(next,moving);
   this.beacon(checkpoint,camera,time,visible);
   const previousAtmosphere=this.appliedAtmosphere;
-  this.paintAtmosphere(time,delta,visible);
-  this.updateEnvironment(time,visible);
+  const budget=this.decorationBudget.sample(time,visible&&!this.options.settings.reduced&&this.options.settings.quality==='high',this.options.settings.fps);
+  this.paintAtmosphere(time,delta,visible,budget);
+  this.updateEnvironment(time,visible,budget);
   const measuredFps=this.fpsSample.sample(time,visible);
   if(previousAtmosphere!==this.appliedAtmosphere||visibilityChanged||moving!==this.reportedMoving||((visible||moving)&&time-this.lastReport>=160)){
    this.reportedMoving=moving;
