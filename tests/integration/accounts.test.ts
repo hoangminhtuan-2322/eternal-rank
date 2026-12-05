@@ -5,8 +5,8 @@ import {migrate} from '../../apps/server/src/migrate.ts';
 import {bootstrap} from '../../apps/server/src/bootstrap.ts';
 import {buildApp} from '../../apps/server/src/app.ts';
 import {randomToken,tokenHash,hashPassword,verifyPassword} from '../../apps/server/src/crypto.ts';
-const url=process.env.ER_TEST_OWNER_URL;
-if(!url||!url.includes('127.0.0.1')||!url.endsWith('/eternal_test'))throw Error('Isolated loopback test database required');
+import {isolatedOwnerUrl} from '../../scripts/isolated-db-url.mjs';
+const url=isolatedOwnerUrl(process.env.ER_TEST_OWNER_URL);
 const owner=openDb(url);
 const origin='http://localhost:5173',password='testing-password-123';
 test('account database integration and authorization',async t=>{
