@@ -22,7 +22,7 @@ async function api<T>(path:string,data?:object):Promise<T>{
 
 const accountCopy={
  vi:{
-  forgot:'Quên mật khẩu?',reset:'Đặt lại mật khẩu',newPassword:'Mật khẩu mới',confirm:'Nhập lại mật khẩu mới',
+  forgot:'Quên mật khẩu?',reset:'Đặt lại mật khẩu',newPassword:'Mật khẩu mới',confirm:'Nhập lại mật khẩu mới',registerConfirm:'Xác nhận mật khẩu',show:'Hiện',hide:'Ẩn',matched:'Mật khẩu khớp.',registerConfirmRequired:'Hãy xác nhận mật khẩu.',
   recovery:'Khôi phục mật khẩu',recoveryCode:'Mã khôi phục',requestCode:'Tạo mã khôi phục',currentPassword:'Mật khẩu hiện tại',
   resetHelp:'Nhập tên tài khoản và mã khôi phục đã lưu để đặt mật khẩu mới.',
   missingCode:'Nếu chưa lưu mã, hãy liên hệ người quản lý máy chủ để được hỗ trợ.',
@@ -37,7 +37,7 @@ const accountCopy={
   nameRequired:'Hãy nhập tên nhân vật.',nameInvalid:'Tên nhân vật cần 3–24 ký tự hợp lệ.',
  },
  en:{
-  forgot:'Forgot password?',reset:'Reset password',newPassword:'New password',confirm:'Confirm new password',
+  forgot:'Forgot password?',reset:'Reset password',newPassword:'New password',confirm:'Confirm new password',registerConfirm:'Confirm password',show:'Show',hide:'Hide',matched:'Passwords match.',registerConfirmRequired:'Confirm your password.',
   recovery:'Password recovery',recoveryCode:'Recovery code',requestCode:'Generate recovery code',currentPassword:'Current password',
   resetHelp:'Enter your username and saved recovery code to set a new password.',
   missingCode:'If you have no saved code, contact the server maintainer for help.',
@@ -55,14 +55,40 @@ const accountCopy={
 
 type FieldName='username'|'password'|'invite'|'recoveryCode'|'confirm'|'name'|'currentPassword';
 type Mode='login'|'register'|'reset';
-type FieldProps=InputHTMLAttributes<HTMLInputElement>&{name:FieldName;label:string;issue?:string};
+type FieldProps=InputHTMLAttributes<HTMLInputElement>&{name:FieldName;label:string;issue?:string;reveal?:{show:string;hide:string};success?:string};
 
-function Field({label,issue,...input}:FieldProps){
+function Field({label,issue,reveal,success,...input}:FieldProps){
  const id=useId();
+ const [shown,setShown]=useState(false);
+ const canReveal=!!reveal&&input.type==='password';
+ useEffect(()=>{if(!input.value)setShown(false);},[input.value]);
+ useEffect(()=>{
+  if(!canReveal)return;
+  const conceal=()=>setShown(false);
+  const hidden=()=>{if(document.hidden)conceal();};
+  window.addEventListener('blur',conceal);
+  document.addEventListener('visibilitychange',hidden);
+  return()=>{window.removeEventListener('blur',conceal);document.removeEventListener('visibilitychange',hidden);};
+ },[canReveal]);
+ const toggleLabel=reveal?(shown?reveal.hide:reveal.show)+' '+label.toLowerCase():'';
+ const feedback=issue||success;
+ const described=[input['aria-describedby'],feedback?id+'-feedback':undefined].filter(Boolean).join(' ')||undefined;
  return <div className="accountField">
   <label htmlFor={id}>{label}</label>
-  <input {...input} id={id} required aria-invalid={issue?true:undefined} aria-describedby={issue?id+'-error':undefined}/>
-  {issue&&<p className="accountFieldError" id={id+'-error'}>{issue}</p>}
+  <div className={canReveal?'accountInputWrap passwordWrap':'accountInputWrap'} onBlur={e=>{
+   if(!e.currentTarget.contains(e.relatedTarget))setShown(false);
+  }}>
+   <input {...input} id={id} type={canReveal&&shown?'text':input.type} required
+    spellCheck={canReveal?false:input.spellCheck} autoCapitalize={canReveal?'none':input.autoCapitalize}
+    aria-invalid={issue?true:undefined} aria-describedby={described}/>
+   {canReveal&&<button type="button" className="accountPasswordToggle" aria-label={toggleLabel} title={toggleLabel}
+    aria-controls={id} disabled={input.disabled} onMouseDown={e=>e.preventDefault()} onClick={()=>setShown(v=>!v)}>
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+     {shown?<><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8M9.2 5.3A10.6 10.6 0 0 1 12 5c6.2 0 9.5 7 9.5 7a17 17 0 0 1-2.1 2.9M6.4 6.4C3.8 8.4 2.5 12 2.5 12s3.3 7 9.5 7c1.4 0 2.6-.3 3.7-.8"/></>:<><path d="M2.5 12S5.8 5 12 5s9.5 7 9.5 7-3.3 7-9.5 7-9.5-7-9.5-7Z"/><circle cx="12" cy="12" r="3"/></>}
+    </svg>
+   </button>}
+  </div>
+  {feedback&&<p className={issue?'accountFieldError':'accountFieldSuccess'} id={id+'-feedback'} aria-live="polite">{feedback}</p>}
  </div>;
 }
 
@@ -164,8 +190,11 @@ export function AccountPanel({locale,onCharacter,onSync,refresh=0}:{locale:Local
  if(mode==='register')issues.invite=!invite.trim()?copy.inviteRequired:!ACCOUNT_CODE_PATTERN.test(invite.trim())?copy.inviteInvalid:undefined;
  if(mode==='reset'){
   issues.recoveryCode=!recoveryCode.trim()?copy.codeRequired:!ACCOUNT_CODE_PATTERN.test(recoveryCode.trim())?copy.codeInvalid:undefined;
-  issues.confirm=!confirm?copy.confirmRequired:confirm!==password?copy.mismatch:undefined;
  }
+ const needsConfirm=mode==='register'||mode==='reset';
+ if(needsConfirm)issues.confirm=!confirm?(mode==='register'?copy.registerConfirmRequired:copy.confirmRequired):confirm!==password?copy.mismatch:undefined;
+ const confirmIssue=attempted||confirm.length>0?issues.confirm:undefined;
+ const confirmSuccess=needsConfirm&&confirm.length>0&&!issues.confirm&&!issues.password?copy.matched:undefined;
  const cleanName=name.normalize('NFC').trim();
  const nameIssue=!cleanName?copy.nameRequired:!(/^[\p{L}\p{M}\p{N}_ -]{3,24}$/u.test(cleanName))?copy.nameInvalid:undefined;
  const currentIssue=passwordIssue(currentPassword);
@@ -173,7 +202,7 @@ export function AccountPanel({locale,onCharacter,onSync,refresh=0}:{locale:Local
  function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();
   setAttempted(true);setError(null);setNotice(null);
-  const fields:FieldName[]=mode==='reset'?['username','recoveryCode','password','confirm']:mode==='register'?['username','password','invite']:['username','password'];
+  const fields:FieldName[]=mode==='reset'?['username','recoveryCode','password','confirm']:mode==='register'?['username','password','confirm','invite']:['username','password'];
   const invalid=fields.find(field=>issues[field]);
   if(invalid){focusInvalid(e.currentTarget,invalid);return;}
   void perform(async()=>{
@@ -232,7 +261,7 @@ export function AccountPanel({locale,onCharacter,onSync,refresh=0}:{locale:Local
   }}>
    <summary>{copy.recovery}</summary><p>{copy.createHelp}</p>
    <form noValidate onSubmit={issueRecovery}>
-    <Field name="currentPassword" label={copy.currentPassword} type="password" autoComplete="current-password" maxLength={PASSWORD_MAX_LENGTH}
+    <Field name="currentPassword" label={copy.currentPassword} type="password" reveal={copy} autoComplete="current-password" maxLength={PASSWORD_MAX_LENGTH}
      value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)} issue={attemptedRecovery?currentIssue:undefined}/>
     <button disabled={busy}>{copy.requestCode}</button>
    </form>
@@ -248,16 +277,17 @@ export function AccountPanel({locale,onCharacter,onSync,refresh=0}:{locale:Local
     <button disabled={busy} aria-pressed={mode==='reset'} onClick={()=>switchMode('reset')}>{copy.forgot}</button>
    </div>
    <p className="accountHint">{mode==='reset'?copy.resetHelp:t.hint}</p>
-   <form noValidate onSubmit={submit}>
+   <form className="accountAuthForm" key={mode} noValidate onSubmit={submit}>
     <Field name="username" label={t.username} autoComplete="username" maxLength={24} value={username}
      onChange={e=>setUsername(e.target.value)} issue={attempted?issues.username:undefined}/>
     {mode==='reset'&&<Field name="recoveryCode" label={copy.recoveryCode} type="password" autoComplete="off" spellCheck={false}
      value={recoveryCode} onChange={e=>setRecoveryCode(e.target.value)} issue={attempted?issues.recoveryCode:undefined}/>}
-    <Field name="password" label={mode==='reset'?copy.newPassword:t.password} type="password"
+    <Field name="password" label={mode==='reset'?copy.newPassword:t.password} type="password" reveal={copy}
      autoComplete={mode==='login'?'current-password':'new-password'} maxLength={PASSWORD_MAX_LENGTH}
      value={password} onChange={e=>setPassword(e.target.value)} issue={attempted?issues.password:undefined}/>
-    {mode==='reset'&&<Field name="confirm" label={copy.confirm} type="password" autoComplete="new-password" maxLength={PASSWORD_MAX_LENGTH}
-     value={confirm} onChange={e=>setConfirm(e.target.value)} issue={attempted?issues.confirm:undefined}/>}
+    {needsConfirm&&<Field name="confirm" label={mode==='register'?copy.registerConfirm:copy.confirm} type="password" reveal={copy} autoComplete="new-password" maxLength={PASSWORD_MAX_LENGTH}
+     value={confirm} onChange={e=>setConfirm(e.target.value)} issue={confirmIssue} success={confirmSuccess}/>}
+
     {mode==='register'&&<Field name="invite" label={t.invite} autoComplete="off" value={invite}
      onChange={e=>setInvite(e.target.value)} issue={attempted?issues.invite:undefined}/>}
     <button disabled={busy} type="submit">{mode==='reset'?copy.reset:t[mode]}</button>

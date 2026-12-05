@@ -414,3 +414,15 @@ main > .panel h2,
 .trialActions button{min-height:40px;border-color:#d9ab67;color:#fff2cf;}
 .trialResults,.trialProgress{font-size:.8rem;color:#bacbd0;}.trialResults b,.trialProgress b{color:#ffe6aa;}
 .trialProgress{margin-top:9px;padding-top:9px;border-top:1px solid #c7a66a4a;}
+
+/* Adventure gate: accessible password controls, consistent with the official brass palette. */
+.accountInputWrap{position:relative;min-width:0;width:100%}
+.accountInputWrap.passwordWrap input{padding-inline-end:58px;min-height:46px}
+.accountInputWrap.passwordWrap input::-ms-reveal{display:none}
+.account form .accountPasswordToggle{position:absolute;inset-inline-end:4px;top:50%;transform:translateY(-50%);width:44px;height:40px;min-height:40px;padding:0;display:grid;place-items:center;background:transparent;color:#b6c5dc;border:1px solid transparent;border-radius:6px;box-shadow:none}
+.account form .accountPasswordToggle:not(:disabled):hover{background:#c7a16a12;border-color:#c7a16a44;color:#f4d9ae}
+.account form .accountPasswordToggle:focus-visible{outline:2px solid #e7c48c;outline-offset:1px}
+.accountFieldSuccess{margin:0;color:#a5e4c3;font-size:.83rem;line-height:1.45}
+.accountAuthForm{width:100%;max-width:480px}
+.accountAuthForm>button[type=submit]{width:100%;min-height:46px;margin-top:3px}
+@media(max-width:480px){.accountAuthForm{max-width:100%}.account>.lang{display:flex;flex-wrap:wrap;gap:6px}.account>.lang button{min-height:40px}}
