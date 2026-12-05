@@ -42,6 +42,8 @@ jobs:
             if (-not (Test-Path -LiteralPath $packaged)) { throw "Missing packaged asset: $name" }
             if ((Get-FileHash -LiteralPath $packaged -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $assets[$name] -Algorithm SHA256).Hash) { throw "Packaged asset mismatch: $name" }
           }
+          node scripts/verify-pe-icon.mjs $exe desktop/eternal-rank.ico
+          if ($LASTEXITCODE -ne 0) { throw "Embedded PE icon mismatch" }
           $process = Start-Process -FilePath $exe -WorkingDirectory $directory -ArgumentList '--er-smoke-test' -PassThru
           try {
             $deadline = (Get-Date).AddSeconds(30)
