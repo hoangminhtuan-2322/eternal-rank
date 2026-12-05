@@ -38,3 +38,9 @@ test('read handoff drops uncertain, unauthorized, replaced, advanced, terminal o
   const g=new BattleSyncGate<string>();g.begin(false,0);g.finish('verified',1);g.begin(false,2);assert.ok(g.deferDuringRead('abandon','a',2,3));g.finish(result,5);assert.equal(g.takeDeferred(id,seq,active,now),undefined);
  }
 });
+test('randomized backoff delays reads without delaying manual recovery or replaying writes',()=>{
+ const g=new BattleSyncGate(()=>1);g.begin(false,0);g.finish('uncertain',0);
+ assert.equal(g.shouldPoll(true,true,1499),false);assert.equal(g.shouldPoll(true,true,1500),true);
+ assert.equal(g.begin(true,1500,true),false);assert.equal(g.begin(false,500,true),true);g.finish('verified',501);
+ assert.equal(g.begin(true,502),true);g.finish('verified',503);assert.equal(g.shouldPoll(true,true,504),true);
+});

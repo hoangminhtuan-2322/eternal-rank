@@ -1,5 +1,6 @@
 import {lazy,useEffect,useId,useRef,useState,type FormEvent,type InputHTMLAttributes} from 'react';
 import {ReadFence} from './sync-guard.ts';
+import {createAccountChannel} from './network-sync.ts';
 import {ACCOUNT_CODE_PATTERN,PASSWORD_MAX_LENGTH,PASSWORD_MIN_LENGTH} from '../../../packages/shared/src/account-policy.ts';
 import {DeferredPanel} from './deferred-panel.tsx';
 import type {Locale} from '../../../packages/shared/src/config.ts';
@@ -124,26 +125,28 @@ export function AccountPanel({locale,onCharacter,onSync,refresh=0}:{locale:Local
 
  useEffect(()=>{onCharacter(profile?.character??null);},[profile,onCharacter]);
  useEffect(()=>{
+  if(userId&&typeof EventSource!=='undefined')return;
   const reconnect=()=>{if(!document.hidden)onSync();};
   window.addEventListener('online',reconnect);
   return()=>window.removeEventListener('online',reconnect);
- },[onSync]);
+ },[userId,onSync]);
  useEffect(()=>{
   if(!userId||typeof EventSource==='undefined')return;
-  let stream:EventSource|undefined;
-  let disconnected=false;
-  function visible(){
-   if(document.hidden){stream?.close();stream=undefined;return;}
-   if(!stream){
-    stream=new EventSource(base+'/api/sync/account',{withCredentials:true});
-    stream.onopen=()=>{disconnected=false;onSync();};
-    stream.onerror=()=>{if(!disconnected&&!document.hidden){disconnected=true;onSync();}};
-    stream.addEventListener('account-change',onSync);
-   }
-  }
-  visible();
-  document.addEventListener('visibilitychange',visible);
-  return()=>{document.removeEventListener('visibilitychange',visible);stream?.close();};
+  const channel=createAccountChannel({
+   connect:handlers=>{
+    const stream=new EventSource(base+'/api/sync/account',{withCredentials:true});
+    stream.onopen=handlers.open;stream.onerror=handlers.error;
+    stream.addEventListener('account-change',handlers.change);
+    return()=>stream.close();
+   },
+   refresh:onSync,schedule:(fn,ms)=>window.setTimeout(fn,ms),cancel:id=>window.clearTimeout(id),
+   clock:()=>performance.now(),random:()=>Math.random(),
+  });
+  const availability=()=>channel.setAvailable(!document.hidden&&navigator.onLine!==false);
+  availability();
+  window.addEventListener('online',availability);window.addEventListener('offline',availability);
+  document.addEventListener('visibilitychange',availability);
+  return()=>{document.removeEventListener('visibilitychange',availability);window.removeEventListener('online',availability);window.removeEventListener('offline',availability);channel.dispose();};
  },[userId,onSync]);
  function clearProfile(){
   setProfile(null);

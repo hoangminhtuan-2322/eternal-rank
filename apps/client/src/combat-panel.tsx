@@ -41,7 +41,7 @@ export function CombatPanel({locale,characterName}:{locale:Locale;characterName:
   }finally{lock.current=false;if(alive.current){const next=pending.current;pending.current=null;if(next)void run(next.path,next.body);else setBusy(false);}}
  }
  useEffect(()=>{alive.current=true;void run('',undefined,true);
-  const timer=window.setInterval(()=>{if(!document.hidden&&battleRef.current?.state.outcome==='active')void run('',undefined,true);},1000);
+  const timer=window.setInterval(()=>{if(!document.hidden&&navigator.onLine!==false&&battleRef.current?.state.outcome==='active')void run('',undefined,true);},1000);
   const clock=window.setInterval(()=>{if(!document.hidden&&battleRef.current?.state.outcome==='active')setElapsed(Math.max(0,performance.now()-lastSync.current));},100);
   return()=>{alive.current=false;pending.current=null;clearInterval(timer);clearInterval(clock);};
  },[]);

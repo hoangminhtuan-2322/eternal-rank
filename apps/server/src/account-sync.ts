@@ -22,7 +22,8 @@ export function installAccountSync(api:FastifyInstance,auth:(req:FastifyRequest)
   subscriptions.set(user.id,channels);
   open++;
   let verifying=false;
-  const heartbeat=setInterval(async()=>{
+  let heartbeat:ReturnType<typeof setTimeout>;
+  const verify=async()=>{
    if(verifying||stream.destroyed)return;
    verifying=true;
    try{
@@ -30,12 +31,17 @@ export function installAccountSync(api:FastifyInstance,auth:(req:FastifyRequest)
     else send(stream,': heartbeat\n\n');
    }catch{stream.destroy();}
    finally{verifying=false;}
-  },45000);
-  heartbeat.unref();
+  };
+  // Spread the first verification across 15 seconds without extending the 45s revocation window.
+  function scheduleHeartbeat(delay:number){
+   heartbeat=setTimeout(()=>{scheduleHeartbeat(45000);void verify();},delay);
+   heartbeat.unref();
+  }
+  scheduleHeartbeat(30000+Math.floor(Math.random()*15001));
   const close=()=>stream.destroy();
   reply.raw.once('close',close);
   stream.once('close',()=>{
-   clearInterval(heartbeat);
+   clearTimeout(heartbeat);
    reply.raw.off('close',close);
    channels.delete(item);
    open--;

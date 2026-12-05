@@ -1,3 +1,4 @@
+import {retryJitter} from './network-sync.ts';
 // Client-only request serialization. Never replay a mutation after an uncertain result.
 export class BattleSyncGate<T=never> {
  private running:'read'|'write'|null=null;
@@ -6,6 +7,8 @@ export class BattleSyncGate<T=never> {
  private stopped=false;
  private failures=0;
  private retryAt=0;
+ private readonly random:()=>number;
+ constructor(random:()=>number=()=>0){this.random=random;}
  get ready(){return this.verified&&!this.stopped;}
  get reading(){return this.running==='read';}
  // Only a new, unsent user intent may wait behind a verified read, never a POST.
@@ -28,7 +31,7 @@ export class BattleSyncGate<T=never> {
   this.verified=result==='verified';
   this.stopped=result==='unauthorized';
   if(result==='verified'){this.failures=0;this.retryAt=0;}
-  else if(result==='uncertain'){this.failures=Math.min(5,this.failures+1);this.retryAt=now+1000*2**(this.failures-1);}
+  else if(result==='uncertain'){this.failures=Math.min(5,this.failures+1);this.retryAt=now+retryJitter(this.failures-1,this.random(),1000,16000);}
  }
  shouldPoll(active:boolean,visible:boolean,now:number){return visible&&!this.running&&!this.stopped&&now>=this.retryAt&&(active||!this.verified);}
 }

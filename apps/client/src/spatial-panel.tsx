@@ -67,7 +67,7 @@ function Arena({locale,earned=false,onReward,refresh=0}:{locale:Locale;earned?:b
  const [tower,setTower]=useState<{highest:number;totalMs:number;cap:number;next:({floor:number;level:number;unlocked:boolean}|null)}|null>(null);
  async function loadTower(){try{const r=await fetch(apiBase+'/progression/tower',{credentials:'include',signal:AbortSignal.timeout(8000)});if(r.ok){const v=await r.json();if(alive.current)setTower(v);}}catch{}}
  async function loadDungeons(){try{const r=await fetch(apiBase+'/progression/dungeons',{credentials:'include',signal:AbortSignal.timeout(8000)});if(r.ok){const v=await r.json();if(alive.current)setClears(v.bosses);}}catch{}}
- const current=useRef<Battle|null>(null),alive=useRef(false),gate=useRef(new BattleSyncGate<Intent>()),lastSync=useRef(0);
+ const current=useRef<Battle|null>(null),alive=useRef(false),gate=useRef(new BattleSyncGate<Intent>(Math.random)),lastSync=useRef(0);
  const [synced,setSynced]=useState(false);
  async function run(intent:Intent,quiet=false){
   const write=intent.command!==undefined||intent.body!==undefined;
@@ -122,9 +122,9 @@ function Arena({locale,earned=false,onReward,refresh=0}:{locale:Locale;earned?:b
  }
  useEffect(()=>{
   alive.current=true;void run({path:''},true);if(earned)void loadDungeons();
-  const poll=window.setInterval(()=>{if(gate.current.shouldPoll(current.current?.state.outcome==='active',!document.hidden,performance.now()))void run({path:''},true);},500);
+  const poll=window.setInterval(()=>{if(gate.current.shouldPoll(current.current?.state.outcome==='active',!document.hidden&&navigator.onLine!==false,performance.now()))void run({path:''},true);},500);
   const timer=window.setInterval(()=>{if(!document.hidden&&current.current?.state.outcome==='active')setElapsed(performance.now()-lastSync.current);},100);
-  const resume=()=>{if(!document.hidden&&gate.current.shouldPoll(true,true,performance.now()))void run({path:''},true);};
+  const resume=()=>{if(!document.hidden&&navigator.onLine!==false&&gate.current.shouldPoll(true,true,performance.now()))void run({path:''},true);};
   window.addEventListener('online',resume);document.addEventListener('visibilitychange',resume);
   return()=>{alive.current=false;clearInterval(poll);clearInterval(timer);window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);};
  },[]);
