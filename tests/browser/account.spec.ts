@@ -38,7 +38,7 @@ test('invited player creates character and retains it after reload',async({page}
  await expect(page.locator('.heroHud')).toContainText('Ranger · Level 1');
  await page.getByRole('button',{name:'Sign out'}).click();
  await expect(page.getByLabel('Username')).toBeVisible();
- await expect(page.locator('.heroHud')).toContainText('Preview hero');
+ await expect(page.locator('.heroHud')).toContainText('Explorer');
  await page.getByRole('button',{name:'VI',exact:true}).click();
  await panel.getByLabel('Tên tài khoản').fill('browser_player');
  await panel.getByLabel('Mật khẩu',{exact:true}).fill('p12345');

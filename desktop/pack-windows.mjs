@@ -17,7 +17,7 @@ if(!input||!editorPath)throw new Error('Set ER_RCEDIT to rcedit v2.0.0 x64, then
 const editor=resolve(editorPath);
 const archive=resolve(input);
 const output=resolve(process.argv[3]??'dist-desktop');
-const buildName='ETERNAL-RANK-Desktop-Windows-x64';
+const buildName='EXTERNAL-RANK-Desktop-Windows-x64';
 const destination=join(output,buildName+'.zip');
 
 function run(executable,args,cwd){
@@ -51,7 +51,7 @@ try{
  }
  const original=join(app,'electron.exe');
  if(!(await stat(original)).isFile())throw new Error('The runtime does not contain electron.exe');
- const executable=join(app,'ETERNAL RANK.exe');
+ const executable=join(app,'EXTERNAL RANK.exe');
  await rename(original,executable);
  if(windows){
   run(editor,[executable,'--set-icon',icon]);

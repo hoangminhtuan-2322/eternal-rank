@@ -1,5 +1,5 @@
 export const project = Object.freeze({
-  name: 'ETERNAL RANK', version: '1.0.0', phase: 'official-release',
+  name: 'EXTERNAL RANK', version: '1.0.0', phase: 'official-release',
   style: 'Anime Fantasy', languages: ['vi', 'en'] as const,
   maxPlayers: 50, access: 'invite-only', budgetVnd: 0,
   deployment: 'manual-approval', timezone: 'UTC',

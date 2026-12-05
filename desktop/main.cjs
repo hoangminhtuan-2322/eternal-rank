@@ -1,6 +1,8 @@
 'use strict';
 const {app,BrowserWindow,dialog,Menu,session}=require('electron');
 const {join}=require('node:path');
+const {mkdirSync}=require('node:fs');
+const {productName:displayName}=require('./package.json');
 
 const origin='https://eternal-rank-beta.onrender.com';
 const gameURL=origin+'/';
@@ -61,7 +63,7 @@ async function connect(target,rendererFailed=false){
     target.webContents.stop();
     target.emit('er-show-game');
     const retry=await dialog.showMessageBox(target,{
-     type:'warning',title:'ETERNAL RANK',message:'Chưa kết nối được máy chủ',
+     type:'warning',title:displayName,message:'Chưa kết nối được máy chủ',
      detail:'Kiểm tra kết nối Internet hoặc thử tải lại nếu cửa sổ game gặp sự cố.',
      buttons:['Thử lại','Thoát'],defaultId:0,cancelId:1,
     });
@@ -81,7 +83,7 @@ function createSplash(){
  splashSession.setPermissionCheckHandler(()=>false);
  splashSession.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));
  const splash=new BrowserWindow({
-  title:'ETERNAL RANK — Starting',width:420,height:280,resizable:false,minimizable:false,maximizable:false,
+  title:`${displayName} — Starting`,width:420,height:280,resizable:false,minimizable:false,maximizable:false,
   frame:false,skipTaskbar:true,show:false,backgroundColor:'#0a101a',
   icon:join(__dirname,'eternal-rank.ico'),
   webPreferences:{partition:'er-brand-splash',nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,devTools:false,webviewTag:false},
@@ -101,7 +103,7 @@ function createSmokeWindow(){
  smokeSession.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));
  smokeSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith('file:')}));
  window=new BrowserWindow({
-  show:false,title:'ETERNAL RANK — Portable smoke test',width:720,height:520,backgroundColor:'#0a101a',
+  show:false,title:`${displayName} — Portable smoke test`,width:720,height:520,backgroundColor:'#0a101a',
   icon:join(__dirname,'eternal-rank.ico'),
   webPreferences:{partition:'er-portable-smoke',nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,devTools:false,webviewTag:false,backgroundThrottling:true},
  });
@@ -110,7 +112,7 @@ function createSmokeWindow(){
  game.webContents.setWindowOpenHandler(()=>({action:'deny'}));
  game.on('closed',()=>{window=undefined;});
  game.loadFile(join(__dirname,'splash.html')).then(()=>{
-  if(!game.isDestroyed()){game.setTitle('ETERNAL RANK — Portable smoke ready');game.show();}
+  if(!game.isDestroyed()){game.setTitle(`${displayName} — Portable smoke ready`);game.show();}
  }).catch(()=>{if(!game.isDestroyed())game.close();});
 }
 
@@ -126,7 +128,7 @@ function createWindow(){
  const splash=createSplash();
  window=new BrowserWindow({
   show:false,
-  title:'ETERNAL RANK',
+  title:displayName,
   icon:join(__dirname,'eternal-rank.ico'),
   width:1440,
   height:900,
@@ -184,6 +186,12 @@ function createWindow(){
 
  void connect(window);
 }
+
+// Keep the existing Windows profile and its persisted session under the new brand.
+const profile=join(app.getPath('appData'),'ETERNAL RANK');
+mkdirSync(profile,{recursive:true});
+app.setPath('userData',profile);
+app.setPath('sessionData',profile);
 
 if(!app.requestSingleInstanceLock()){
  app.quit();

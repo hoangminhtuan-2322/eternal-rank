@@ -6,8 +6,16 @@ const {runInNewContext}=require('node:vm');
 const {EventEmitter}=require('node:events');
 const {test}=require('node:test');
 
+function mockProfile(app){
+ const paths=new Map([['appData',join(__dirname,'fixture-appdata')]]);
+ app.getPath=name=>paths.get(name);
+ app.setPath=(name,value)=>paths.set(name,value);
+ return paths;
+}
+
 test('desktop window uses the existing game origin and isolates remote web content',async()=>{
  const app=new EventEmitter();
+ const paths=mockProfile(app);
  app.requestSingleInstanceLock=()=>true;
  app.whenReady=()=>Promise.resolve();
  app.quit=()=>{};
@@ -28,17 +36,19 @@ test('desktop window uses the existing game origin and isolates remote web conte
   setPermissionRequestHandler(fn){(partition==='er-brand-splash'?splashPermissions:permissions).request=fn;},
  })}};
  runInNewContext(readFileSync(__dirname+'/main.cjs','utf8'),{
-  require:name=>name==='electron'?electron:require(name),
+  require:name=>name==='electron'?electron:name==='node:fs'?{mkdirSync(){}}:require(name),
   __dirname,URL,Promise,process:{platform:'win32'},setTimeout,clearTimeout,
  });
  await Promise.resolve();
  assert.equal(target,'https://eternal-rank-beta.onrender.com/');
  assert.equal(appId,'com.mtunz.eternalrank');
+ assert.equal(paths.get('userData'),join(paths.get('appData'),'ETERNAL RANK'));
+ assert.equal(paths.get('sessionData'),paths.get('userData'));
  const [splash,game]=windows;
  assert.equal(splashPath,join(__dirname,'splash.html'));
  assert.equal(splash.settings.skipTaskbar,true);
- assert.equal(splash.settings.title,'ETERNAL RANK — Starting');
- assert.equal(settings.title,'ETERNAL RANK');
+ assert.equal(splash.settings.title,'EXTERNAL RANK — Starting');
+ assert.equal(settings.title,'EXTERNAL RANK');
  assert.equal(splash.settings.webPreferences.sandbox,true);
  assert.notEqual(splash.settings.webPreferences.partition,settings.webPreferences.partition);
  assert.equal(splash.popup().action,'deny');
@@ -75,7 +85,7 @@ test('desktop window uses the existing game origin and isolates remote web conte
 });
 
 async function fixture({loads=[],answers=[]}={}){
- const app=new EventEmitter();app.requestSingleInstanceLock=()=>true;app.whenReady=()=>Promise.resolve();app.quit=()=>{};app.setAppUserModelId=()=>{};
+ const app=new EventEmitter();mockProfile(app);app.requestSingleInstanceLock=()=>true;app.whenReady=()=>Promise.resolve();app.quit=()=>{};app.setAppUserModelId=()=>{};
  const windows=[],timers=new Map();let nextTimer=0,menu,loadsCount=0,dialogs=0,stops=0;
  class Window extends EventEmitter{
   constructor(options){super();this.options=options;this.webContents=new EventEmitter();this.webContents.setWindowOpenHandler=()=>{};this.webContents.stop=()=>{stops++;};windows.push(this);}
@@ -89,7 +99,7 @@ async function fixture({loads=[],answers=[]}={}){
   focus(){}
  }
  const electron={app,BrowserWindow:Window,dialog:{showMessageBox(){const f=answers[dialogs++];return f?f():Promise.resolve({response:1});}},Menu:{buildFromTemplate:x=>x,setApplicationMenu:x=>{menu=x;}},session:{fromPartition:()=>({setPermissionCheckHandler(){},setPermissionRequestHandler(){}})}};
- runInNewContext(readFileSync(__dirname+'/main.cjs','utf8'),{require:name=>name==='electron'?electron:require(name),__dirname,URL,Promise,process:{platform:'win32'},setTimeout:(fn,ms)=>{const id=++nextTimer;timers.set(id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id)});
+ runInNewContext(readFileSync(__dirname+'/main.cjs','utf8'),{require:name=>name==='electron'?electron:name==='node:fs'?{mkdirSync(){}}:require(name),__dirname,URL,Promise,process:{platform:'win32'},setTimeout:(fn,ms)=>{const id=++nextTimer;timers.set(id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id)});
  const flush=()=>new Promise(resolve=>setImmediate(resolve));await flush();
  return {game:windows[1],splash:windows[0],flush,reload:()=>menu[0].submenu[0].click(),timers,fire:ms=>{for(const [id,t] of timers)if(t.ms===ms){timers.delete(id);t.fn();}},counts:()=>({loads:loadsCount,dialogs,stops})};
 }
@@ -164,7 +174,7 @@ test('renderer crash after successful connection offers explicit retry',async()=
 });
 
 test('portable smoke uses only a local file, separate session and denied network',async()=>{
- const app=new EventEmitter();app.requestSingleInstanceLock=()=>true;app.whenReady=()=>Promise.resolve();app.quit=()=>{};app.setAppUserModelId=()=>{};
+ const app=new EventEmitter();mockProfile(app);app.requestSingleInstanceLock=()=>true;app.whenReady=()=>Promise.resolve();app.quit=()=>{};app.setAppUserModelId=()=>{};
  let options,contents,file,partition,network,permission,shown=false,title;
  class Window extends EventEmitter{
   constructor(o){super();options=o;contents=new EventEmitter();this.webContents=contents;contents.setWindowOpenHandler=()=>{};}
@@ -175,10 +185,10 @@ test('portable smoke uses only a local file, separate session and denied network
   loadURL(){assert.fail('smoke must not load the live server');}
  }
  const electron={app,BrowserWindow:Window,session:{fromPartition:p=>{partition=p;return {setPermissionCheckHandler:f=>{permission=f;},setPermissionRequestHandler(){},webRequest:{onBeforeRequest:f=>{network=f;}}};}}};
- runInNewContext(readFileSync(__dirname+'/main.cjs','utf8'),{require:name=>name==='electron'?electron:require(name),__dirname,URL,Promise,process:{platform:'win32',argv:['--er-smoke-test']},setTimeout,clearTimeout});
+ runInNewContext(readFileSync(__dirname+'/main.cjs','utf8'),{require:name=>name==='electron'?electron:name==='node:fs'?{mkdirSync(){}}:require(name),__dirname,URL,Promise,process:{platform:'win32',argv:['--er-smoke-test']},setTimeout,clearTimeout});
  await Promise.resolve();
  await new Promise(setImmediate);
- assert.equal(options.show,false);assert.equal(shown,true);assert.equal(title,'ETERNAL RANK — Portable smoke ready');
+ assert.equal(options.show,false);assert.equal(shown,true);assert.equal(title,'EXTERNAL RANK — Portable smoke ready');
  assert.equal(partition,'er-portable-smoke');assert.equal(file,join(__dirname,'splash.html'));
  assert.equal(options.webPreferences.sandbox,true);assert.equal(options.webPreferences.nodeIntegration,false);
  assert.equal(permission(),false);

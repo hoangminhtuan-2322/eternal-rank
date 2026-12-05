@@ -1,4 +1,4 @@
-name: ETERNAL RANK Windows desktop
+name: EXTERNAL RANK Windows desktop
 on:
   workflow_call:
     inputs:
@@ -33,9 +33,9 @@ jobs:
       - name: Start desktop application
         shell: pwsh
         run: |
-          Expand-Archive -LiteralPath dist-desktop/ETERNAL-RANK-Desktop-Windows-x64.zip -DestinationPath smoke
-          $directory = Resolve-Path smoke/ETERNAL-RANK-Desktop-Windows-x64
-          $exe = Join-Path $directory 'ETERNAL RANK.exe'
+          Expand-Archive -LiteralPath dist-desktop/EXTERNAL-RANK-Desktop-Windows-x64.zip -DestinationPath smoke
+          $directory = Resolve-Path smoke/EXTERNAL-RANK-Desktop-Windows-x64
+          $exe = Join-Path $directory 'EXTERNAL RANK.exe'
           $assets = @{'eternal-rank.ico'='desktop/eternal-rank.ico'; 'eternal-rank-logo.webp'='apps/client/src/art/eternal-rank-logo.webp'; 'splash.html'='desktop/splash.html'}
           foreach ($name in $assets.Keys) {
             $packaged = Join-Path $directory "resources/app/$name"
@@ -49,8 +49,8 @@ jobs:
               Start-Sleep -Milliseconds 350
               $process.Refresh()
               if ($process.HasExited) { throw "Desktop exited with code $($process.ExitCode)" }
-            } until (($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -eq 'ETERNAL RANK — Portable smoke ready') -or (Get-Date) -ge $deadline)
-            if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -ne 'ETERNAL RANK — Portable smoke ready') { throw 'Offline smoke window did not finish loading' }
+            } until (($process.MainWindowHandle -ne 0 -and $process.MainWindowTitle -eq 'EXTERNAL RANK — Portable smoke ready') -or (Get-Date) -ge $deadline)
+            if ($process.MainWindowHandle -eq 0 -or $process.MainWindowTitle -ne 'EXTERNAL RANK — Portable smoke ready') { throw 'Offline smoke window did not finish loading' }
             Write-Output $process.MainWindowTitle
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id }
@@ -58,15 +58,15 @@ jobs:
       - name: Generate portable package checksum
         shell: pwsh
         run: |
-          $file = 'dist-desktop/ETERNAL-RANK-Desktop-Windows-x64.zip'
+          $file = 'dist-desktop/EXTERNAL-RANK-Desktop-Windows-x64.zip'
           $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  ETERNAL-RANK-Desktop-Windows-x64.zip" | Set-Content -Encoding ascii 'dist-desktop/SHA256SUMS.txt'
+          "$hash  EXTERNAL-RANK-Desktop-Windows-x64.zip" | Set-Content -Encoding ascii 'dist-desktop/SHA256SUMS.txt'
       - name: Save tested Windows portable package
         uses: actions/upload-artifact@v4
         with:
-          name: ETERNAL-RANK-Desktop-Windows-x64
+          name: EXTERNAL-RANK-Desktop-Windows-x64
           path: |
-            dist-desktop/ETERNAL-RANK-Desktop-Windows-x64.zip
+            dist-desktop/EXTERNAL-RANK-Desktop-Windows-x64.zip
             dist-desktop/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0

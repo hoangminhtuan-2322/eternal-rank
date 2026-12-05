@@ -1,8 +1,8 @@
-ETERNAL RANK DESKTOP — Windows 11 x64
+EXTERNAL RANK DESKTOP — Windows 11 x64
 
 1. Giải nén toàn bộ tệp ZIP vào một thư mục.
-2. Mở ETERNAL RANK.exe trong thư mục vừa giải nén.
-3. Đăng nhập bằng tài khoản ETERNAL RANK đang dùng trên web.
+2. Mở EXTERNAL RANK.exe trong thư mục vừa giải nén.
+3. Đăng nhập bằng tài khoản EXTERNAL RANK đang dùng trên web.
 
 Ứng dụng dùng chính máy chủ https://eternal-rank-beta.onrender.com/ để tải
 giao diện và lưu nhân vật, vật phẩm, Gold, EXP và các kết quả chơi.

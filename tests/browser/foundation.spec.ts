@@ -2,6 +2,10 @@ import {test,expect} from '@playwright/test';
 test('production page, Phaser frame, API, bilingual controls',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/');
+ await expect(page).toHaveTitle('EXTERNAL RANK');
+ await expect(page.locator('header .brand')).toContainText('EXTERNAL RANK');
+ await expect(page.locator('main')).not.toContainText(/\bbeta\b/i);
+ await expect(page.getByText('Bản phát hành chính thức · v1.0.0')).toBeVisible();
  await expect(page.getByRole('heading',{name:'Vươn tới đỉnh cao'})).toBeVisible();
  await expect(page.locator('[data-scene]')).toHaveAttribute('data-scene','ready',{timeout:15000});
  await expect(page.locator('.scene canvas')).toHaveCount(1);
@@ -9,6 +13,7 @@ test('production page, Phaser frame, API, bilingual controls',async({page})=>{
  await expect(page.getByRole('status')).toContainText('API đã phản hồi');
  await page.getByRole('button',{name:'EN',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Rise to the summit'})).toBeVisible();
+ await expect(page.getByText('Official release · v1.0.0')).toBeVisible();
  await expect(page.locator('html')).toHaveAttribute('lang','en');
  await expect(page.getByRole('button',{name:'EN',exact:true})).toHaveAttribute('aria-pressed','true');
  await expect(page.getByRole('status')).toContainText('API responded');

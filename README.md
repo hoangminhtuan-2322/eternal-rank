@@ -1,4 +1,4 @@
-# ETERNAL RANK 1.0.0
+# EXTERNAL RANK 1.0.0
 
 Private Anime Fantasy online RPG, VI/EN, 50 total accounts, no automatic deploy. The official release candidate includes invitation-only registration, cookie sessions, administrator invitation management, persistent characters, updated game artwork and single-use password recovery codes. Solo training, spatial combat, durable progression, idle rewards, inventory, NPC shops, solo dungeons, server-owned loot, quests and sequential tower floors are implemented; asynchronous PvP, marketplace and six global ranking boards are implemented; crafting remains a future phase.
 
