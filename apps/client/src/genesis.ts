@@ -41,6 +41,7 @@ class GenesisScene extends Phaser.Scene{
  private walkBlend=0;
  private readonly fpsSample=new VisibleFps();
  private wasVisible=true;
+ private firstRenderPending=true;
  private reportedMoving=false;
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
  preload(){preloadSceneArtwork(this,this.options.kind);}
@@ -94,7 +95,10 @@ class GenesisScene extends Phaser.Scene{
    }
   }
   this.atmosphereLayer=this.add.graphics().setScrollFactor(0).setDepth(4000);
-  this.game.events.once(Phaser.Core.Events.POST_RENDER,this.options.onReady);
+  this.game.events.once(Phaser.Core.Events.POST_RENDER,()=>{
+   this.firstRenderPending=false;
+   this.options.onReady();
+  });
  }
  // Screen-space decoration only: no changes to world coordinates or collision.
  private paintAtmosphere(time:number,delta:number,visible:boolean){
@@ -191,7 +195,7 @@ class GenesisScene extends Phaser.Scene{
   if(dx!==0)this.hero.body.scaleX=dx<0?-1:1;
   const visible=this.options.decorationsVisible?.()!==false;
   // Avoid software/GPU rendering of the offscreen Sanctuary. Keep simulation and mobile input alive.
-  const cameraVisible=visible||input.size>0||moving;
+  const cameraVisible=this.firstRenderPending||visible||input.size>0||moving;
   if(this.cameras.main.visible!==cameraVisible)this.cameras.main.setVisible(cameraVisible);
   const visibilityChanged=visible!==this.wasVisible;
   this.wasVisible=visible;

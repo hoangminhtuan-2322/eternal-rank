@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {openDb} from '../../apps/server/src/db.ts';
+import {createBrowserActor,useBrowserActor} from './actor-fixture.ts';
 test('six NPC shops, inventory reload, Gold limits and bilingual mobile layout',async({page})=>{
  test.skip(process.env.ER_BROWSER_DB!=='1','Requires isolated browser database');test.setTimeout(60000);
  await page.goto('/');const a=page.getByRole('region',{name:'Cổng mạo hiểm',exact:true});
@@ -20,15 +21,13 @@ test('successful browser purchases, equipment, enhancement, sale and lost-respon
  ownerUrl.pathname='/eternal_browser';
  const owner=openDb(ownerUrl.toString());
  try{
-  const api='http://localhost:3001/api',headers={origin:'http://localhost:5173'};
-  const post=async(path:string,data:object)=>{const r=await page.request.post(api+path,{headers,data});expect(r.ok(),await r.text()).toBe(true);return r.json();};
-  await post('/login',{username:'browser_admin',password:'browser-test-password-123'});
-  const invite=(await post('/admin/invites',{})).invite;
-  await post('/logout',{});
-  await post('/register',{username:'browser_market',password:'browser-market-password-123',invite});
-  await post('/login',{username:'browser_market',password:'browser-market-password-123'});
-  await post('/characters',{name:'Market Hero',classId:'ranger'});
-  const character=(await (await page.request.get(api+'/me')).json()).character;
+  // Use the existing guarded disposable-database fixture for the domain test.
+  // Real invitation, registration, login and character creation remain covered by account.spec.ts.
+  const character=await createBrowserActor(owner,'browser_market','Market Hero','ranger');
+  await useBrowserActor(page,character);
+  const me=await page.request.get('http://localhost:3001/api/me');
+  expect(me.ok()).toBe(true);
+  expect((await me.json()).character.id).toBe(character.id);
   // A test-only starting balance, not a public grant endpoint or a live account.
   await owner.query('INSERT INTO er.progression(character_id,gold) VALUES($1,1000) ON CONFLICT(character_id) DO UPDATE SET gold=1000',[character.id]);
   await page.goto('/');

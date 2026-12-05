@@ -55,8 +55,11 @@ test('preview classes, reset spawn and localized HUD; no gameplay writes',async(
 
 test('rendered world is visibly non-blank in both quality modes',async({page})=>{
  await page.goto('/');await ready(page);
+ const canvas=scene(page).locator('canvas');
  const colors=async()=>{
-  const png=await scene(page).locator('canvas').screenshot();
+  await canvas.scrollIntoViewIfNeeded();
+  await expect(canvas).toBeInViewport();
+  const png=await canvas.screenshot();
   return page.evaluate(async src=>{
    const image=new Image();image.src=src;await image.decode();
    const c=document.createElement('canvas');c.width=160;c.height=96;
@@ -66,11 +69,16 @@ test('rendered world is visibly non-blank in both quality modes',async({page})=>
    return bins.size;
   },'data:image/png;base64,'+png.toString('base64'));
  };
- expect(await colors()).toBeGreaterThan(12);
+ await expect.poll(colors,{timeout:10000,message:'Visible canvas must render more than 12 quantized colors'}).toBeGreaterThan(12);
  await page.getByText('Đồ họa & hiệu năng',{exact:true}).click();
- await page.getByLabel('Chất lượng',{exact:true}).selectOption('low');await ready(page);
+ const previousCanvas=await canvas.elementHandle();
+ if(!previousCanvas)throw Error('Missing original canvas');
+ await page.getByLabel('Chất lượng',{exact:true}).selectOption('low');
+ await expect.poll(()=>previousCanvas.evaluate(node=>node.isConnected)).toBe(false);
+ await previousCanvas.dispose();
+ await ready(page);
  await expect(scene(page)).toHaveAttribute('data-renderer','canvas');
- expect(await colors()).toBeGreaterThan(12);
+ await expect.poll(colors,{timeout:10000,message:'Visible canvas must render more than 12 quantized colors'}).toBeGreaterThan(12);
 });
 
 test('phase 17 atmosphere changes rendered pixels, suppresses rain in economy mode, and closes opt-in audio',async({page})=>{
