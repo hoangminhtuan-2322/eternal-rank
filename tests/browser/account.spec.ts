@@ -11,7 +11,7 @@ test('invited player creates character and retains it after reload',async({page}
  await expect(panel.getByText('Hãy nhập mật khẩu.')).toBeVisible();
  await expect(panel.getByLabel('Mật khẩu',{exact:true})).toBeFocused();
  await expect(panel.getByLabel('Mật khẩu',{exact:true})).toHaveAttribute('aria-invalid','true');
- await panel.getByLabel('Mật khẩu').fill('browser-test-password-123');
+ await panel.getByLabel('Mật khẩu',{exact:true}).fill('browser-test-password-123');
  await panel.getByRole('button',{name:'Đăng nhập',exact:true}).last().click();
  await expect(panel.getByText('browser_admin · Quản trị viên')).toBeVisible();
  await panel.getByRole('button',{name:'Tạo mã mời'}).click();
@@ -25,7 +25,7 @@ test('invited player creates character and retains it after reload',async({page}
  await panel.getByLabel('Mã mời').fill(invite);
  await panel.getByRole('button',{name:'Đăng ký bằng mã mời',exact:true}).last().click();
  await expect(panel.getByText('Đăng ký thành công. Hãy đăng nhập.')).toBeVisible();
- await panel.getByLabel('Mật khẩu').fill('p12345');
+ await panel.getByLabel('Mật khẩu',{exact:true}).fill('p12345');
  await panel.getByRole('button',{name:'Đăng nhập',exact:true}).last().click();
  await panel.getByLabel('Tên nhân vật').fill('Kiếm Sĩ');
  await panel.getByLabel('Nghề nghiệp').selectOption('ranger');

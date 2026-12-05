@@ -3,7 +3,7 @@ import {openDb} from '../../apps/server/src/db.ts';
 test('six NPC shops, inventory reload, Gold limits and bilingual mobile layout',async({page})=>{
  test.skip(process.env.ER_BROWSER_DB!=='1','Requires isolated browser database');test.setTimeout(60000);
  await page.goto('/');const a=page.getByRole('region',{name:'Cổng mạo hiểm',exact:true});
- await a.getByLabel('Tên tài khoản').fill('browser_admin');await a.getByLabel('Mật khẩu').fill('browser-test-password-123');await a.getByRole('button',{name:'Đăng nhập',exact:true}).last().click();await expect(a.getByText('browser_admin · Quản trị viên')).toBeVisible();
+ await a.getByLabel('Tên tài khoản').fill('browser_admin');await a.getByLabel('Mật khẩu',{exact:true}).fill('browser-test-password-123');await a.getByRole('button',{name:'Đăng nhập',exact:true}).last().click();await expect(a.getByText('browser_admin · Quản trị viên')).toBeVisible();
  if(await a.getByRole('button',{name:'Tạo nhân vật',exact:true}).isVisible()){await a.getByLabel('Tên nhân vật').fill('Market Keeper');await a.getByLabel('Nghề nghiệp').selectOption('elementalist');await a.getByRole('button',{name:'Tạo nhân vật',exact:true}).click();}
  const shop=page.getByRole('region',{name:'Kho đồ & cửa hàng NPC',exact:true});await shop.getByRole('button',{name:'Mở cửa hàng'}).click();
  await expect(shop.getByTestId('shop-gold')).toHaveText('0');const select=shop.getByLabel('Cửa hàng',{exact:true});await expect(select.locator('option')).toHaveCount(6);

@@ -7,7 +7,7 @@ test('active arena, all eight weapons, server damage and mobile controls',async(
  await page.goto('/');
  const account=page.getByRole('region',{name:'Cổng mạo hiểm',exact:true});
  await account.getByLabel('Tên tài khoản').fill('browser_admin');
- await account.getByLabel('Mật khẩu').fill('browser-test-password-123');
+ await account.getByLabel('Mật khẩu',{exact:true}).fill('browser-test-password-123');
  await account.getByRole('button',{name:'Đăng nhập',exact:true}).last().click();
  await expect(account.getByText('browser_admin · Quản trị viên')).toBeVisible();
  if(await account.getByRole('button',{name:'Tạo nhân vật',exact:true}).isVisible()){
