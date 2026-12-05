@@ -24,11 +24,17 @@ const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{
 const progress=(r:Row):Progress=>({exp:Number(r.exp),gold:Number(r.gold),attrs:r.attrs,classXp:r.class_xp,weaponXp:r.weapon_xp,skillXp:r.skill_xp,realm:r.realm,rebirth:r.rebirth,unlocked:r.unlocked});
 const profile=(r:Row)=>{const p=progress(r);return {...p,level:levelFor(p.exp),points:availablePoints(p),power:combatPower(p)+equipmentPower(equipmentBonuses(r.gear,itemById(r.gear.find(g=>g.equipped&&g.slot==='weapon')?.item_id)?.weapon??'sword')),revision:r.revision};};
 const clock=async(tx:Tx)=>Number((await tx.query('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS ms')).rows[0].ms);
+const lockedProgress='SELECT p.*,c.class_id FROM er.characters c JOIN er.progression p ON p.character_id=c.id WHERE c.owner_id=$1 FOR UPDATE OF p';
 async function lockProgress(tx:Tx,user:string):Promise<Row>{
- const c=(await tx.query('SELECT id,class_id FROM er.characters WHERE owner_id=$1',[user])).rows[0];
- if(!c)throw new Problem('CHARACTER_REQUIRED');
- await tx.query('INSERT INTO er.progression(character_id) VALUES($1) ON CONFLICT DO NOTHING',[c.id]);
- const r=(await tx.query('SELECT * FROM er.progression WHERE character_id=$1 FOR UPDATE',[c.id])).rows[0];return {...r,class_id:c.class_id,gear:await readGear(tx,c.id)};
+ let row=(await tx.query<Omit<Row,'gear'>>(lockedProgress,[user])).rows[0];
+ if(!row){
+  const character=(await tx.query<{id:string}>('SELECT id FROM er.characters WHERE owner_id=$1',[user])).rows[0];
+  if(!character)throw new Problem('CHARACTER_REQUIRED');
+  await tx.query('INSERT INTO er.progression(character_id) VALUES($1) ON CONFLICT DO NOTHING',[character.id]);
+  row=(await tx.query<Omit<Row,'gear'>>(lockedProgress,[user])).rows[0];
+  if(!row)throw new Problem('CHARACTER_REQUIRED');
+ }
+ return {...row,gear:await readGear(tx,row.character_id)};
 }
 async function save(tx:Tx,r:Row,p:Progress):Promise<Row>{
  const v=(await tx.query('UPDATE er.progression SET exp=$2,gold=$3,attrs=$4,class_xp=$5,weapon_xp=$6,skill_xp=$7,realm=$8,rebirth=$9,unlocked=$10,revision=revision+1 WHERE character_id=$1 RETURNING *',[r.character_id,p.exp,p.gold,JSON.stringify(p.attrs),p.classXp,JSON.stringify(p.weaponXp),JSON.stringify(p.skillXp),p.realm,p.rebirth,p.unlocked])).rows[0];await recordPowerPeak(tx,r.character_id);return {...v,class_id:r.class_id,gear:r.gear};
