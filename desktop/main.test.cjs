@@ -40,7 +40,7 @@ test('desktop window uses the existing game origin and isolates remote web conte
   __dirname,URL,Promise,process:{platform:'win32'},setTimeout,clearTimeout,
  });
  await Promise.resolve();
- assert.equal(target,'https://eternal-rank-beta.onrender.com/');
+ assert.equal(target,'https://external-rank.onrender.com/');
  assert.equal(appId,'com.mtunz.eternalrank');
  assert.equal(paths.get('userData'),join(paths.get('appData'),'ETERNAL RANK'));
  assert.equal(paths.get('sessionData'),paths.get('userData'));
@@ -68,7 +68,7 @@ test('desktop window uses the existing game origin and isolates remote web conte
  assert.match(settings.webPreferences.partition,/^persist:/);
  assert.equal(popup().action,'deny');
  for(const name of ['will-navigate','will-frame-navigate','will-redirect']){
-  for(const url of [target,target+'?state=1','http://eternal-rank-beta.onrender.com/','https://eternal-rank-beta.onrender.com.example.com/','file:///x']){
+  for(const url of [target,target+'?state=1','http://external-rank.onrender.com/','https://external-rank.onrender.com.example.com/','file:///x']){
    let blocked=false;
    contents.emit(name,{url,preventDefault(){blocked=true;}});
    assert.equal(blocked,!url.startsWith(target),url);
@@ -136,7 +136,7 @@ test('webview attachment blocked in both windows',async()=>{
 
 test('HTTP 503 main document triggers recovery even when loadURL resolves',async()=>{
  const load=deferred();const f=await fixture({loads:[()=>load.promise],answers:[()=>Promise.resolve({response:0})]});
- f.game.webContents.emit('did-navigate',{},'https://eternal-rank-beta.onrender.com/',503,'Unavailable');
+ f.game.webContents.emit('did-navigate',{},'https://external-rank.onrender.com/',503,'Unavailable');
  load.resolve();await f.flush();
  assert.deepEqual(f.counts(),{loads:2,dialogs:1,stops:1});
  assert.equal(f.game.webContents.listenerCount('did-navigate'),0);
@@ -147,7 +147,7 @@ test('HTTP 503 main document triggers recovery even when loadURL resolves',async
 
 test('successful main navigation does not trigger error recovery',async()=>{
  const load=deferred();const f=await fixture({loads:[()=>load.promise]});
- f.game.webContents.emit('did-navigate',{},'https://eternal-rank-beta.onrender.com/',200,'OK');
+ f.game.webContents.emit('did-navigate',{},'https://external-rank.onrender.com/',200,'OK');
  load.resolve();await f.flush();
  assert.deepEqual(f.counts(),{loads:1,dialogs:0,stops:0});
  assert.equal(f.timers.size,1); // splash fallback remains until ready-to-show
@@ -192,7 +192,7 @@ test('portable smoke uses only a local file, separate session and denied network
  assert.equal(partition,'er-portable-smoke');assert.equal(file,join(__dirname,'splash.html'));
  assert.equal(options.webPreferences.sandbox,true);assert.equal(options.webPreferences.nodeIntegration,false);
  assert.equal(permission(),false);
- for(const url of ['https://eternal-rank-beta.onrender.com/','https://example.com/','file:///local/splash.html']){
+ for(const url of ['https://external-rank.onrender.com/','https://example.com/','file:///local/splash.html']){
   network({url},result=>assert.equal(result.cancel,!url.startsWith('file:')));
  }
  for(const event of ['will-navigate','will-frame-navigate','will-redirect','will-attach-webview']){

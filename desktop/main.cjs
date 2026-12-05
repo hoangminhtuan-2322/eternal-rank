@@ -4,7 +4,7 @@ const {join}=require('node:path');
 const {mkdirSync}=require('node:fs');
 const {productName:displayName}=require('./package.json');
 
-const origin='https://eternal-rank-beta.onrender.com';
+const origin='https://external-rank.onrender.com';
 const gameURL=origin+'/';
 const partition='persist:eternal-rank';
 let window;
