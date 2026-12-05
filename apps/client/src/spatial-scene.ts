@@ -13,6 +13,7 @@ import {traceProjectile,projectileAt} from './projectile-motion.ts';
 import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {bossVisual,bossFrame,skillFrame} from './boss-skill-motion.ts';
 import {characterPose,crestPose,walkPose} from './character-motion.ts';
+import {GAIT_LENGTH} from './hero-kinematics.ts';
 const palette:Record<WeaponId,number>={sword:0xe9f2ff,greatsword:0xffb86c,dagger:0xf9efbb,spear:0x99efe0,bow:0xc1ef9e,crossbow:0xf1c692,staff:0x9edbff,spellblade:0xe2b3ff};
 type Options={read:()=>SpatialState;move:(p:Point)=>void;ready:()=>void;reduced:boolean;fps?:GraphicsSettings['fps'];low?:boolean;visible?:()=>boolean};
 function drawPillars(scene:Phaser.Scene){
@@ -499,11 +500,13 @@ class SpatialScene extends Phaser.Scene{
  const travel=dash&&time-dash.at<DODGE_POSE_MS+frame?0:Math.hypot(p.x-px,p.y-py);
  const speed=frame>0?Math.min(1,travel*1000/(frame*ARENA.playerSpeed)):0;
  this.motion=smoothMotion(this.motion,speed,frame,58);
- this.gait=(this.gait+travel)%92;
+ this.gait=(this.gait+travel)%GAIT_LENGTH;
  this.hero.body.scaleX=s.foe.x>=s.player.x?1:-1;
  const walking=walkPose(s.kind,this.gait,this.motion,time,this.opt.reduced);
+ const walkingBlend=this.opt.reduced?0:this.motion;
+ this.hero.rig?.walk(this.gait,walkingBlend,0,travel>0?(p.x-px)/travel*this.hero.body.scaleX:0,travel>0?(p.y-py)/travel:0);
  this.hero.setStride(walking.stride);
- this.hero.body.y=walking.bob;
+ this.hero.body.y=walking.bob*(this.hero.rig ? .6 : 1);
  const dungeon=s.dungeon?.room===3?s.dungeon:undefined;
  if(dungeon){
   const pose=bossFrame(dungeon.id,dungeon.phase,s.enemyHp,s.outcome==='active',!!this.opt.low,this.opt.reduced,time,time-this.phaseAt,time-this.foeHitAt);
@@ -564,6 +567,7 @@ class SpatialScene extends Phaser.Scene{
  const guard=s.outcome==='active'&&s.guardUntil>s.now;
  const motionPose=characterPose(s.kind,s.weapon,active?age:430,this.effect?.kind==='skill',guard,time-this.heroHitAt,this.opt.reduced);
  const pose=motionPose.lean,swing=motionPose.swing;
+ this.hero.rig?.attack(s.weapon,active?age:430,this.effect?.kind==='skill',guard,Math.sin(angle),this.opt.reduced);
  this.hero.body.x=Math.cos(angle)*pose*4;
  this.hero.body.y-=motionPose.lift;
  this.hero.body.rotation=pose*.055*Math.cos(angle);
@@ -574,7 +578,13 @@ class SpatialScene extends Phaser.Scene{
  const fade=(at:number)=>this.opt.reduced?0:Math.max(0,1-(time-at)/160)**2;
  this.hero.body.setAlpha(1-.20*fade(this.heroHitAt));
  e.setAlpha(s.enemyHp?1-.22*fade(this.foeHitAt):.3);
- this.weapon.setPosition(p.x+Math.cos(angle)*motionPose.reach,p.y-motionPose.height+Math.sin(angle)*(8+pose*3)).setRotation(angle+swing);
+ const hand=this.hero.rig?.grip();
+ if(hand){
+  const point=this.hero.body.getWorldTransformMatrix().transformPoint(hand.x,hand.y);
+  this.weapon.setPosition(point.x,point.y).setRotation(angle+swing);
+ }else{
+  this.weapon.setPosition(p.x+Math.cos(angle)*motionPose.reach,p.y-motionPose.height+Math.sin(angle)*(8+pose*3)).setRotation(angle+swing);
+ }
  this.fx.clear();
  const z=s.outcome==='active'?s.dungeon?.hazard:undefined;
  const glide=this.dodgePose;

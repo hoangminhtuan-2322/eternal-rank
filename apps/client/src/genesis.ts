@@ -9,6 +9,7 @@ import {MOTE_COUNT,ENVIRONMENT_INTERVAL,inView,treeSway,motePose,reflectionPulse
 import {atmosphereInterval,VisibleFps} from './render-budget.ts';
 import {AdaptiveDecorations,boundedFrameDelta,cameraNeeded} from './adaptive-render.ts';
 import {walkPose} from './character-motion.ts';
+import {GAIT_LENGTH} from './hero-kinematics.ts';
 import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {createTrialBeacon} from './trial-beacon.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
@@ -37,6 +38,7 @@ class GenesisScene extends Phaser.Scene{
  private appliedAtmosphere:Atmosphere={light:'cycle',weather:'clear'};
  private lastReport=-1000;
  private gait=0;
+ private heading:Point={x:1,y:0};
  private nextFoot=0;
  private footfalls:{light:Phaser.GameObjects.Ellipse;at:number}[]=[];
  private walkBlend=0;
@@ -195,7 +197,6 @@ class GenesisScene extends Phaser.Scene{
   }
   this.cameras.main.setScroll(camera.x,camera.y);
   this.lantern?.setPosition(next.x,next.y+1);
-  if(dx!==0)this.hero.body.scaleX=dx<0?-1:1;
   const visible=this.options.decorationsVisible?.()!==false;
   // Avoid software/GPU rendering of the offscreen Sanctuary. Keep simulation and mobile input alive.
   const cameraVisible=cameraNeeded(this.firstRenderPending,visible,input.size>0||moving);
@@ -205,18 +206,24 @@ class GenesisScene extends Phaser.Scene{
   // Local movement remains responsive even if mobile controls are outside the canvas.
   if(visible||moving||visibilityChanged||this.reportedMoving){
    const frame=Math.min(delta,50),travel=Math.hypot(dx,dy);
+   if(moving){
+    this.heading={x:dx/travel,y:dy/travel};
+    if(Math.abs(this.heading.x)>.15)this.hero.body.scaleX=dx<0?-1:1;
+   }
    const speed=frame>0?travel*1000/frame:0;
    const strength=Math.min(1,speed/WORLD.speed);
    const effort=Phaser.Math.Clamp((speed-WORLD.speed)/(WORLD.runSpeed-WORLD.speed),0,1);
    this.walkBlend=smoothMotion(this.walkBlend,strength,frame,38);
    const pace=1+effort*.18,previous=this.gait;
-   this.gait=(this.gait+travel*pace)%92;
+   this.gait=(this.gait+travel*pace)%GAIT_LENGTH;
    const pose=walkPose(this.options.kind,this.gait,this.walkBlend,time,this.options.settings.reduced);
+   this.hero.rig?.walk(this.gait,this.options.settings.reduced?0:this.walkBlend,effort,this.heading.x*this.hero.body.scaleX,this.heading.y);
    this.hero.setStride(pose.stride*(1+effort*.16));
-   this.hero.body.y=pose.bob*(1+effort*.22);
+   this.hero.body.y=pose.bob*(this.hero.rig ? .6 : 1+effort*.22);
    const lean=this.options.settings.reduced||!moving?0:.037*dx/travel*this.walkBlend*(1+effort*.55);
    this.hero.body.rotation=smoothMotion(this.hero.body.rotation,lean,frame,40);
-   if(visible&&this.footfalls.length&&Math.floor((previous+travel*pace)/46)>Math.floor(previous/46)){
+   const halfStep=GAIT_LENGTH/2;
+   if(visible&&travel>0&&this.footfalls.length&&Math.floor((previous+travel*pace)/halfStep)>Math.floor(previous/halfStep)){
     const foot=this.footfalls[this.nextFoot];
     foot.at=time;
     const offset=this.nextFoot%2?4:-4;

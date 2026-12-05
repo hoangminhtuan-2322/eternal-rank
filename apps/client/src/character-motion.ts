@@ -1,5 +1,6 @@
 // Visual-only pose profiles. Never change combat range, cooldown or damage.
 import {strikePose} from './visual-motion.ts';
+import {GAIT_LENGTH} from './hero-kinematics.ts';
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,Number.isFinite(n)?n:0));
 export const weaponMotion={
  sword:{reach:19,height:30,swing:.85,lean:1,heavy:false},
@@ -20,7 +21,7 @@ export const classMotion={
 export type MotionClass=keyof typeof classMotion;
 export function walkPose(kind:MotionClass,distance:number,blend:number,time:number,reduced:boolean){
  if(reduced)return {stride:0,bob:0};
- const phase=distance/92*Math.PI*2;
+ const phase=distance/GAIT_LENGTH*Math.PI*2;
  const swing=Math.sin(phase),step=1-Math.cos(phase*2);
  const profile=classMotion[kind];
  const weight=clamp(blend,0,1);

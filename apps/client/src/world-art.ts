@@ -3,6 +3,7 @@ import {obstacles,type HeroClass} from '../../../packages/game-core/src/explorat
 import {sanctuaryTexture} from './terrain-art.ts';
 import {classWeapon,heroGrip,heroTextureKey,propTextureKey,weaponDisplay,weaponTextureKey} from './scene-materials.ts';
 import {classMotion} from './character-motion.ts';
+import {createPaintedRig} from './hero-rig.ts';
 const ink=0x142333;
 export const palette:Record<HeroClass,{hair:number;coat:number;trim:number;weapon:number}>={
  berserker:{hair:0x263b58,coat:0xa64654,trim:0xf7c36b,weapon:0xdce8f5},
@@ -252,15 +253,15 @@ export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true,detail=f
  root.add(body);
  const painted=heroTextureKey(kind);
  if(scene.textures.exists(painted)){
-  const art=scene.add.image(0,0,painted).setOrigin(.5,1);
-  art.setScale(106/art.height);
-  body.add(art);
+  const rig=createPaintedRig(scene,body,painted,kind);
+  const art=rig?undefined:scene.add.image(0,0,painted).setOrigin(.5,1);
+  if(art){art.setScale(106/art.height);body.add(art);}
   let held:Phaser.GameObjects.Image|undefined;
   if(armed){
    const item=classWeapon[kind];
    const texture=weaponTextureKey(item);
    if(scene.textures.exists(texture)){
-    const {x,y}=heroGrip[kind],display=weaponDisplay[item];
+    const {x,y}=rig?.grip()??heroGrip[kind],display=weaponDisplay[item];
     const weapon=scene.add.image(x,y,texture).setOrigin(.5,display.grip).setRotation(.38);
     weapon.setScale(display.height/weapon.height);
     body.add(weapon);held=weapon;
@@ -270,7 +271,14 @@ export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true,detail=f
     body.add(weapon);
    }
   }
-  return {root,body,shadow,crest,setStride:(stride:number)=>{art.rotation=stride*.20;art.scaleY=art.scaleX*(1-Math.abs(stride)*.065);if(held)held.rotation=.38-stride*.16;}};
+  return {root,body,shadow,crest,rig,setStride:(stride:number)=>{
+   if(art)art.rotation=stride*.2;
+   if(held){
+    const hand=rig?.grip();
+    if(hand)held.setPosition(hand.x,hand.y);
+    held.rotation=.38-stride*.3;
+   }
+  }};
  }
  const leg=(x:number)=>{
   const g=scene.add.graphics({x,y:-25});
@@ -284,5 +292,5 @@ export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true,detail=f
  const left=leg(-8),right=leg(8);
  const art=scene.add.image(0,0,heroTexture(scene,kind,armed)).setOrigin(.5,112/128);
  body.add([left,right,art]);
- return {root,body,shadow,crest,setStride:(stride:number)=>{left.rotation=stride;right.rotation=-stride;}};
+ return {root,body,shadow,crest,rig:undefined,setStride:(stride:number)=>{left.rotation=stride;right.rotation=-stride;}};
 }

@@ -1,9 +1,10 @@
 import type {ActiveState,ActiveEvent} from '../../../packages/game-core/src/active-combat.ts';
 import {useState,type ReactNode} from 'react';
-import {heroArtwork,heroGrip,opponentArtwork,weaponArtwork,weaponDisplay} from './scene-materials.ts';
+import {heroArtwork,opponentArtwork,weaponArtwork,weaponDisplay} from './scene-materials.ts';
 import {effectArtwork,techniques} from './spell-art.ts';
 import arenaBackdrop from './art/training-cloister.webp';
 import type {WeaponId} from '../../../packages/game-core/src/combat.ts';
+import {PaintedHeroArms,paintedGrip,useStrikeAge} from './painted-hero-arms.tsx';
 export const weaponEffects:Record<WeaponId,string>={sword:'arc',greatsword:'cleave',dagger:'double',spear:'thrust',bow:'arrow',crossbow:'bolt',staff:'orb',spellblade:'rune'};
 const colors:Record<WeaponId,string>={sword:'#e9f2ff',greatsword:'#ffb86c',dagger:'#f9efbb',spear:'#99efe0',bow:'#c1ef9e',crossbow:'#f1c692',staff:'#9edbff',spellblade:'#e2b3ff'};
 function Effect({weapon,x,skill}:{weapon:WeaponId;x:number;skill:boolean}){
@@ -48,23 +49,22 @@ function PaintedFighter({source,width,height,children}:{source:string;width:numb
  return <image href={source} x={-width/2} y={-height} width={width} height={height}
   preserveAspectRatio="xMidYMax meet" onError={()=>setFailed(source)}/>;
 }
-function HeldWeapon({kind,weapon,children}:{kind:ActiveState['kind'];weapon:WeaponId;children:ReactNode}){
+function HeldWeapon({weapon,grip:hand,children}:{weapon:WeaponId;grip:ReturnType<typeof paintedGrip>;children:ReactNode}){
  const [failed,setFailed]=useState<WeaponId>();
  if(failed===weapon)return children;
- const {x,y}=heroGrip[kind];
+ const {x,y,rotation}=hand;
  const {height,grip}=weaponDisplay[weapon];
  const width=weapon==='bow'||weapon==='crossbow'?40:30;
- return <g transform={`translate(${x} ${y}) rotate(${weapon==='crossbow'?77:22})`}>
+ return <g transform={`translate(${x} ${y}) rotate(${(weapon==='crossbow'?77:22)+rotation})`}>
   <image href={weaponArtwork[weapon]} x={-width/2} y={-height*grip} width={width} height={height}
    preserveAspectRatio="xMidYMid meet" onError={()=>setFailed(weapon)}/>
  </g>;
 }
-function Hero({kind,weapon}:{kind:ActiveState['kind'];weapon:WeaponId}){
+function FallbackHero({kind}:{kind:ActiveState['kind']}){
  const coat=kind==='berserker'?'#a64654':kind==='ranger'?'#287f79':'#6552a2';
  const hair=kind==='berserker'?'#263b58':kind==='ranger'?'#a36e3d':'#a99cdb';
  const trim=kind==='berserker'?'#e3b771':kind==='ranger'?'#a1dfc7':'#d2c4fa';
- return <g transform="translate(80 155)" stroke="#192a35" strokeWidth="2">
- <ellipse cy="5" rx="27" ry="8" fill="#101b28" opacity=".55" stroke="none"/>
+ return (
  <PaintedFighter source={heroArtwork[kind]} height={106} width={78}>
  <path d="M-15 -57 L-30 -9 L-14 -13 L-4 -7 L9 -12 L29 -9 L14 -57Z" fill={coat}/>
  <path d="M-13 -50 L-23 -16 L-14 -21 L-8 -16 L1 -42Z" fill={trim} opacity=".28" stroke="none"/>
@@ -89,7 +89,18 @@ function Hero({kind,weapon}:{kind:ActiveState['kind'];weapon:WeaponId}){
  <path d="M-2 -65 H4" stroke="#9c625f" strokeWidth="1" strokeLinecap="round"/>
  <circle cx="22" cy="-34" r="5" fill="#edbc9f"/>
  </PaintedFighter>
- <HeldWeapon kind={kind} weapon={weapon}>
+ );
+}
+function Hero({state,effect,reduced}:{state:ActiveState;effect:ActiveEvent|undefined;reduced:boolean}){
+ const {kind,weapon}=state;
+ const [failed,setFailed]=useState<ActiveState['kind']>();
+ const age=useStrikeAge(effect?.id,reduced);
+ const skill=effect?.kind==='skill',guard=state.outcome==='active'&&state.guardUntil>state.now;
+ const grip=paintedGrip(kind,weapon,age,skill,guard,reduced);
+ return <g transform="translate(80 155)" stroke="#192a35" strokeWidth="2">
+ <ellipse cy="5" rx="27" ry="8" fill="#101b28" opacity=".55" stroke="none"/>
+ {failed===kind?<FallbackHero kind={kind}/>:<PaintedHeroArms kind={kind} weapon={weapon} age={age} skill={skill} guard={guard} reduced={reduced} onError={()=>setFailed(kind)}/>}
+ <HeldWeapon weapon={weapon} grip={grip}>
  {weapon==='bow'?<g fill="none"><path d="M22 -71 Q54 -43 22 -15" stroke="#dab477" strokeWidth="5"/><path d="M22 -71 V-15" stroke="#f4ead3"/></g>:weapon==='crossbow'?<g stroke="#d7ad77" strokeWidth="5"><path d="M15 -40 H52 M39 -54 L48 -40 L39 -26"/></g>:weapon==='staff'?<g><path d="M25 -5 L35 -78" stroke="#d8bf92" strokeWidth="5"/><circle cx="35" cy="-82" r="9" fill="#94e6fc"/></g>:<g><path d={weapon==='spear'?'M20 -5 L48 -97':weapon==='dagger'?'M20 -31 L35 -49':weapon==='greatsword'?'M20 -22 L49 -88':'M20 -24 L43 -74'} stroke={colors[weapon]} strokeWidth={weapon==='greatsword'?10:weapon==='dagger'?5:4} strokeLinecap="round"/><path d="M15 -36 L32 -29" stroke="#d9bc82" strokeWidth="4"/></g>}
  </HeldWeapon>
  </g>;
@@ -106,7 +117,7 @@ export function CombatArt({state,event,playerEffect,reduced}:{state:ActiveState;
  <ellipse cx="202" cy="163" rx="167" ry="18" fill="none" stroke="#c3a378" strokeOpacity=".32"/>
  <ellipse cx="202" cy="163" rx="150" ry="14" fill="none" stroke="#826e61" strokeOpacity=".45"/>
  <path d="M36 163 L48 160 L60 163 L48 166Z M338 163 L350 160 L362 163 L350 166Z" fill="#c3a378" opacity=".50"/>
- <Hero kind={state.kind} weapon={state.weapon}/>
+ <Hero state={state} effect={playerEffect} reduced={reduced}/>
  <g transform={`translate(${x} 154)`} opacity={state.enemyHp?1:.28}><ellipse cy="6" rx="27" ry="8" fill="#172532" opacity=".5"/>
  <PaintedFighter source={opponentArtwork[state.enemy]} height={enemyHeight} width={82}>
  {state.enemy==='training_slime'?<g stroke="#233940" strokeWidth="2">
