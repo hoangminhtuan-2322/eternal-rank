@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 test('production page, Phaser frame, API, bilingual controls',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ const gameplayRequests:string[]=[];page.on('request',r=>{if(/\/assets\/authenticated-panels-[\w-]+\.js(?:\?|$)/.test(r.url()))gameplayRequests.push(r.url());});
  await page.goto('/');
  await expect(page).toHaveTitle('EXTERNAL RANK');
  await expect(page.locator('header .brand')).toContainText('EXTERNAL RANK');
@@ -21,6 +22,8 @@ test('production page, Phaser frame, API, bilingual controls',async({page})=>{
  await expect(page.locator('html')).toHaveAttribute('lang','vi');
  await expect(page.locator('.scene canvas')).toHaveCount(1);
  expect(errors).toEqual([]);
+ // Production preview must not fetch authenticated gameplay for a guest.
+ expect(gameplayRequests).toEqual([]);
 });
 test('small viewport: no horizontal overflow; engine starts',async({page})=>{
  await page.setViewportSize({width:360,height:780});

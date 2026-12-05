@@ -4,8 +4,11 @@ test('invited player creates character and retains it after reload',async({page}
  // Account tests exercise the real API and UI, not GPU quality. Preserve dedicated graphics tests.
  await page.addInitScript(()=>{if(!localStorage.getItem('er.graphics.v1'))localStorage.setItem('er.graphics.v1',JSON.stringify({fps:30,quality:'low',reduced:true}));});
  test.setTimeout(90000);
+ const gameplayRequests:string[]=[];page.on('request',r=>{if(/\/assets\/authenticated-panels-[\w-]+\.js(?:\?|$)/.test(r.url()))gameplayRequests.push(r.url());});
  await page.goto('/');
  const panel=page.getByRole('region',{name:'Cổng mạo hiểm'});
+ await expect(panel.getByLabel('Tên tài khoản',{exact:true})).toBeVisible();
+ expect(gameplayRequests).toEqual([]);
  await panel.getByLabel('Tên tài khoản').fill('browser_admin');
  await panel.getByRole('button',{name:'Đăng nhập',exact:true}).last().click();
  await expect(panel.getByText('Hãy nhập mật khẩu.')).toBeVisible();
@@ -31,6 +34,8 @@ test('invited player creates character and retains it after reload',async({page}
  await panel.getByLabel('Nghề nghiệp').selectOption('ranger');
  await panel.getByRole('button',{name:'Tạo nhân vật'}).click();
  await expect(panel.getByRole('heading',{name:'Kiếm Sĩ'})).toBeVisible();
+ await expect(page.getByRole('region',{name:'Kho đồ & cửa hàng NPC',exact:true})).toBeVisible();
+ expect(gameplayRequests.length).toBeGreaterThan(0);
  await page.reload();
  await expect(panel.getByRole('heading',{name:'Kiếm Sĩ'})).toBeVisible();
  await expect(panel.getByText('EXP: 0 · Vàng: 0')).toBeVisible();
