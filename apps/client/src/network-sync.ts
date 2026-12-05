@@ -2,7 +2,10 @@
 export function retryJitter(attempt:number,random:number,base=5000,cap=30000){
  const step=Math.min(cap,base*2**Math.min(8,Math.max(0,Math.floor(attempt))));
  const r=Number.isFinite(random)?Math.max(0,Math.min(1,random)):0;
- return Math.round(step+r*Math.min(step*.5,cap-step));
+ // Preserve jitter at the cap: a prolonged outage must not synchronize all clients.
+ const lower=Math.min(step,cap*.8);
+ const upper=Math.min(cap,step*1.5);
+ return Math.round(lower+r*(upper-lower));
 }
 type Handlers={open:()=>void;change:()=>void;error:()=>void};
 type Options={connect:(handlers:Handlers)=>()=>void;refresh:()=>void;schedule:(fn:()=>void,ms:number)=>number;cancel:(id:number)=>void;clock:()=>number;random:()=>number};

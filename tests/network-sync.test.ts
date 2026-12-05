@@ -9,7 +9,7 @@ function fixture(random=.5){
  return {channel,streams,advance,timers,get refreshes(){return refreshes;},get closed(){return closed;}};
 }
 test('reconnect jitter is bounded and grows across failures',()=>{
- assert.deepEqual([0,1,2,3,4].map(i=>retryJitter(i,0)),[5000,10000,20000,30000,30000]);
+ assert.deepEqual([0,1,2,3,4].map(i=>retryJitter(i,0)),[5000,10000,20000,24000,24000]);
  assert.deepEqual([0,1,2,3].map(i=>retryJitter(i,1)),[7500,15000,30000,30000]);
  assert.equal(retryJitter(0,NaN),5000);
 });
@@ -36,4 +36,14 @@ test('stable connection resets backoff; short open does not',()=>{
 test('synchronous connection factory failure schedules recovery',()=>{
  let attempts=0;const callbacks:(()=>void)[]=[];const c=createAccountChannel({connect:()=>{attempts++;throw Error('unavailable');},refresh:()=>{},schedule:(fn)=>{callbacks.push(fn);return callbacks.length;},cancel:()=>{},clock:()=>0,random:()=>0});
  c.setAvailable(true);assert.equal(attempts,1);callbacks[0]();callbacks[1]();assert.equal(attempts,2);c.dispose();
+});
+
+test('100 clients remain spread during a prolonged outage at both retry caps',()=>{
+ for(const [base,cap] of [[5000,30000],[1000,16000]]){
+  for(const attempt of [4,8,100]){
+   const delays=Array.from({length:100},(_,i)=>retryJitter(attempt,i/99,base,cap));
+   assert.equal(Math.min(...delays),cap*.8);assert.equal(Math.max(...delays),cap);
+   assert.equal(new Set(delays).size,100);
+  }
+ }
 });

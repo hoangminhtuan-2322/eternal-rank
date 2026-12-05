@@ -8,7 +8,7 @@ test('uncertain write requires a fresh read and cannot be replayed',()=>{
  const g=new BattleSyncGate();g.begin(false,0);g.finish('verified',0);g.begin(true,1);g.finish('uncertain',2);assert.equal(g.ready,false);assert.equal(g.begin(true,10000,true),false);assert.equal(g.shouldPoll(false,true,1001),false);assert.equal(g.shouldPoll(false,true,1002),true);assert.ok(g.begin(false,1002));g.finish('verified',1003);assert.ok(g.begin(true,1004));
 });
 test('read failures back off with a cap, manual reads remain available',()=>{
- const g=new BattleSyncGate();let now=0;for(const delay of [1000,2000,4000,8000,16000,16000]){assert.ok(g.begin(false,now,true));g.finish('uncertain',now);assert.equal(g.shouldPoll(true,true,now+delay-1),false);assert.equal(g.shouldPoll(true,true,now+delay),true);now+=delay;}
+ const g=new BattleSyncGate();let now=0;for(const delay of [1000,2000,4000,8000,12800,12800]){assert.ok(g.begin(false,now,true));g.finish('uncertain',now);assert.equal(g.shouldPoll(true,true,now+delay-1),false);assert.equal(g.shouldPoll(true,true,now+delay),true);now+=delay;}
  assert.equal(g.shouldPoll(true,false,now),false);assert.ok(g.begin(false,now,true));g.finish('verified',now);assert.equal(g.shouldPoll(false,true,now),false);
 });
 test('unauthorized halts automatic reads and writes until explicit verified read',()=>{
@@ -43,4 +43,12 @@ test('randomized backoff delays reads without delaying manual recovery or replay
  assert.equal(g.shouldPoll(true,true,1499),false);assert.equal(g.shouldPoll(true,true,1500),true);
  assert.equal(g.begin(true,1500,true),false);assert.equal(g.begin(false,500,true),true);g.finish('verified',501);
  assert.equal(g.begin(true,502),true);g.finish('verified',503);assert.equal(g.shouldPoll(true,true,504),true);
+});
+
+test('capped battle retry retains jitter and never enables a mutation without verification',()=>{
+ const early=new BattleSyncGate(()=>0),late=new BattleSyncGate(()=>1);
+ for(const g of [early,late])for(let i=0;i<5;i++){assert.ok(g.begin(false,0,true));g.finish('uncertain',0);}
+ assert.equal(early.shouldPoll(true,true,12799),false);assert.equal(early.shouldPoll(true,true,12800),true);
+ assert.equal(late.shouldPoll(true,true,15999),false);assert.equal(late.shouldPoll(true,true,16000),true);
+ for(const g of [early,late])assert.equal(g.begin(true,30000,true),false);
 });
