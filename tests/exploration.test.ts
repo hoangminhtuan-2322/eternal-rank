@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {WORLD,VIEW,obstacles,move,canStand,cameraFor,keyDirection,parseSettings,type Direction} from '../packages/game-core/src/exploration.ts';
+import {WORLD,VIEW,obstacles,move,stepWalk,canStand,cameraFor,keyDirection,parseSettings,type Direction} from '../packages/game-core/src/exploration.ts';
 const dirs=(...v:Direction[])=>new Set(v);
 const distance=(a:{x:number;y:number},b:{x:number;y:number})=>Math.hypot(a.x-b.x,a.y-b.y);
 test('spawn is valid and world uses stable collision geometry',()=>{assert.ok(canStand(WORLD.spawn));for(const o of obstacles)assert.equal(canStand(o),false);assert.ok(!canStand({x:NaN,y:100}));});
@@ -10,3 +10,37 @@ test('world edges clamp movement',()=>{const p={x:WORLD.radius,y:100};assert.dee
 test('collision blocks a pillar and slides tangentially',()=>{const o=obstacles.find(o=>o.kind==='pillar')!;const p={x:o.x-o.r-WORLD.radius,y:o.y};assert.ok(canStand(p));assert.deepEqual(move(p,dirs('right'),50),p);const q=move(p,dirs('right','down'),50);assert.equal(q.x,p.x);assert.ok(q.y>p.y);assert.ok(canStand(q));});
 test('camera clamps to world and follows center',()=>{assert.deepEqual(cameraFor({x:0,y:0}),{x:0,y:0});assert.deepEqual(cameraFor({x:WORLD.width,y:WORLD.height}),{x:WORLD.width-VIEW.width,y:WORLD.height-VIEW.height});assert.deepEqual(cameraFor(WORLD.spawn),{x:400,y:410});});
 test('key mapping and graphics preferences reject invalid values',()=>{assert.equal(keyDirection('W'),'up');assert.equal(keyDirection('ArrowLeft'),'left');assert.equal(keyDirection('Enter'),undefined);assert.deepEqual(parseSettings({fps:999,quality:'ultra',reduced:'bad'},true),{fps:60,quality:'high',reduced:true});assert.deepEqual(parseSettings({fps:30,quality:'low',reduced:false}),{fps:30,quality:'low',reduced:false});});
+
+test('inertial walk accelerates and brakes within a short distance',()=>{
+ let state={position:{...WORLD.spawn} as {x:number;y:number},velocity:{x:0,y:0}};
+ state=stepWalk(state,dirs('right'),1000/60);
+ assert.ok(state.position.x>WORLD.spawn.x&&state.position.x<WORLD.spawn.x+1);
+ assert.ok(state.velocity.x>0&&state.velocity.x<WORLD.speed);
+ for(let i=0;i<24;i++)state=stepWalk(state,dirs('right'),1000/60);
+ const released=state.position.x;
+ for(let i=0;i<14;i++)state=stepWalk(state,dirs(),1000/60);
+ assert.ok(state.position.x>released&&state.position.x-released<7);
+ assert.equal(state.velocity.x,0);
+});
+test('steady acceleration is independent of display rate',()=>{
+ const at=(hz:number)=>{
+  let state={position:{x:800,y:650},velocity:{x:0,y:0}};
+  for(let i=0;i<hz/2;i++)state=stepWalk(state,dirs('right','down'),1000/hz);
+  return state;
+ };
+ for(const hz of [30,120]){
+  assert.ok(distance(at(hz).position,at(60).position)<1e-6);
+  assert.ok(distance(at(hz).velocity,at(60).velocity)<1e-6);
+ }
+});
+test('turning reacts quickly while blocked directions lose stored velocity',()=>{
+ const reversed=stepWalk({position:{x:800,y:650},velocity:{x:190,y:0}},dirs('left'),30);
+ assert.ok(reversed.velocity.x<0);
+ const p={x:720-29-WORLD.radius,y:355};
+ const blocked=stepWalk({position:p,velocity:{x:190,y:0}},dirs('right'),45);
+ assert.deepEqual(blocked.position,p);
+ assert.equal(blocked.velocity.x,0);
+ const tangent=stepWalk(blocked,dirs('right','down'),35);
+ assert.ok(tangent.position.y>p.y);
+ assert.ok(canStand(tangent.position));
+});

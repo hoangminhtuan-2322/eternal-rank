@@ -18,6 +18,17 @@ export const classMotion={
  elementalist:{stride:.90,bob:.94,crest:0xc7b3f6},
 } as const;
 export type MotionClass=keyof typeof classMotion;
+export function walkPose(kind:MotionClass,distance:number,blend:number,time:number,reduced:boolean){
+ if(reduced)return {stride:0,bob:0};
+ const phase=distance/92*Math.PI*2;
+ const swing=Math.sin(phase),step=1-Math.cos(phase*2);
+ const profile=classMotion[kind];
+ const weight=clamp(blend,0,1);
+ return {
+  stride:.38*swing*weight*profile.stride,
+  bob:(Math.sin(time*.003)*.7*(1-weight)-step*1.3*weight)*profile.bob,
+ };
+}
 export function characterPose(kind:MotionClass,weapon:MotionWeapon,age:number,skill:boolean,guard:boolean,hitAge:number,reduced:boolean){
  const w=weaponMotion[weapon];
  const base=strikePose(age,skill,reduced,w.heavy);

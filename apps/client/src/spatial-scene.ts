@@ -11,7 +11,7 @@ import {smoothMotion} from './visual-motion.ts';
 import {traceProjectile,projectileAt} from './projectile-motion.ts';
 import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {bossVisual,bossFrame,skillFrame} from './boss-skill-motion.ts';
-import {characterPose,crestPose,classMotion} from './character-motion.ts';
+import {characterPose,crestPose,walkPose} from './character-motion.ts';
 const palette:Record<WeaponId,number>={sword:0xe9f2ff,greatsword:0xffb86c,dagger:0xf9efbb,spear:0x99efe0,bow:0xc1ef9e,crossbow:0xf1c692,staff:0x9edbff,spellblade:0xe2b3ff};
 type Options={read:()=>SpatialState;move:(p:Point)=>void;ready:()=>void;reduced:boolean;fps?:GraphicsSettings['fps'];low?:boolean};
 function drawPillars(scene:Phaser.Scene){
@@ -324,6 +324,7 @@ class SpatialScene extends Phaser.Scene{
  private dodgeEchoes:Phaser.GameObjects.Image[]=[];
  private technique?:{strike:Phaser.GameObjects.Image;echo:Phaser.GameObjects.Image;halo:Phaser.GameObjects.Image;impact:Phaser.GameObjects.Image};
  private motion=0;
+ private gait=0;
  private bossHalo?:Phaser.GameObjects.Image;
  private bossHaloId?:BossId;
  private phaseAt=-10000;
@@ -443,7 +444,7 @@ class SpatialScene extends Phaser.Scene{
  }
  const key=s.dungeon?.room===3?s.dungeon.id:s.enemy;if(key!==this.foeKey){this.phaseAt=-10000;this.foeHitAt=-1000;this.enemy.destroy();this.enemy=(s.dungeon?.room===3?bossArt(this,s):foeArt(this,s.enemy)).setPosition(s.foe.x,s.foe.y);this.foeKey=key;}const e=this.enemy;
  const frame=Math.min(dt,100),k=this.opt.reduced?1:1-Math.exp(-frame/65);
- const moving=Math.hypot(p.x-s.player.x,p.y-s.player.y)>1;
+ const px=p.x,py=p.y;
  const dash=this.dodgePose;
  if(dash&&!this.opt.reduced&&time-dash.at<DODGE_POSE_MS){
   const progress=1-(1-(time-dash.at)/DODGE_POSE_MS)**3;
@@ -457,11 +458,14 @@ class SpatialScene extends Phaser.Scene{
  depthAt(p,p.y);
  depthAt(e,e.y,.2);
  depthAt(this.weapon,p.y,.1);
- this.motion=smoothMotion(this.motion,moving?1:0,frame,92);
+ const travel=dash&&time-dash.at<DODGE_POSE_MS+frame?0:Math.hypot(p.x-px,p.y-py);
+ const speed=frame>0?Math.min(1,travel*1000/(frame*ARENA.playerSpeed)):0;
+ this.motion=smoothMotion(this.motion,speed,frame,58);
+ this.gait=(this.gait+travel)%92;
  this.hero.body.scaleX=s.foe.x>=s.player.x?1:-1;
- const classProfile=classMotion[s.kind];
- this.hero.setStride(this.opt.reduced?0:Math.sin(time*.017)*.34*this.motion*classProfile.stride);
- this.hero.body.y=this.opt.reduced?0:Phaser.Math.Linear(Math.sin(time*.004),-Math.abs(Math.sin(time*.017))*3.4,this.motion)*classProfile.bob;
+ const walking=walkPose(s.kind,this.gait,this.motion,time,this.opt.reduced);
+ this.hero.setStride(walking.stride);
+ this.hero.body.y=walking.bob;
  const dungeon=s.dungeon?.room===3?s.dungeon:undefined;
  if(dungeon){
   const pose=bossFrame(dungeon.id,dungeon.phase,s.enemyHp,s.outcome==='active',!!this.opt.low,this.opt.reduced,time,time-this.phaseAt,time-this.foeHitAt);

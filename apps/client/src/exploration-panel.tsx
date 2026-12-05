@@ -69,8 +69,9 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
  },[]);
  const keys=useRef(new Map<string,Direction>()),pointers=useRef(new Map<number,Direction>());
  const input=useRef(new Set<Direction>());
+ const motionReset=useRef(0);
  function sync(){input.current=new Set([...keys.current.values(),...pointers.current.values()]);setActive([...input.current]);}
- function clear(){keys.current.clear();pointers.current.clear();sync();}
+ function clear(){keys.current.clear();pointers.current.clear();motionReset.current++;sync();}
  useEffect(()=>{saveGraphicsSettings(settings);},[settings]);
  useEffect(()=>{
   const release=(e:globalThis.KeyboardEvent)=>{if(keys.current.delete(e.code))sync();};
@@ -87,7 +88,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
   const timeout=window.setTimeout(()=>{if(!disposed)setStatus('unavailable');},12000);
   import('./genesis.ts').then(({mountGenesis})=>{
    if(disposed)return;
-   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,atmosphere:()=>atmosphereRef.current,decorationsVisible:()=>visible.current&&!document.hidden,onFrame:value=>{
+   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,motionReset:()=>motionReset.current,atmosphere:()=>atmosphereRef.current,decorationsVisible:()=>visible.current&&!document.hidden,onFrame:value=>{
     if(disposed)return;
     const previous=previousFrame.current;
     if(value.x!==previous.x||value.y!==previous.y)position.current={x:value.x,y:value.y};

@@ -129,3 +129,26 @@ test('phase 17 atmosphere changes rendered pixels, suppresses rain in economy mo
  await expect(page.getByLabel('Weather',{exact:true})).toHaveValue('rain');
  expect(writes).toEqual([]);
 });
+
+test('normal movement brakes after release and focus loss cancels drift',async({page})=>{
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ await page.goto('/');await ready(page);
+ const stage=page.getByRole('region',{name:'Khu vực điều khiển nhân vật',exact:true});
+ await stage.focus();
+ const start=await coord(page,'x');
+ await page.keyboard.down('d');
+ await expect.poll(()=>coord(page,'x'),{intervals:[20,30,50]}).toBeGreaterThan(start+44);
+ await page.keyboard.up('d');
+ await expect(scene(page)).toHaveAttribute('data-moving','false');
+ const stop=await coord(page,'x');
+ await page.waitForTimeout(200);
+ expect(await coord(page,'x')).toBe(stop);
+ await page.keyboard.down('w');
+ await expect.poll(()=>coord(page,'y')).toBeLessThan(630);
+ await page.getByRole('button',{name:'EN',exact:true}).focus();
+ await expect(scene(page)).toHaveAttribute('data-moving','false');
+ const y=await coord(page,'y');
+ await page.waitForTimeout(200);
+ expect(await coord(page,'y')).toBe(y);
+ await page.keyboard.up('w');
+});

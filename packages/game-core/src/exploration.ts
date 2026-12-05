@@ -13,14 +13,57 @@ export const obstacles=[
 export function canStand(p:Point){
  return Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=WORLD.radius&&p.y>=WORLD.radius&&p.x<=WORLD.width-WORLD.radius&&p.y<=WORLD.height-WORLD.radius&&obstacles.every(o=>(p.x-o.x)**2+(p.y-o.y)**2>=(o.r+WORLD.radius)**2);
 }
-export function move(p:Point,dirs:ReadonlySet<Direction>,deltaMs:number):Point{
- const dx=Number(dirs.has('right'))-Number(dirs.has('left')),dy=Number(dirs.has('down'))-Number(dirs.has('up'));
- const len=Math.hypot(dx,dy);if(!len||!Number.isFinite(deltaMs)||deltaMs<=0)return {...p};
- const distance=WORLD.speed*Math.min(deltaMs,50)/1000;
- const x=Math.max(WORLD.radius,Math.min(WORLD.width-WORLD.radius,p.x+dx/len*distance));
- const y=Math.max(WORLD.radius,Math.min(WORLD.height-WORLD.radius,p.y+dy/len*distance));
- const result={...p};if(canStand({x,y:p.y}))result.x=x;if(canStand({x:result.x,y}))result.y=y;return result;
+function directionVector(dirs:ReadonlySet<Direction>):Point{
+ const x=Number(dirs.has('right'))-Number(dirs.has('left'));
+ const y=Number(dirs.has('down'))-Number(dirs.has('up'));
+ const length=Math.hypot(x,y);
+ return length?{x:x/length,y:y/length}:{x:0,y:0};
 }
+function slide(p:Point,dx:number,dy:number):Point{
+ const x=Math.max(WORLD.radius,Math.min(WORLD.width-WORLD.radius,p.x+dx));
+ const y=Math.max(WORLD.radius,Math.min(WORLD.height-WORLD.radius,p.y+dy));
+ const nextX=canStand({x,y:p.y})?x:p.x;
+ return {x:nextX,y:canStand({x:nextX,y})?y:p.y};
+}
+export function move(p:Point,dirs:ReadonlySet<Direction>,deltaMs:number):Point{
+ if(!Number.isFinite(deltaMs)||deltaMs<=0)return {...p};
+ const {x,y}=directionVector(dirs);
+ if(!x&&!y)return {...p};
+ const distance=WORLD.speed*Math.min(deltaMs,50)/1000;
+ return slide(p,x*distance,y*distance);
+}
+
+type WalkState={position:Point;velocity:Point};
+const WALK_STEP_MS=1000/60;
+function walkAxis(velocity:number,target:number,ms:number){
+ const response=target===0?34:velocity*target<0?22:45;
+ const time=ms/1000,retention=Math.exp(-ms/response);
+ const speed=target+(velocity-target)*retention;
+ const offset=target*time+(velocity-target)*response/1000*(1-retention);
+ return {speed:target===0&&Math.abs(speed)<4?0:speed,offset};
+}
+
+// Input response for local exploration; combat coordinates remain server-authoritative.
+export function stepWalk(state:WalkState,dirs:ReadonlySet<Direction>,deltaMs:number):WalkState{
+ if(!Number.isFinite(deltaMs)||deltaMs<=0)return state;
+ if(!dirs.size&&!state.velocity.x&&!state.velocity.y)return state;
+ const aim=directionVector(dirs);
+ const targetX=aim.x*WORLD.speed,targetY=aim.y*WORLD.speed;
+ let current=state,remaining=Math.min(deltaMs,50);
+ while(remaining>0){
+  const ms=Math.min(remaining,WALK_STEP_MS);
+  const x=walkAxis(current.velocity.x,targetX,ms);
+  const y=walkAxis(current.velocity.y,targetY,ms);
+  const p=current.position,next=slide(p,x.offset,y.offset);
+  current={position:next,velocity:{
+   x:Math.abs(next.x-p.x-x.offset)>1e-6?0:x.speed,
+   y:Math.abs(next.y-p.y-y.offset)>1e-6?0:y.speed,
+  }};
+  remaining-=ms;
+ }
+ return current;
+}
+
 export function cameraFor(p:Point){
  return {x:Math.max(0,Math.min(WORLD.width-VIEW.width,p.x-VIEW.width/2)),y:Math.max(0,Math.min(WORLD.height-VIEW.height,p.y-VIEW.height/2))};
 }
