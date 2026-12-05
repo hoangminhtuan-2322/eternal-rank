@@ -308,6 +308,39 @@ function drawDodge(g:Phaser.GameObjects.Graphics,event:SpatialEvent,time:number,
  }
 }
 
+function drawHazard(g:Phaser.GameObjects.Graphics,{x,y,r,pattern}:NonNullable<NonNullable<SpatialState['dungeon']>['hazard']>){
+ const fill=0xdb3c59,edge=0xffa17d,shadow=0x421a33;
+ if(pattern==='cross'){
+  const arm=r*1.7,half=r*.23;
+  const corners=[
+   [-half,-arm],[half,-arm],[half,-half],[arm,-half],[arm,half],[half,half],
+   [half,arm],[-half,arm],[-half,half],[-arm,half],[-arm,-half],[-half,-half],
+  ].map(([dx,dy])=>({x:x+dx,y:y+dy}));
+  g.fillStyle(fill,.38).fillPoints(corners,true);
+  g.lineStyle(5,shadow,.9).strokePoints(corners,true);
+  g.lineStyle(2,edge,.95).strokePoints(corners,true);
+  for(const side of [-1,1]){
+   g.lineStyle(1,edge,.7).lineBetween(x+side*half*1.6,y,x+side*arm*.9,y);
+   g.lineBetween(x,y+side*half*1.6,x,y+side*arm*.9);
+  }
+  return;
+ }
+ if(pattern==='ring'){
+  g.lineStyle(r*.52,fill,.38).strokeCircle(x,y,r*.74);
+  g.lineStyle(5,shadow,.9).strokeCircle(x,y,r*.48);
+  g.lineStyle(2,edge,.95).strokeCircle(x,y,r*.48);
+ }else{
+  g.fillStyle(fill,.38).fillCircle(x,y,r);
+  g.lineStyle(1,edge,.65).lineBetween(x-6,y,x+6,y).lineBetween(x,y-6,x,y+6);
+ }
+ g.lineStyle(5,shadow,.9).strokeCircle(x,y,r);
+ g.lineStyle(2,edge,.95).strokeCircle(x,y,r);
+ for(let i=0;i<12;i++){
+  const angle=i*Math.PI/6,dx=Math.cos(angle),dy=Math.sin(angle);
+  g.lineStyle(2,edge,.8).lineBetween(x+dx*r*.88,y+dy*r*.88,x+dx*r*.95,y+dy*r*.95);
+ }
+}
+
 class SpatialScene extends Phaser.Scene{
  private foeKey='';
  private arenaKey='';
@@ -564,8 +597,14 @@ class SpatialScene extends Phaser.Scene{
  const groundKey=JSON.stringify([z?.pattern,z?.x,z?.y,z?.r,s.target.x,s.target.y]);
  if(groundKey!==this.groundKey){
   this.groundKey=groundKey;this.groundFx.clear();
-  if(z){const c=0xff5555;this.groundFx.fillStyle(c,.23);this.groundFx.lineStyle(3,c,.95);if(z.pattern==='circle'){this.groundFx.fillCircle(z.x,z.y,z.r).strokeCircle(z.x,z.y,z.r);}else if(z.pattern==='ring'){this.groundFx.lineStyle(z.r*.52,c,.32).strokeCircle(z.x,z.y,z.r*.74);this.groundFx.lineStyle(3,c,.95).strokeCircle(z.x,z.y,z.r).strokeCircle(z.x,z.y,z.r*.48);}else{this.groundFx.fillRect(z.x-z.r*1.7,z.y-z.r*.23,z.r*3.4,z.r*.46).fillRect(z.x-z.r*.23,z.y-z.r*1.7,z.r*.46,z.r*3.4);this.groundFx.strokeRect(z.x-z.r*1.7,z.y-z.r*.23,z.r*3.4,z.r*.46).strokeRect(z.x-z.r*.23,z.y-z.r*1.7,z.r*.46,z.r*3.4);}}
-  this.groundFx.lineStyle(2,0xe8f5d5,.85).strokeCircle(s.target.x,s.target.y,6);
+  if(z)drawHazard(this.groundFx,z);
+  const {x,y}=s.target;
+  this.groundFx.lineStyle(3,0x1b2d36,.9).strokeCircle(x,y,8);
+  this.groundFx.lineStyle(1.5,0xe8f5d5,.9).strokeCircle(x,y,8);
+  this.groundFx.fillStyle(0xf4f3cd,.9).fillCircle(x,y,2);
+  for(const [dx,dy] of [[0,-1],[0,1],[-1,0],[1,0]]){
+   this.groundFx.lineStyle(1,0xe8f5d5,.8).lineBetween(x+dx*9,y+dy*9,x+dx*13,y+dy*13);
+  }
  }
  }
  if(s.guardUntil>s.now&&s.outcome==='active'){

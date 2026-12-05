@@ -194,6 +194,22 @@ export function sanctuaryTexture(scene:Phaser.Scene){
    stone(ctx,745,y,11,h,'#82796b');stone(ctx,844,y,11,h,'#82796b');
   }
   line(ctx,'#d8b58199',2,757,98,757,height,843,height,843,98);
+  // The spawn seal and trailheads are baked into the flagstones.
+  const gate=WORLD.spawn;
+  ellipse(ctx,gate.x,gate.y+3,43,28,'#17262e');
+  ellipse(ctx,gate.x,gate.y,40,25,'#40545a');
+  ellipse(ctx,gate.x,gate.y,35,21,'#263c47');
+  seal(ctx,gate.x,gate.y,35,21,'#ead09eb5');
+  for(const side of [-1,1]){
+   const lampX=gate.x+side*121;
+   light(ctx,lampX,gate.y,54,'#ebaa5454');
+   stone(ctx,lampX-8,gate.y-17,16,13,'#8c8069');
+   ellipse(ctx,lampX,gate.y-15,5.8,3.2,'#fee7ad');
+   for(let i=0;i<5;i++){
+    const x=gate.x+side*(66+i*10),y=gate.y-2+i%2*4;
+    stone(ctx,x-4,y,9,7,i%2?'#837f67':'#696f63');
+   }
+  }
   // Concentric masonry, individually cut radial stones, and engraved rune inlay.
   ellipse(ctx,804,338,211,162,'#111c28b0');
   ellipse(ctx,800,331,204,157,'#424b51');

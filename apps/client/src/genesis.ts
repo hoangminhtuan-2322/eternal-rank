@@ -9,10 +9,12 @@ import {MOTE_COUNT,ENVIRONMENT_INTERVAL,inView,treeSway,motePose,reflectionPulse
 import {atmosphereInterval,VisibleFps} from './render-budget.ts';
 import {walkPose} from './character-motion.ts';
 import {sceneGrade,sceneLight} from './cinematic-light.ts';
+import {createTrialBeacon} from './trial-beacon.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
-export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
+export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
 class GenesisScene extends Phaser.Scene{
+ private beacon!:ReturnType<typeof createTrialBeacon>;
  private hero!:ReturnType<typeof createHero>;
  private motes:Phaser.GameObjects.Arc[]=[];
  private position:Point;
@@ -44,6 +46,7 @@ class GenesisScene extends Phaser.Scene{
  preload(){preloadSceneArtwork(this,this.options.kind);}
  create(){
   drawTerrain(this);
+  this.beacon=createTrialBeacon(this,this.options.settings);
   const animateEnvironment=!this.options.settings.reduced&&this.options.settings.quality==='high';
   for(const o of obstacles){
    const tree=drawProp(this,o);
@@ -218,10 +221,13 @@ class GenesisScene extends Phaser.Scene{
     else foot.light.setScale(.65+progress*.9).setAlpha(.27*(1-progress));
    }
   }
+  const checkpoint=this.options.trialCheckpoint?.(next,moving);
+  this.beacon(checkpoint,camera,time,visible);
+  const previousAtmosphere=this.appliedAtmosphere;
   this.paintAtmosphere(time,delta,visible);
   this.updateEnvironment(time,visible);
   const measuredFps=this.fpsSample.sample(time,visible);
-  if(visibilityChanged||moving!==this.reportedMoving||((visible||moving)&&time-this.lastReport>=160)){
+  if(previousAtmosphere!==this.appliedAtmosphere||visibilityChanged||moving!==this.reportedMoving||((visible||moving)&&time-this.lastReport>=160)){
    this.reportedMoving=moving;
    this.lastReport=time;const camera=this.cameras.main;
    this.options.onFrame({x:Math.round(next.x*10)/10,y:Math.round(next.y*10)/10,cameraX:Math.round(camera.scrollX),cameraY:Math.round(camera.scrollY),fps:measuredFps,moving,particles:this.motes.length,renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas',rain:this.rain,lighting:this.appliedAtmosphere.light,weather:this.appliedAtmosphere.weather});

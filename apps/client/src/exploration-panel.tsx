@@ -4,6 +4,7 @@ import {WORLD,VIEW,obstacles,keyDirection,parseSettings,type GraphicsSettings,ty
 import type {Telemetry,Atmosphere} from './genesis.ts';
 import {loadGraphicsSettings,saveGraphicsSettings} from './graphics-settings.ts';
 import {heroArtwork} from './scene-materials.ts';
+import {ExplorationTrialPanel,TrialMapRoute,useExplorationTrial} from './exploration-trial-panel.tsx';
 export type Avatar={id:string;name:string;class_id:string;level:number;exp:string;gold:string};
 const strings={
  vi:{title:'Thánh địa Khởi Nguyên',subtitle:'Khám phá tự do · không tính tiến trình',guest:'Nhân vật khám phá',guide:'WASD hoặc phím mũi tên để di chuyển. Giữ Shift hoặc bật Chạy nhanh để chạy.',run:'Chạy nhanh',stage:'Khu vực điều khiển nhân vật',settings:'Đồ họa & hiệu năng',fps:'Giới hạn FPS',auto:'Theo màn hình',quality:'Chất lượng',high:'Cao · hiệu ứng',low:'Tiết kiệm · Canvas',reduced:'Giảm chuyển động',reset:'Về điểm xuất phát',map:'Bản đồ',health:'HP',mana:'Mana',preview:'HP / Mana minh họa trong khu khám phá; chỉ số thật ở đấu trường',level:'Cấp',gold:'Gold',exp:'EXP',weapon:'Vũ khí hiển thị',sword:'Đại kiếm',bow:'Cung',staff:'Trượng phép',skills:'Kỹ năng — sử dụng trong đấu trường',slots:'Vị trí trang bị',main:'Tay chính',off:'Tay phụ',armor:'Giáp',empty:'Chưa mở',up:'Lên',down:'Xuống',left:'Trái',right:'Phải',loading:'Đang tải thế giới',failed:'Không thể tải thế giới. Hãy thử lại.',retry:'Tải lại thế giới',fpsReading:'FPS đo tại thiết bị',local:'Vị trí chỉ lưu trong phiên khám phá cục bộ; không gửi lên máy chủ.',classPreview:'Chọn mẫu nhân vật',berserker:'Cuồng chiến binh',ranger:'Cung thủ',elementalist:'Pháp sư nguyên tố'},
@@ -54,12 +55,14 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
  const [previewClass,setPreviewClass]=useState<HeroClass>('berserker');
  const kind=avatar?validClass(avatar.class_id):previewClass;
  const [generation,setGeneration]=useState(0);
+ const worldEpoch=useRef(0);
  const [status,setStatus]=useState<'loading'|'ready'|'unavailable'>('loading');
  const [telemetry,setTelemetry]=useState<Telemetry>(initial);
  const previousFrame=useRef(initial);
  const [active,setActive]=useState<Direction[]>([]);
  const host=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null);
  const position=useRef<Point>({...WORLD.spawn});
+ const trial=useExplorationTrial();
  const visible=useRef(true);
  useEffect(()=>{
   const el=host.current;
@@ -75,6 +78,13 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
  const [runSelected,setRunSelected]=useState(false);
  function sync(){input.current=new Set([...keys.current.values(),...pointers.current.values()]);setActive([...input.current]);}
  function clear(){keys.current.clear();pointers.current.clear();shiftKeys.current.clear();motionReset.current++;sync();}
+ function returnToSpawn(){
+  clear();
+  worldEpoch.current++;
+  position.current={...WORLD.spawn};
+  setStatus('loading');
+  setGeneration(x=>x+1);
+ }
  useEffect(()=>{saveGraphicsSettings(settings);},[settings]);
  useEffect(()=>{
   const release=(e:globalThis.KeyboardEvent)=>{shiftKeys.current.delete(e.code);if(keys.current.delete(e.code))sync();};
@@ -85,16 +95,18 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
  useEffect(()=>{
   const parent=host.current;if(!parent)return;
   clear();setStatus('loading');
+  const epoch=worldEpoch.current;
   let disposed=false;let game:{destroy(removeCanvas:boolean):void}|undefined;
   // Isolate canvas nodes so asynchronous Phaser destruction cannot remove a replacement.
   const mount=document.createElement('div');mount.className='worldMount';parent.appendChild(mount);
   const timeout=window.setTimeout(()=>{if(!disposed)setStatus('unavailable');},12000);
   import('./genesis.ts').then(({mountGenesis})=>{
    if(disposed)return;
-   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,motionReset:()=>motionReset.current,running:()=>runToggle.current||shiftKeys.current.size>0,atmosphere:()=>atmosphereRef.current,decorationsVisible:()=>visible.current&&!document.hidden,onFrame:value=>{
-    if(disposed)return;
+   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,motionReset:()=>motionReset.current,running:()=>runToggle.current||shiftKeys.current.size>0,atmosphere:()=>atmosphereRef.current,decorationsVisible:()=>visible.current&&!document.hidden,trialCheckpoint:(point,moving)=>disposed||epoch!==worldEpoch.current?undefined:trial.checkpoint(point,moving),onFrame:value=>{
+    if(disposed||epoch!==worldEpoch.current)return;
+    trial.tick();
     const previous=previousFrame.current;
-    if(value.x!==previous.x||value.y!==previous.y)position.current={x:value.x,y:value.y};
+    position.current={x:value.x,y:value.y};
     if(value.x===previous.x&&value.y===previous.y&&value.cameraX===previous.cameraX&&value.cameraY===previous.cameraY&&value.fps===previous.fps&&value.moving===previous.moving&&value.particles===previous.particles&&value.renderer===previous.renderer&&value.rain===previous.rain&&value.lighting===previous.lighting&&value.weather===previous.weather)return;
     previousFrame.current=value;
     setTelemetry(value);
@@ -122,7 +134,13 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
      {status!=='ready'&&<div className="worldOverlay">{status==='loading'?t.loading:t.failed}{status==='unavailable'&&<button onClick={()=>setGeneration(x=>x+1)}>{t.retry}</button>}</div>}
      <div className="worldCompass" aria-hidden="true">✦ N</div>
     </div>
-    <div className="controlDeck"><div className="dpad" role="group" aria-label={locale==='vi'?'Nút điều hướng':'Direction controls'}>{(['up','left','down','right'] as Direction[]).map(d=><button key={d} className={'direction '+d} aria-label={t[d]} aria-pressed={active.includes(d)} onPointerDown={e=>touchDown(e,d)} onPointerUp={touchEnd} onPointerCancel={touchEnd} onLostPointerCapture={touchEnd} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();keys.current.set(e.code,d);sync();}}} onBlur={clear}>{arrows[d]}</button>)}</div><div className="controlText"><p>{t.guide}</p><button type="button" className="runToggle" aria-pressed={runSelected} onClick={()=>{runToggle.current=!runToggle.current;setRunSelected(runToggle.current);}}>{t.run}</button><button onClick={()=>{position.current={...WORLD.spawn};setGeneration(x=>x+1);}}>{t.reset}</button></div></div>
+    <div className="controlDeck"><div className="dpad" role="group" aria-label={locale==='vi'?'Nút điều hướng':'Direction controls'}>{(['up','left','down','right'] as Direction[]).map(d=><button key={d} className={'direction '+d} aria-label={t[d]} aria-pressed={active.includes(d)} onPointerDown={e=>touchDown(e,d)} onPointerUp={touchEnd} onPointerCancel={touchEnd} onLostPointerCapture={touchEnd} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();keys.current.set(e.code,d);sync();}}} onBlur={clear}>{arrows[d]}</button>)}</div><div className="controlText"><p>{t.guide}</p><button type="button" className="runToggle" aria-pressed={runSelected} onClick={()=>{runToggle.current=!runToggle.current;setRunSelected(runToggle.current);}}>{t.run}</button><button type="button" onClick={()=>{trial.cancel();returnToSpawn();}}>{t.reset}</button></div></div>
+    <ExplorationTrialPanel controls={trial} locale={locale} ready={status==='ready'} onStart={()=>{
+     trial.start();
+     returnToSpawn();
+     stage.current?.scrollIntoView({block:'nearest',behavior:'instant'});
+     stage.current?.focus({preventScroll:true});
+    }}/>
    </div>
    <aside className="worldSide">
     <div className="heroHud"><img className="heroPortrait" src={heroArtwork[kind]} alt="" decoding="async"/><span className="eyebrow">HERO / STATUS</span><strong>{avatar?.name||t.guest}</strong><span>{t[kind]} · {t.level} {avatar?.level??1}</span>
@@ -130,7 +148,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
      <div className="hudBar mana" aria-label={t.mana+' 50/50'}><span>{t.mana} 50 / 50</span></div>
      <small>{t.preview}</small><div className="hudNumbers"><span>{t.exp} <b>{avatar?.exp??'0'}</b></span><span>{t.gold} <b>{avatar?.gold??'0'}</b></span></div>
     </div>
-    <div className="mapCard"><strong>{t.map}</strong><svg viewBox="0 0 1600 1100" role="img" aria-label={t.map}><rect width="1600" height="1100" rx="40" fill="#254d49"/><path d="M800 0 V1100" stroke="#a9a88a" strokeWidth="80"/><ellipse cx="800" cy="330" rx="185" ry="140" fill="#7d9381"/>{obstacles.map((o,i)=><circle key={i} cx={o.x} cy={o.y} r={o.r} fill={o.kind==='tree'?'#173f38':'#a3d2cd'}/>)}<rect x={telemetry.cameraX} y={telemetry.cameraY} width={VIEW.width} height={VIEW.height} stroke="#f6dba3" strokeWidth="10" fill="none"/><circle cx={telemetry.x} cy={telemetry.y} r="27" fill="#fff4bd" stroke="#172233" strokeWidth="8"/></svg><small data-testid="world-fps">{t.fpsReading}: {telemetry.fps||'—'} · {telemetry.renderer.toUpperCase()}</small></div>
+    <div className="mapCard"><strong>{t.map}</strong><svg viewBox="0 0 1600 1100" role="img" aria-label={t.map}><rect width="1600" height="1100" rx="40" fill="#254d49"/><path d="M800 0 V1100" stroke="#a9a88a" strokeWidth="80"/><ellipse cx="800" cy="330" rx="185" ry="140" fill="#7d9381"/>{obstacles.map((o,i)=><circle key={i} cx={o.x} cy={o.y} r={o.r} fill={o.kind==='tree'?'#173f38':'#a3d2cd'}/>)}<rect x={telemetry.cameraX} y={telemetry.cameraY} width={VIEW.width} height={VIEW.height} stroke="#f6dba3" strokeWidth="10" fill="none"/><TrialMapRoute trial={trial.trial}/><circle cx={telemetry.x} cy={telemetry.y} r="27" fill="#fff4bd" stroke="#172233" strokeWidth="8"/></svg><small data-testid="world-fps">{t.fpsReading}: {telemetry.fps||'—'} · {telemetry.renderer.toUpperCase()}</small></div>
     {!avatar&&<label className="worldField">{t.classPreview}<select aria-label={t.classPreview} value={previewClass} onChange={e=>setPreviewClass(validClass(e.target.value))}>{(['berserker','ranger','elementalist'] as const).map(c=><option key={c} value={c}>{t[c]}</option>)}</select></label>}
    </aside>
   </div>

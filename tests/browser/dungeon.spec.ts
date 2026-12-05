@@ -24,7 +24,16 @@ test('dungeon selection, boss warning, final hit, inventory loot and reload',asy
   const now=Number((await owner.query('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS ms')).rows[0].ms);
   const state={...b.state,now,simAt:now,player:{x:200,y:240},target:{x:200,y:240},foe:{x:245,y:240},enemyHp:1,enemyMaxHp:180,enemyReadyAt:now+100000,dungeon:{id:'moss_king',room:3,phase:3,nextHazardAt:now+20000,hazard:{x:200,y:240,r:68,pattern:'circle',at:now+12000,power:20}}};
   await owner.query('UPDATE er.progress_battles SET state=$2 WHERE id=$1',[b.id,JSON.stringify(state)]);
-  await expect(hunt.getByTestId('dungeon-room')).toContainText('Phòng 3/3');await expect(hunt.getByTestId('boss-warning')).toBeVisible();
+  await expect(hunt.getByTestId('dungeon-room')).toContainText('Phòng 3/3');
+  const warning=hunt.getByTestId('boss-warning');
+  await expect(warning).toContainText('Ra ngoài vòng');
+  for(const [pattern,guide] of [
+   ['ring','Vào tâm hoặc ra ngoài vành'],
+   ['cross','Né chéo vào khoảng trống'],
+  ]){
+   await owner.query("UPDATE er.progress_battles SET state=jsonb_set(state,'{dungeon,hazard,pattern}',to_jsonb($2::text)) WHERE id=$1",[b.id,pattern]);
+   await expect(warning).toContainText(guide);
+  }
   await hunt.getByRole('button',{name:'1 · Tấn công bản đồ',exact:true}).click();await expect(hunt.getByTestId('spatial-outcome')).toHaveText('Chiến thắng');
   await expect(hunt.getByTestId('hunt-reward')).toContainText('+180 EXP · +100 Gold');await expect(hunt.getByTestId('hunt-reward')).toContainText('Quặng +3');
   const shop=page.getByRole('region',{name:'Kho đồ & cửa hàng NPC',exact:true});await shop.getByRole('button',{name:'Mở cửa hàng'}).click();await expect(shop.getByTestId('gear-row')).toHaveCount(1);await expect(shop.getByTestId('material-ore')).toContainText('× 3');await expect(shop.getByTestId('material-crystal')).toContainText('× 1');

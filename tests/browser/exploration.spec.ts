@@ -31,6 +31,7 @@ test('graphics options change renderer, effects and FPS limit; persist on reload
  await page.getByLabel('Chất lượng',{exact:true}).selectOption('low');await ready(page);
  await expect(scene(page)).toHaveAttribute('data-renderer','canvas');await expect(scene(page)).toHaveAttribute('data-particles','0');
  await page.getByLabel('Giới hạn FPS').selectOption('30');await ready(page);
+ await scene(page).locator('canvas').scrollIntoViewIfNeeded();
  await expect(scene(page)).toHaveAttribute('data-fps-limit','30');await expect(page.getByTestId('world-fps')).toContainText(/\d+ · CANVAS/,{timeout:10000});
  await page.getByLabel('Giảm chuyển động').check();await ready(page);
  await page.reload();await ready(page);await page.getByText('Đồ họa & hiệu năng',{exact:true}).click();
@@ -176,4 +177,79 @@ test('Shift sprint and the touch toggle switch pace without sticking',async({pag
  await expect(scene(page)).toHaveAttribute('data-moving','false');
  await toggle.click();await expect(toggle).toHaveAttribute('aria-pressed','false');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});
+
+test('sanctuary trial can be completed, saves a device record, and returns to free exploration',async({page})=>{
+ const writes:string[]=[];
+ page.on('request',request=>{if(!['GET','OPTIONS'].includes(request.method()))writes.push(request.url());});
+ await page.goto('/');
+ await ready(page);
+ const trial=page.getByRole('region',{name:'Thử thách đường chạy'});
+ const stage=page.getByRole('region',{name:'Khu vực điều khiển nhân vật',exact:true});
+ const map=page.getByRole('img',{name:'Bản đồ',exact:true});
+ const progress=trial.getByRole('status');
+ const start=trial.getByRole('button',{name:'Bắt đầu',exact:true});
+ await start.click();
+ await ready(page);
+ await expect(stage).toBeFocused();
+ await expect(progress).toContainText('Di chuyển để bắt đầu tính giờ.');
+ await expect(trial.locator('.trialClock')).toHaveText('0:00.0');
+ await expect(map.locator('polyline')).toHaveCount(2);
+ await expect(trial.getByLabel('Chọn đường chạy')).toBeDisabled();
+ for(const [index,key] of ['d','s','a','w'].entries()){
+  await page.keyboard.down(key);
+  try{
+   await page.waitForFunction(step=>document.querySelector('[data-trial-step]')?.getAttribute('data-trial-step')===step,String(index+1),{timeout:4500});
+  }finally{
+   await page.keyboard.up(key);
+  }
+ }
+ await expect(progress).toContainText(/Hoàn thành · (Vàng|Bạc|Đồng)/);
+ const time=await trial.locator('.trialClock').textContent();
+ expect(time).not.toBe('0:00.0');
+ await expect(trial.getByText('Kỷ lục trên thiết bị')).toContainText(time!);
+ await page.reload();
+ await ready(page);
+ await expect(trial.getByText('Kỷ lục trên thiết bị')).toContainText(time!);
+ await trial.getByLabel('Chọn đường chạy').selectOption('perimeter');
+ await expect(trial.getByText('Kỷ lục trên thiết bị')).toContainText('Chưa có');
+ await start.click();
+ await ready(page);
+ await trial.getByRole('button',{name:'Hủy lượt'}).click();
+ await expect(progress).toHaveCount(0);
+ await expect(map.locator('polyline')).toHaveCount(0);
+ expect(writes).toEqual([]);
+});
+
+test('the rune stays visible in economy mode with reduced motion',async({page})=>{
+ await page.goto('/');
+ await ready(page);
+ const canvas=scene(page).locator('canvas');
+ await page.getByText('Đồ họa & hiệu năng',{exact:true}).click();
+ await page.getByLabel('Chất lượng',{exact:true}).selectOption('low');
+ await ready(page);
+ await expect(scene(page)).toHaveAttribute('data-renderer','canvas');
+ const sampleRune=async()=>{
+  const screenshot=await canvas.screenshot();
+  return page.evaluate(async png=>{
+   const image=new Image();
+   image.src=png;await image.decode();
+   const surface=document.createElement('canvas');
+   surface.width=800;surface.height=480;
+   const context=surface.getContext('2d')!;
+   context.drawImage(image,0,0,800,480);
+   const pixels=context.getImageData(502,195,36,61).data;
+   let bright=0;
+   for(let i=0;i<pixels.length;i+=4){
+    if(pixels[i]>220&&pixels[i+1]>170&&pixels[i]>pixels[i+2]+25)bright++;
+   }
+   return bright;
+  },'data:image/png;base64,'+screenshot.toString('base64'));
+ };
+ const baseline=await sampleRune();
+ const trial=page.getByRole('region',{name:'Thử thách đường chạy'});
+ await trial.getByRole('button',{name:'Bắt đầu',exact:true}).click();
+ await ready(page);
+ await expect.poll(sampleRune).toBeGreaterThan(baseline+20);
+ await expect(trial.locator('.trialClock')).toHaveText('0:00.0');
 });
