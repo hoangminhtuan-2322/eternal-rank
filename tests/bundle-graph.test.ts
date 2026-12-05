@@ -40,3 +40,19 @@ test('bundle inspection rejects modules eagerly pulled by the guest scene',()=>{
  assert.throws(()=>inspectBundle(manifest,readAsset),/eagerly loaded/);
  assert.equal(inspectBundle(manifest,readAsset,{baseline:true}).deferredModules,9);
 });
+
+test('module inventory resolves a non-facade spatial chunk without guessing its name',()=>{
+ const manifest=fixture(),source='src/spatial-panel.tsx',alias='_shared-arbitrary.js';
+ const moduleChunks=Object.fromEntries([...deferredSources,'src/genesis.ts'].map(s=>[s,[manifest[s].file]]));
+ manifest[alias]=manifest[source];delete manifest[source];
+ manifest['index.html'].dynamicImports=manifest['index.html'].dynamicImports!.map(s=>s===source?alias:s);
+ const report=inspectBundle(manifest,readAsset,{moduleChunks});
+ assert.equal(report.deferredModules,10);assert.ok(report.deferredFiles.includes(manifest[alias].file));
+});
+test('module inventory rejects missing, unreachable, and eager module copies',()=>{
+ const manifest=fixture(),source='src/spatial-panel.tsx';
+ const moduleChunks=Object.fromEntries([...deferredSources,'src/genesis.ts'].map(s=>[s,[manifest[s].file]]));
+ assert.throws(()=>inspectBundle(manifest,readAsset,{moduleChunks:{...moduleChunks,[source]:[]}}),/Missing reachable deferred module/);
+ assert.throws(()=>inspectBundle(manifest,readAsset,{moduleChunks:{...moduleChunks,[source]:['assets/missing.js']}}),/Unreachable module output/);
+ assert.throws(()=>inspectBundle(manifest,readAsset,{moduleChunks:{...moduleChunks,[source]:[...moduleChunks[source],'assets/index.js']}}),/eagerly loaded/);
+});
