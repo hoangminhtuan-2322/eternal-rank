@@ -1,8 +1,9 @@
-import {useEffect,useId,useRef,useState,type FormEvent,type InputHTMLAttributes} from 'react';
+import {lazy,useEffect,useId,useRef,useState,type FormEvent,type InputHTMLAttributes} from 'react';
 import {ReadFence} from './sync-guard.ts';
 import {ACCOUNT_CODE_PATTERN,PASSWORD_MAX_LENGTH,PASSWORD_MIN_LENGTH} from '../../../packages/shared/src/account-policy.ts';
-import {AdminPanel} from './admin-panel.tsx';
+import {DeferredPanel} from './deferred-panel.tsx';
 import type {Locale} from '../../../packages/shared/src/config.ts';
+const AdminPanel=lazy(()=>import('./admin-panel.tsx').then(module=>({default:module.AdminPanel})));
 type User={id:string;username:string;role:'admin'|'player'};
 type Character={id:string;name:string;class_id:string;level:number;exp:string;gold:string};
 type Profile={user:User;character:Character|null};
@@ -294,7 +295,7 @@ export function AccountPanel({locale,onCharacter,onSync,refresh=0}:{locale:Local
    </form>
    {mode==='reset'&&<p className="accountHint">{copy.missingCode}</p>}
   </>}
-  {profile&&<AdminPanel key={profile.user.id} locale={locale} userId={profile.user.id} refresh={refresh}/>}
+  {profile&&<DeferredPanel key={profile.user.id} locale={locale} quiet><AdminPanel locale={locale} userId={profile.user.id} refresh={refresh}/></DeferredPanel>}
   {error&&<p className="accountError" role="alert">{t.errors[error]}</p>}
   {error==='NETWORK'&&<button disabled={busy} onClick={onSync}>{locale==='vi'?'Kiểm tra lại phiên đăng nhập':'Recheck session'}</button>}
   {notice&&<p aria-live="polite">{notice==='resetDone'?copy.resetDone:t[notice]}</p>}
