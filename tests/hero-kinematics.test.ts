@@ -40,3 +40,18 @@ test('attack draws back, drives and recovers with distinct melee and ranged grip
  assert.ok(attackHands('bow',120,false,false)[0].x<attackHands('greatsword',172,false,false)[0].x);
  assert.ok(attackHands('sword',430,false,true)[1].y<0);
 });
+
+test('ground-relative stance does not slide and the swing joins without a velocity jump', () => {
+ const offset=0;
+ for(const running of [0,1]){
+  const toeOff=GAIT_LENGTH*(.60-running*.06);
+  const position=(travel:number)=>travel+footCycle(travel,offset,1,running).advance;
+  assert.ok(Math.abs(position(2)-position(toeOff-2))<1e-9);
+  for(const edge of [toeOff,GAIT_LENGTH]){
+   const before=footCycle(edge-.01,offset,1,running);
+   const after=footCycle(edge+.01,offset,1,running);
+   assert.ok(Math.abs(after.advance-before.advance+.02)<1e-5);
+   assert.ok(Math.abs(after.lift-before.lift)<1e-5);
+  }
+ }
+});

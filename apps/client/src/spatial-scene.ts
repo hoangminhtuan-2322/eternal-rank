@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import {PacedGame} from './paced-game.ts';
+import {arenaPlayerPose} from './arena-presentation.ts';
 import {bossById,type BossId} from '../../../packages/content/src/bosses.ts';
 import {ARENA,pillars,spatialWeapons,type SpatialState,type SpatialEvent} from '../../../packages/game-core/src/spatial-combat.ts';
 import type {WeaponId} from '../../../packages/game-core/src/combat.ts';
@@ -361,6 +363,8 @@ class SpatialScene extends Phaser.Scene{
  private firstRenderPending=true;
  private motion=0;
  private gait=0;
+ private heading:Point={x:1,y:0};
+ private correction:Point={x:0,y:0};
  private bossHalo?:Phaser.GameObjects.Image;
  private bossHaloId?:BossId;
  private phaseAt=-10000;
@@ -465,7 +469,10 @@ class SpatialScene extends Phaser.Scene{
  const visible=cameraNeeded(this.firstRenderPending,this.opt.visible?.()!==false);
  if(this.cameras.main.visible!==visible)this.cameras.main.setVisible(visible);
  // Keep authoritative snapshots and combat presentation clocks advancing offscreen.
- const snapshotChanged=s!==this.snapshot;
+ const previousSnapshot=this.snapshot;
+ const snapshotChanged=s!==previousSnapshot;
+ const roomChanged=!!previousSnapshot&&previousSnapshot.dungeon?.room!==s.dungeon?.room;
+ const previousPose=snapshotChanged&&previousSnapshot ? arenaPlayerPose(previousSnapshot,time-this.snapshotAt) : undefined;
  if(snapshotChanged){
   this.snapshot=s;this.snapshotAt=time;
   if(!this.opt.reduced)this.shotPaths=s.shots.map(traceProjectile);
@@ -484,29 +491,60 @@ class SpatialScene extends Phaser.Scene{
  const key=s.dungeon?.room===3?s.dungeon.id:s.enemy;if(key!==this.foeKey){this.phaseAt=-10000;this.foeHitAt=-1000;this.enemy.destroy();this.enemy=(s.dungeon?.room===3?bossArt(this,s):foeArt(this,s.enemy)).setPosition(s.foe.x,s.foe.y);this.foeKey=key;}const e=this.enemy;
  const frame=boundedFrameDelta(dt,100),k=this.opt.reduced?1:1-Math.exp(-frame/65);
  const px=p.x,py=p.y;
+ if(roomChanged){
+  this.dodgePose=undefined;
+  this.correction={x:0,y:0};
+  this.gait=0;
+  this.motion=0;
+ }
+ // Start a confirmed dodge before applying the new snapshot's endpoint.
+ const newDodge=snapshotChanged&&!roomChanged ? s.events.find(event=>event.id>this.shown
+  &&event.kind==='dodge'&&event.tx!==undefined&&event.ty!==undefined&&s.now-event.at<550) : undefined;
+ if(newDodge)this.dodgePose={event:newDodge,at:time,x:p.x,y:p.y};
  const dash=this.dodgePose;
  if(dash&&!this.opt.reduced&&time-dash.at<DODGE_POSE_MS){
   const progress=1-(1-(time-dash.at)/DODGE_POSE_MS)**3;
   p.setPosition(Phaser.Math.Linear(dash.x,dash.event.tx!,progress),Phaser.Math.Linear(dash.y,dash.event.ty!,progress));
  }else if(dash&&!this.opt.reduced&&time-dash.at<DODGE_POSE_MS+frame){
   p.setPosition(dash.event.tx!,dash.event.ty!);
+  this.correction={x:0,y:0};
+ }else if(this.opt.reduced||roomChanged||s.outcome!=='active'){
+  p.setPosition(s.player.x,s.player.y);
  }else{
-  p.setPosition(Phaser.Math.Linear(p.x,s.player.x,k),Phaser.Math.Linear(p.y,s.player.y,k));
+  const target=arenaPlayerPose(s,time-this.snapshotAt);
+  if(previousPose){
+   const dx=previousPose.x+this.correction.x-target.x;
+   const dy=previousPose.y+this.correction.y-target.y;
+   // Blend ordinary clock differences. Reset discontinuities after a stale connection.
+   this.correction=Math.hypot(dx,dy)<32?{x:dx,y:dy}:{x:0,y:0};
+  }
+  this.correction.x=smoothMotion(this.correction.x,0,frame,100);
+  this.correction.y=smoothMotion(this.correction.y,0,frame,100);
+  p.setPosition(target.x+this.correction.x,target.y+this.correction.y);
  }
  e.setPosition(Phaser.Math.Linear(e.x,s.foe.x,k),Phaser.Math.Linear(e.y,s.foe.y,k));
  depthAt(p,p.y);
  depthAt(e,e.y,.2);
  depthAt(this.weapon,p.y,.1);
- const travel=dash&&time-dash.at<DODGE_POSE_MS+frame?0:Math.hypot(p.x-px,p.y-py);
+ const travel=roomChanged||s.outcome!=='active'||(dash&&time-dash.at<DODGE_POSE_MS+frame)?0:Math.hypot(p.x-px,p.y-py);
  const speed=frame>0?Math.min(1,travel*1000/(frame*ARENA.playerSpeed)):0;
  this.motion=smoothMotion(this.motion,speed,frame,58);
  this.gait=(this.gait+travel)%GAIT_LENGTH;
- this.hero.body.scaleX=s.foe.x>=s.player.x?1:-1;
+ if(travel>.001){
+  this.heading.x=smoothMotion(this.heading.x,(p.x-px)/travel,frame,40);
+  this.heading.y=smoothMotion(this.heading.y,(p.y-py)/travel,frame,40);
+ }
+ const busyPose=!!this.effect&&time-this.effectAt<430;
+ if(this.motion<.22||busyPose||s.guardUntil>s.now){
+  this.hero.body.scaleX=(busyPose?Math.cos(this.aim):e.x-p.x)<0?-1:1;
+ }else if(Math.abs(this.heading.x)>.22){
+  this.hero.body.scaleX=Math.sign(this.heading.x);
+ }
  const walking=walkPose(s.kind,this.gait,this.motion,time,this.opt.reduced);
  const walkingBlend=this.opt.reduced?0:this.motion;
- this.hero.rig?.walk(this.gait,walkingBlend,0,travel>0?(p.x-px)/travel*this.hero.body.scaleX:0,travel>0?(p.y-py)/travel:0);
+ this.hero.rig?.walk(this.gait,walkingBlend,0,this.heading.x*this.hero.body.scaleX,this.heading.y,p.scaleX);
  this.hero.setStride(walking.stride);
- this.hero.body.y=walking.bob*(this.hero.rig ? .6 : 1);
+ this.hero.body.y=this.hero.rig?0:walking.bob;
  const dungeon=s.dungeon?.room===3?s.dungeon:undefined;
  if(dungeon){
   const pose=bossFrame(dungeon.id,dungeon.phase,s.enemyHp,s.outcome==='active',!!this.opt.low,this.opt.reduced,time,time-this.phaseAt,time-this.foeHitAt);
@@ -526,10 +564,13 @@ class SpatialScene extends Phaser.Scene{
  if(snapshotChanged)for(const event of s.events)if(event.id>this.shown){
   if(event.kind==='room'){this.dodgePose=undefined;this.phaseAt=-10000;}
   if(event.kind==='phase'&&s.dungeon?.room===3&&s.now-event.at>=0&&s.now-event.at<600)this.phaseAt=time-(s.now-event.at);
-  if(event.kind==='dodge'&&event.tx!==undefined&&event.ty!==undefined&&s.now-event.at<550){
-   this.dodgePose={event,at:time,x:p.x,y:p.y};
+  if(event.kind==='attack'||event.kind==='skill'){
+   this.effect=event;this.effectAt=time;
+   if(event.tx!==undefined&&event.ty!==undefined){
+    this.aim=Math.atan2(event.ty-event.y,event.tx-event.x);
+    this.hero.body.scaleX=Math.cos(this.aim)<0?-1:1;
+   }
   }
-  if(event.kind==='attack'||event.kind==='skill'){this.effect=event;this.effectAt=time;if(event.tx!==undefined&&event.ty!==undefined)this.aim=Math.atan2(event.ty-event.y,event.tx-event.x);}
   if(event.kind==='hit'||event.kind==='enemy_hit'||event.kind==='phase'||event.kind==='guard'){
    const color=event.kind==='enemy_hit'?0xff9a9c:event.kind==='guard'?0xa7e5e3:event.kind==='phase'?(bossById(s.dungeon?.id)?.color??0xdac5ff):palette[s.weapon];
    if(this.impacts.length>=8)this.impacts.shift();
@@ -646,4 +687,4 @@ class SpatialScene extends Phaser.Scene{
  for(const impact of this.impacts)drawImpact(this.fx,impact,time,this.opt.reduced||!!this.opt.low);
  }
 }
-export function mountSpatial(parent:HTMLDivElement,options:Options){const limit=options.low||options.reduced?30:options.fps??30;return new Phaser.Game({type:Phaser.CANVAS,parent,width:ARENA.width,height:ARENA.height,backgroundColor:'#111f2b',audio:{noAudio:true},fps:{target:limit||60,limit,smoothStep:false},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[new SpatialScene(options)]});}
+export function mountSpatial(parent:HTMLDivElement,options:Options){const limit=options.reduced?30:options.fps??60;return new PacedGame({type:options.low?Phaser.CANVAS:Phaser.AUTO,parent,width:ARENA.width,height:ARENA.height,backgroundColor:'#111f2b',audio:{noAudio:true},render:{antialias:true,roundPixels:false},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[new SpatialScene(options)]},limit);}

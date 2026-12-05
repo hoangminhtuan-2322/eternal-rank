@@ -1,17 +1,19 @@
 type Point = {x:number;y:number};
 export type Joint = readonly [number, number];
 
-export const GAIT_LENGTH = 138;
+export const GAIT_LENGTH = 92;
 
-/** Part of the cycle is spent supporting weight. Only the advancing foot lifts. */
+/** Drive the stance foot backward at ground speed and swing the free foot past it. */
 export function footCycle(distance:number, offset:number, blend:number, running:number) {
  const phase=((distance/GAIT_LENGTH+offset)%1+1)%1;
- const support=.58-running*.08;
- const stride=18+running*7;
- if(phase<support) return {advance:blend*stride*(1-2*phase/support),lift:0};
+ const support=.60-running*.06;
+ const advance=GAIT_LENGTH*(support*.5-phase);
+ if(phase<support) return {advance:blend*advance,lift:0};
  const swing=(phase-support)/(1-support);
- const eased=swing*swing*(3-2*swing);
- return {advance:blend*stride*(2*eased-1),lift:blend*(4+running*3)*Math.sin(Math.PI*swing)};
+ const curve=swing**3*(10+swing*(-15+6*swing));
+ // Both velocity and lift are continuous at contact and toe-off.
+ const arch=16*swing*swing*(1-swing)*(1-swing);
+ return {advance:blend*(advance+GAIT_LENGTH*curve),lift:blend*(6+running*3)*arch};
 }
 
 /** Solve a bent joint in the sprite plane. Its neutral bend selects the anatomical side. */

@@ -23,3 +23,26 @@ export class VisibleFps{
   return this.value;
  }
 }
+
+// Phaser's built-in limit discards the unused fraction of a refresh interval.
+// Reuse that time so near-60 Hz displays don't alternate between 16 and 33 ms steps.
+export class FramePacer{
+ private last:number|undefined;
+ private due=0;
+ private readonly interval:number;
+ constructor(limit:number){this.interval=limit>0?1000/limit:0;}
+ sample(time:number,delta:number){
+  if(!this.interval)return delta;
+  if(this.last===undefined||time<this.last||time-this.last>100){
+   this.last=time;
+   this.due=time+this.interval;
+   return delta;
+  }
+  const ahead=time+.75-this.due;
+  if(ahead<0)return undefined;
+  this.due+=(Math.floor(ahead/this.interval)+1)*this.interval;
+  const elapsed=time-this.last;
+  this.last=time;
+  return elapsed;
+ }
+}

@@ -17,7 +17,7 @@ function outlinePath(ctx:CanvasRenderingContext2D,p:readonly Joint[]) {
 }
 function limbPieces(limbs:readonly Limb[],prefix:string,width:number) {
  const pieces:Piece[]=[];
- limbs.forEach(({joint,outline},i)=>{
+ limbs.forEach(({joint,end,outline},i)=>{
   const left=Math.max(0,Math.min(...outline.map(point=>point[0])));
   const right=Math.min(width,Math.max(...outline.map(point=>point[0])));
   const top=Math.max(0,Math.min(...outline.map(point=>point[1])));
@@ -25,7 +25,10 @@ function limbPieces(limbs:readonly Limb[],prefix:string,width:number) {
   const upperBottom=Math.min(bottom,joint[1]+5);
   const lowerTop=Math.max(top,joint[1]-5);
   if(upperBottom>top)pieces.push({key:prefix+i+'-upper',outline,box:{x:left,y:top,w:right-left,h:upperBottom-top}});
-  if(bottom>lowerTop)pieces.push({key:prefix+i+'-lower',outline,box:{x:left,y:lowerTop,w:right-left,h:bottom-lowerTop}});
+  const bootTop=Math.max(top,end[1]-5);
+  const lowerBottom=prefix==='leg'?Math.min(bottom,end[1]+6):bottom;
+  if(lowerBottom>lowerTop)pieces.push({key:prefix+i+'-lower',outline,box:{x:left,y:lowerTop,w:right-left,h:lowerBottom-lowerTop}});
+  if(prefix==='leg'&&bottom>bootTop)pieces.push({key:prefix+i+'-boot',outline,box:{x:left,y:bootTop,w:right-left,h:bottom-bootTop}});
  });
  return pieces;
 }
@@ -34,7 +37,7 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
  const image=scene.textures.get(textureKey).getSourceImage();
  if(!(image instanceof HTMLImageElement||image instanceof HTMLCanvasElement)||image.height!==height)return undefined;
  const model=heroModels[kind],width=image.width;
- const key=textureKey+'-rig';
+ const key=textureKey+'-grounded-rig';
  const parts=[...limbPieces(model.legs,'leg',width),...limbPieces(model.arms,'arm',width)];
  const torso:Piece={key:'torso',box:{x:0,y:0,w:width,h:height}};
  if(!scene.textures.exists(key)){
@@ -69,45 +72,64 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
  const limbs=(specs:readonly Limb[],prefix:string)=>specs.map((limb,index)=>{
   const upper=parts.find(p=>p.key===prefix+index+'-upper');
   const lower=parts.find(p=>p.key===prefix+index+'-lower');
-  return {...limb,upper:upper?make(upper,limb.start):undefined,lower:lower?make(lower,limb.joint):undefined};
+  const boot=parts.find(p=>p.key===prefix+index+'-boot');
+  return {...limb,upper:upper?make(upper,limb.start):undefined,lower:lower?make(lower,limb.joint):undefined,boot:boot?make(boot,limb.end):undefined};
  });
  const legs=limbs(model.legs,'leg'),arms=limbs(model.arms,'arm');
  const core=make(torso,[width/2,height]);
  const screenX=(x:number)=>(x-width/2)*scale;
  const screenY=(y:number)=>(y-height)*scale;
  type RigLimb=typeof legs[number];
+ let hipX=0,hipY=0;
+ let armSwingX=0,armSwingY=0;
  const move=(limb:RigLimb,dx:number,dy:number)=>{
   const {start,joint,end}=limb;
-  if(dx===0&&dy===0){
-   limb.upper?.setPosition(screenX(start[0]),screenY(start[1])).setRotation(0);
-   limb.lower?.setPosition(screenX(joint[0]),screenY(joint[1])).setRotation(0);
-   return {x:screenX(end[0]),y:screenY(end[1])};
+  if(dx===hipX&&dy===hipY){
+   limb.upper?.setPosition(screenX(start[0])+hipX,screenY(start[1])+hipY).setRotation(0);
+   limb.lower?.setPosition(screenX(joint[0])+hipX,screenY(joint[1])+hipY).setRotation(0);
+   limb.boot?.setPosition(screenX(end[0])+hipX,screenY(end[1])+hipY);
+   return {x:screenX(end[0])+hipX,y:screenY(end[1])+hipY};
   }
-  const pose=solveLimb(start,joint,end,{x:end[0]+dx/scale,y:end[1]+dy/scale});
-  limb.upper?.setPosition(screenX(start[0]),screenY(start[1])).setRotation(pose.upperAngle);
-  limb.lower?.setPosition(screenX(pose.x),screenY(pose.y)).setRotation(pose.lowerAngle);
-  return {x:screenX(pose.tipX),y:screenY(pose.tipY)};
+  const pose=solveLimb(start,joint,end,{x:end[0]+(dx-hipX)/scale,y:end[1]+(dy-hipY)/scale});
+  limb.upper?.setPosition(screenX(start[0])+hipX,screenY(start[1])+hipY).setRotation(pose.upperAngle);
+  limb.lower?.setPosition(screenX(pose.x)+hipX,screenY(pose.y)+hipY).setRotation(pose.lowerAngle);
+  const tip={x:screenX(pose.tipX)+hipX,y:screenY(pose.tipY)+hipY};
+  limb.boot?.setPosition(tip.x,tip.y);
+  return tip;
  };
- for(const limb of legs){if(limb.upper)body.add(limb.upper);if(limb.lower)body.add(limb.lower);}
+ for(const limb of legs){
+  if(limb.upper)body.add(limb.upper);
+  if(limb.lower)body.add(limb.lower);
+  if(limb.boot)body.add(limb.boot);
+ }
  body.add(core);
  for(const limb of arms){if(limb.upper)body.add(limb.upper);if(limb.lower)body.add(limb.lower);}
  let grip=move(arms[1],0,0);
  for(const limb of [...legs,arms[0]])move(limb,0,0);
  return {
-  walk(distance:number,blend:number,running:number,x:number,y:number){
+  walk(distance:number,blend:number,running:number,x:number,y:number,worldScale=1){
+   const cycle=distance/GAIT_LENGTH*Math.PI*2;
+   // Keep the boots independent of the pelvis so weight transfer doesn't lift the stance foot.
+   hipX=x*blend*(2.5+running*2)+Math.cos(cycle)*blend*.8;
+   hipY=blend*(3.4+Math.abs(y)*5.6+Math.cos(cycle*2)*1.15);
+   core.setPosition(hipX,hipY);
    legs.forEach((leg,i)=>{
     const step=footCycle(distance,i*.5,blend,running);
-    move(leg,step.advance*x,step.advance*y*.43-step.lift);
+    move(leg,step.advance*x/worldScale,step.advance*y*.54/worldScale-step.lift);
+    leg.boot?.setRotation(-step.lift*Math.sin(cycle+i*Math.PI)*x*.045);
    });
-   const swing=Math.cos(distance/GAIT_LENGTH*Math.PI*2)*blend*(4+running*2);
-   move(arms[0],swing*x,-Math.abs(swing)*.35);
-   grip=move(arms[1],-swing*x,-Math.abs(swing)*.35);
+   const swing=Math.cos(cycle)*blend*(5+running*2);
+   armSwingX=swing*x;
+   armSwingY=swing*(y*.5-.16);
+   move(arms[0],hipX+armSwingX,hipY+armSwingY);
+   grip=move(arms[1],hipX-armSwingX,hipY-armSwingY);
   },
   attack(weapon:MotionWeapon,age:number,skill:boolean,guard:boolean,vertical:number,reduced:boolean){
    if(reduced||!(age>=0&&age<430||guard))return;
    const [left,right]=attackHands(weapon,age,skill,guard,vertical);
-   grip=move(arms[1],right.x,right.y);
-   move(arms[0],left.x,left.y);
+   const residual=guard?.25:1-.7*Math.sin(Math.PI*age/430)**2;
+   grip=move(arms[1],hipX+right.x-armSwingX*residual,hipY+right.y-armSwingY*residual);
+   move(arms[0],hipX+left.x+armSwingX*residual,hipY+left.y+armSwingY*residual);
   },
   grip(){return grip;},
  };

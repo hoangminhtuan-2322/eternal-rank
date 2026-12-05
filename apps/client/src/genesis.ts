@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import {PacedGame} from './paced-game.ts';
 import {WORLD,VIEW,obstacles,move,stepWalk,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
 import {preloadSceneArtwork} from './scene-materials.ts';
@@ -189,7 +190,7 @@ class GenesisScene extends Phaser.Scene{
   const dx=next.x-this.position.x,dy=next.y-this.position.y,moving=Math.abs(dx)+Math.abs(dy)>.001;
   this.position=next;if(moving)this.hero.root.setPosition(next.x,next.y).setDepth(next.y);
   const target=cameraFor(next),camera=this.cameraPosition;
-  if(this.options.settings.reduced||this.options.settings.quality==='low'){
+  if(this.options.settings.reduced){
    camera.x=target.x;camera.y=target.y;
   }else{
    camera.x=Math.abs(target.x-camera.x)<.025?target.x:smoothMotion(camera.x,target.x,delta,45);
@@ -205,25 +206,26 @@ class GenesisScene extends Phaser.Scene{
   this.wasVisible=visible;
   // Local movement remains responsive even if mobile controls are outside the canvas.
   if(visible||moving||visibilityChanged||this.reportedMoving){
-   const frame=Math.min(delta,50),travel=Math.hypot(dx,dy);
+   const frame=delta,travel=Math.hypot(dx,dy);
    if(moving){
-    this.heading={x:dx/travel,y:dy/travel};
-    if(Math.abs(this.heading.x)>.15)this.hero.body.scaleX=dx<0?-1:1;
+    this.heading.x=smoothMotion(this.heading.x,dx/travel,frame,40);
+    this.heading.y=smoothMotion(this.heading.y,dy/travel,frame,40);
+    if(Math.abs(this.heading.x)>.22)this.hero.body.scaleX=Math.sign(this.heading.x);
    }
    const speed=frame>0?travel*1000/frame:0;
    const strength=Math.min(1,speed/WORLD.speed);
    const effort=Phaser.Math.Clamp((speed-WORLD.speed)/(WORLD.runSpeed-WORLD.speed),0,1);
-   this.walkBlend=smoothMotion(this.walkBlend,strength,frame,38);
-   const pace=1+effort*.18,previous=this.gait;
-   this.gait=(this.gait+travel*pace)%GAIT_LENGTH;
+   this.walkBlend=smoothMotion(this.walkBlend,strength,frame,55);
+   const previous=this.gait;
+   this.gait=(this.gait+travel)%GAIT_LENGTH;
    const pose=walkPose(this.options.kind,this.gait,this.walkBlend,time,this.options.settings.reduced);
    this.hero.rig?.walk(this.gait,this.options.settings.reduced?0:this.walkBlend,effort,this.heading.x*this.hero.body.scaleX,this.heading.y);
    this.hero.setStride(pose.stride*(1+effort*.16));
-   this.hero.body.y=pose.bob*(this.hero.rig ? .6 : 1+effort*.22);
-   const lean=this.options.settings.reduced||!moving?0:.037*dx/travel*this.walkBlend*(1+effort*.55);
+   this.hero.body.y=this.hero.rig ? 0 : pose.bob*(1+effort*.22);
+   const lean=this.hero.rig||this.options.settings.reduced||!moving?0:.037*dx/travel*this.walkBlend*(1+effort*.55);
    this.hero.body.rotation=smoothMotion(this.hero.body.rotation,lean,frame,40);
    const halfStep=GAIT_LENGTH/2;
-   if(visible&&travel>0&&this.footfalls.length&&Math.floor((previous+travel*pace)/halfStep)>Math.floor(previous/halfStep)){
+   if(visible&&travel>0&&this.footfalls.length&&Math.floor((previous+travel)/halfStep)>Math.floor(previous/halfStep)){
     const foot=this.footfalls[this.nextFoot];
     foot.at=time;
     const offset=this.nextFoot%2?4:-4;
@@ -253,5 +255,5 @@ class GenesisScene extends Phaser.Scene{
  }
 }
 export function mountGenesis(parent:HTMLDivElement,options:WorldOptions){
- return new Phaser.Game({type:options.settings.quality==='low'?Phaser.CANVAS:Phaser.AUTO,parent,width:VIEW.width,height:VIEW.height,backgroundColor:'#102631',audio:{noAudio:true},render:{antialias:options.settings.quality==='high',roundPixels:options.settings.quality==='low'},fps:{target:options.settings.fps||60,limit:options.settings.fps,smoothStep:false},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[new GenesisScene(options)]});
+ return new PacedGame({type:options.settings.quality==='low'?Phaser.CANVAS:Phaser.AUTO,parent,width:VIEW.width,height:VIEW.height,backgroundColor:'#102631',audio:{noAudio:true},render:{antialias:true,roundPixels:false},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[new GenesisScene(options)]},options.settings.fps);
 }

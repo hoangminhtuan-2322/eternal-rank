@@ -32,6 +32,9 @@ export function segmentCircle(a:Point,b:Point,c:Point,r:number):number|null{
  if(d<0)return null;const t=(-l-Math.sqrt(d))/(2*k);return t>=0&&t<=1?t:null;
 }
 function walk(p:Point,target:Point,speed:number):Point{const d=dist(p,target);if(d<.001)return {...p};const k=Math.min(1,speed/d),v=clamp({x:p.x+(target.x-p.x)*k,y:p.y+(target.y-p.y)*k});const free=(q:Point)=>pillars.every(o=>dist(q,o)>=o.r+15);if(free(v))return v;const x={x:v.x,y:p.y},y={x:p.x,y:v.y};return free(x)&&dist(x,p)>.001?x:free(y)?y:{...p};}
+export function stepSpatialPlayer(player:Point,target:Point):Point{
+ return walk(player,target,ARENA.playerSpeed*ARENA.step/1000);
+}
 function dodgeDestination(from:Point,aim:Point):Point{
  const length=dist(from,aim);
  if(length<1)return from;
@@ -76,7 +79,7 @@ function hit(s:SpatialState,owner:Shot['owner'],power:number,at:number){
 }
 function shoot(s:SpatialState,owner:Shot['owner'],from:Point,to:Point,speed:number,range:number,radius:number,power:number){const d=dist(from,to);if(d<.001)return false;if(s.shots.length>=32)return false;s.shots.push({id:++s.shotId,owner,x:from.x,y:from.y,vx:(to.x-from.x)/d*speed,vy:(to.y-from.y)/d*speed,remaining:range,radius,power});return true;}
 function simulate(s:SpatialState,at:number){
- s.player=walk(s.player,s.target,ARENA.playerSpeed*ARENA.step/1000);
+ s.player=stepSpatialPlayer(s.player,s.target);
  const d=s.dungeon,b=d?.room===3?bossById(d.id):undefined,spec=s.tower?towerFloor(s.tower.floor):null;
  const base=ai[s.enemy],e=b?{speed:(spec?.speed??b.speed)+8*(d!.phase-1),range:base.range,interval:Math.max(750,base.interval-150*(d!.phase-1))}:spec?{...base,speed:spec.speed}:base;
  const en=b?{...trainingEnemies[s.enemy],power:(spec?.power??b.power)+3*(d!.phase-1),armor:spec?.armor??b.armor,resist:spec?.resist??b.resist}:spec?{...trainingEnemies[s.enemy],power:spec.power,armor:spec.armor,resist:spec.resist}:trainingEnemies[s.enemy],h=armor[s.kind];
