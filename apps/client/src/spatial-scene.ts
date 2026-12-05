@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import {bossById,type BossId} from '../../../packages/content/src/bosses.ts';
-import {ARENA,pillars,segmentCircle,spatialWeapons,type SpatialState,type SpatialEvent} from '../../../packages/game-core/src/spatial-combat.ts';
+import {ARENA,pillars,spatialWeapons,type SpatialState,type SpatialEvent} from '../../../packages/game-core/src/spatial-combat.ts';
 import type {WeaponId} from '../../../packages/game-core/src/combat.ts';
 import type {Point,GraphicsSettings} from '../../../packages/game-core/src/exploration.ts';
 import {createHero} from './world-art.ts';
@@ -8,6 +8,8 @@ import {arenaTexture} from './terrain-art.ts';
 import {bossTextureKey,heroTextureKey,opponentTextureKey,preloadSceneArtwork,weaponDisplay,weaponTextureKey} from './scene-materials.ts';
 import {preloadTechniqueArtwork,techniqueTexture,techniques} from './spell-art.ts';
 import {smoothMotion} from './visual-motion.ts';
+import {traceProjectile,projectileAt} from './projectile-motion.ts';
+import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {bossVisual,bossFrame,skillFrame} from './boss-skill-motion.ts';
 import {characterPose,crestPose,classMotion} from './character-motion.ts';
 const palette:Record<WeaponId,number>={sword:0xe9f2ff,greatsword:0xffb86c,dagger:0xf9efbb,spear:0x99efe0,bow:0xc1ef9e,crossbow:0xf1c692,staff:0x9edbff,spellblade:0xe2b3ff};
@@ -316,6 +318,8 @@ class SpatialScene extends Phaser.Scene{
  private impacts:Impact[]=[];
  private snapshot?:SpatialState;
  private snapshotAt=0;
+ private shotPaths:ReturnType<typeof traceProjectile>[]=[];
+ private impactLight?:Phaser.GameObjects.Image;
  private dodgePose?:{event:SpatialEvent;at:number;x:number;y:number};
  private dodgeEchoes:Phaser.GameObjects.Image[]=[];
  private technique?:{strike:Phaser.GameObjects.Image;echo:Phaser.GameObjects.Image;halo:Phaser.GameObjects.Image;impact:Phaser.GameObjects.Image};
@@ -333,6 +337,10 @@ class SpatialScene extends Phaser.Scene{
   this.arenaKey=state.dungeon?.id??'';
   drawPillars(this);
   this.groundFx=this.add.graphics().setDepth(-5);
+  if(!this.opt.low){
+   sceneGrade(this,ARENA.width,ARENA.height,ARENA.height+4);
+   if(!this.opt.reduced)this.impactLight=sceneLight(this,'warm')?.setVisible(false).setDepth(-4);
+  }
   this.hero=createHero(this,state.kind,false,!this.opt.low&&!this.opt.reduced);
   this.hero.root.setPosition(state.player.x,state.player.y).setScale(.82);
   const artwork=heroTextureKey(state.kind);
@@ -400,23 +408,28 @@ class SpatialScene extends Phaser.Scene{
  }
  private paintHit(time:number){
   const layer=this.technique?.impact;
-  if(!layer)return;
+  if(!layer&&!this.impactLight)return;
   let hit:Impact|undefined;
   for(let i=this.impacts.length-1;i>=0;i--){
    const item=this.impacts[i];
    if(item.kind==='hit'||item.kind==='enemy_hit'||item.kind==='phase'){hit=item;break;}
   }
   const lifetime=hit?time-hit.at:400;
-  layer.setVisible(!!hit&&lifetime<320);
+  layer?.setVisible(!!hit&&lifetime<320);
+  this.impactLight?.setVisible(!!hit&&lifetime<320);
   if(!hit||lifetime>=320)return;
   const t=lifetime/320,scale=this.opt.reduced?.72:.58+t*.82;
   const size=(hit.kind==='phase'?116:72)*scale;
-  layer.setPosition(hit.x,hit.y-20).setRotation(this.opt.reduced?0:hit.id*.32)
+  this.impactLight?.setPosition(hit.x,hit.y+4).setDisplaySize(size*2.6,size*1.35).setAlpha(.52*(1-t)**2);
+  layer?.setPosition(hit.x,hit.y-20).setRotation(this.opt.reduced?0:hit.id*.32)
    .setDisplaySize(size,size).setAlpha((1-t)*(this.opt.reduced?.34:.9));
  }
  update(time:number,dt:number){const s=this.opt.read(),p=this.hero.root;
  const snapshotChanged=s!==this.snapshot;
- if(snapshotChanged){this.snapshot=s;this.snapshotAt=time;}
+ if(snapshotChanged){
+  this.snapshot=s;this.snapshotAt=time;
+  if(!this.opt.reduced)this.shotPaths=s.shots.map(traceProjectile);
+ }
  const arenaKey=s.dungeon?.id??'';
  if(arenaKey!==this.arenaKey){
   const previousTexture=this.floor.texture.key;
@@ -516,10 +529,9 @@ class SpatialScene extends Phaser.Scene{
   const crest=crestPose(age,!!this.effect&&this.effect.kind==='skill',guard,s.outcome==='active',!!this.opt.low,this.opt.reduced);
   this.hero.crest.setVisible(crest.alpha>0).setAlpha(crest.alpha).setScale(crest.scale);
  }
- const heroHit=!this.opt.reduced&&time-this.heroHitAt<130;
- const foeHit=!this.opt.reduced&&time-this.foeHitAt<130;
- this.hero.body.setAlpha(heroHit?.8:1);
- e.setAlpha(s.enemyHp?(foeHit?.78:1):.3);
+ const fade=(at:number)=>this.opt.reduced?0:Math.max(0,1-(time-at)/160)**2;
+ this.hero.body.setAlpha(1-.20*fade(this.heroHitAt));
+ e.setAlpha(s.enemyHp?1-.22*fade(this.foeHitAt):.3);
  this.weapon.setPosition(p.x+Math.cos(angle)*motionPose.reach,p.y-motionPose.height+Math.sin(angle)*(8+pose*3)).setRotation(angle+swing);
  this.fx.clear();
  const z=s.outcome==='active'?s.dungeon?.hazard:undefined;
@@ -556,18 +568,11 @@ class SpatialScene extends Phaser.Scene{
   this.fx.lineStyle(3,0xb5f1eb,.8).strokeCircle(p.x,p.y-27,36);
   this.fx.lineStyle(1,0xd8f8ef,.55).strokeCircle(p.x,p.y-27,31);
  }
- for(const shot of s.shots){
-  const c=shot.owner==='enemy'?0xf6a879:palette[s.weapon],r=Math.max(4,shot.radius*.6);
-  let x=shot.x,y=shot.y-16;
-  if(!this.opt.reduced){
-   const speed=Math.hypot(shot.vx,shot.vy);
-   const ahead=Math.min(.19,(time-this.snapshotAt)/1000,shot.remaining/speed);
-   const to={x:shot.x+shot.vx*ahead,y:shot.y+shot.vy*ahead};
-   let edge=1;
-   for(const pillar of pillars)edge=Math.min(edge,segmentCircle(shot,to,pillar,pillar.r+shot.radius)??1);
-   x=Phaser.Math.Clamp(shot.x+(to.x-shot.x)*edge,0,ARENA.width);
-   y=Phaser.Math.Clamp(shot.y+(to.y-shot.y)*edge,0,ARENA.height)-16;
-  }
+ for(let i=0;i<s.shots.length;i++){
+   const shot=s.shots[i],c=shot.owner==='enemy'?0xf6a879:palette[s.weapon],r=Math.max(4,shot.radius*.6);
+   const path=this.shotPaths[i];
+   const pose=path?projectileAt(path,time-this.snapshotAt):shot;
+   const {x}=pose,y=pose.y-16;
   if(!this.opt.reduced&&!this.opt.low){
    this.fx.lineStyle(r*1.7,c,.19).lineBetween(x-shot.vx*.055,y-shot.vy*.055,x,y);
    this.fx.lineStyle(Math.max(2,r*.8),c,.76).lineBetween(x-shot.vx*.035,y-shot.vy*.035,x,y);

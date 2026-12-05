@@ -8,6 +8,7 @@ import {weatherClock,weatherProfile,rainDrop,rainFrame,fogBand} from './environm
 import {MOTE_COUNT,ENVIRONMENT_INTERVAL,inView,treeSway,motePose,reflectionPulse} from './environment-motion.ts';
 import {atmosphereInterval,VisibleFps} from './render-budget.ts';
 import {classMotion} from './character-motion.ts';
+import {sceneGrade,sceneLight} from './cinematic-light.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
 export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;onFrame:(value:Telemetry)=>void;onReady:()=>void;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
@@ -20,6 +21,9 @@ class GenesisScene extends Phaser.Scene{
  private trees:Phaser.GameObjects.Image[]=[];
  private reflectionBase=0;
  private environmentWind=0;
+ private grade?:ReturnType<typeof sceneGrade>;
+ private lantern?:Phaser.GameObjects.Image;
+ private cameraPosition:Point={x:0,y:0};
  private lastAtmosphere=-1000;
  private atmosphereTime=0;
  private atmosphereKey='';
@@ -44,8 +48,12 @@ class GenesisScene extends Phaser.Scene{
   this.hero=createHero(this,this.options.kind);
   this.hero.root.setPosition(this.position.x,this.position.y).setDepth(this.position.y);
   this.cameras.main.setBounds(0,0,WORLD.width,WORLD.height);
-  const c=cameraFor(this.position);this.cameras.main.setScroll(c.x,c.y);
-  this.cameras.main.startFollow(this.hero.root,true,1,1);
+  this.cameraPosition=cameraFor(this.position);
+  this.cameras.main.setScroll(this.cameraPosition.x,this.cameraPosition.y);
+  if(this.options.settings.quality==='high'){
+   this.grade=sceneGrade(this,VIEW.width,VIEW.height,3995);
+   this.lantern=sceneLight(this,'cool')?.setDisplaySize(128,71).setDepth(-85).setAlpha(0);
+  }
   if(!this.options.settings.reduced&&this.options.settings.quality==='high'){
    for(let i=0;i<MOTE_COUNT;i++){
     const pose=motePose(i,0,0,0,0);
@@ -96,6 +104,9 @@ class GenesisScene extends Phaser.Scene{
   // Update only with the existing throttled atmosphere pass, never each frame.
   this.reflectionBase=Math.min(.68,light.glowAlpha*weather.reflectionBoost);
   this.environmentWind=weather.wind;
+  this.grade?.warm?.setAlpha(.16+.24*(1-light.night)*weather.intensity);
+  this.grade?.cool?.setAlpha(.15+.27*light.night);
+  this.lantern?.setAlpha(.07+.22*light.night);
   for(let i=0;i<this.reflections.length;i++){
    const alpha=visible&&!reduced&&!low?reflectionPulse(this.reflectionBase,i,this.atmosphereTime):this.reflectionBase;
    this.reflections[i].setAlpha(alpha);
@@ -147,6 +158,15 @@ class GenesisScene extends Phaser.Scene{
   const next=input.size?move(this.position,input,delta):this.position;
   const dx=next.x-this.position.x,dy=next.y-this.position.y,moving=Math.abs(dx)+Math.abs(dy)>.001;
   this.position=next;if(moving)this.hero.root.setPosition(next.x,next.y).setDepth(next.y);
+  const target=cameraFor(next),camera=this.cameraPosition;
+  if(this.options.settings.reduced||this.options.settings.quality==='low'){
+   camera.x=target.x;camera.y=target.y;
+  }else{
+   camera.x=Math.abs(target.x-camera.x)<.025?target.x:smoothMotion(camera.x,target.x,delta,45);
+   camera.y=Math.abs(target.y-camera.y)<.025?target.y:smoothMotion(camera.y,target.y,delta,45);
+  }
+  this.cameras.main.setScroll(camera.x,camera.y);
+  this.lantern?.setPosition(next.x,next.y+1);
   if(dx!==0)this.hero.body.scaleX=dx<0?-1:1;
   const visible=this.options.decorationsVisible?.()!==false;
   const visibilityChanged=visible!==this.wasVisible;
@@ -173,5 +193,5 @@ class GenesisScene extends Phaser.Scene{
  }
 }
 export function mountGenesis(parent:HTMLDivElement,options:WorldOptions){
- return new Phaser.Game({type:options.settings.quality==='low'?Phaser.CANVAS:Phaser.AUTO,parent,width:VIEW.width,height:VIEW.height,backgroundColor:'#102631',audio:{noAudio:true},render:{antialias:options.settings.quality==='high',roundPixels:true},fps:{target:options.settings.fps||60,limit:options.settings.fps,smoothStep:false},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[new GenesisScene(options)]});
+ return new Phaser.Game({type:options.settings.quality==='low'?Phaser.CANVAS:Phaser.AUTO,parent,width:VIEW.width,height:VIEW.height,backgroundColor:'#102631',audio:{noAudio:true},render:{antialias:options.settings.quality==='high',roundPixels:options.settings.quality==='low'},fps:{target:options.settings.fps||60,limit:options.settings.fps,smoothStep:false},scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:[new GenesisScene(options)]});
 }
