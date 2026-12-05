@@ -1,6 +1,7 @@
 import type { FastifyInstance,FastifyRequest,FastifyReply } from 'fastify';
 import { transaction,type Db,type Tx } from './db.ts';
 import { fixedWindowLimiter } from './rate-limit.ts';
+import {apiOriginAllowed,accountAttemptLimits} from './request-security.ts';
 import { installTraining } from './training.ts';
 import { installActiveTraining } from './active-training.ts';
 import { installSpatialTraining } from './spatial-training.ts';
@@ -24,6 +25,7 @@ const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{
 export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:string,secure:boolean){
  const syncActors=new WeakMap<FastifyRequest,string>();
  const rateLimited=fixedWindowLimiter(4096,60000);
+ const accountLimited=accountAttemptLimits();
  const limited=(req:FastifyRequest,key:string,max:number)=>rateLimited(key+':'+req.ip,max);
  const setCookie=(reply:FastifyReply,token:string,maxAge:number)=>reply.header('Set-Cookie',cookieName+'='+token+'; Path=/api; HttpOnly; SameSite=Lax; Max-Age='+maxAge+(secure?'; Secure':''));
  const sessionHash=(req:FastifyRequest)=>{const token=sessionToken(req);return token?tokenHash(token):null;};
@@ -35,7 +37,7 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
  }
  app.register(async api=>{
   api.addHook('onRequest',async(req,reply)=>{
-   if(req.method!=='GET'&&req.method!=='HEAD'&&req.method!=='OPTIONS'&&req.headers.origin!==origin)return err(reply,403,'ORIGIN_DENIED');
+   if(!apiOriginAllowed(req.method,req.headers.origin,req.headers['sec-fetch-site'],origin))return err(reply,403,'ORIGIN_DENIED');
    if(!db)return err(reply,503,'DATABASE_UNAVAILABLE');
   });
   api.setErrorHandler((error,req,reply)=>{
@@ -79,6 +81,7 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
    if(limited(req,'login',8))return err(reply,429,'TRY_LATER');
    const data=body(req),name=username(data.username),password=data.password;
    if(!only(data,['username','password'])||!name||!passwordOk(password))return err(reply,400,'INVALID_INPUT');
+   if(accountLimited('login',name))return err(reply,429,'TRY_LATER');
    const u=(await db!.query('SELECT id,username,role,status,password_hash FROM er.users WHERE username=$1',[name])).rows[0];
    const valid=await verifyPassword(password,u?.password_hash||'');
    if(!u||!valid||u.status!=='active')return err(reply,401,'INVALID_CREDENTIALS');
@@ -100,6 +103,7 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
    if(limited(req,'recovery-code',5))return err(reply,429,'TRY_LATER');
    const data=body(req),password=data.password;
    if(!only(data,['password'])||!passwordOk(password))return err(reply,400,'INVALID_INPUT');
+   if(accountLimited('recovery',user.id))return err(reply,429,'TRY_LATER');
    const {rows}=await db!.query("SELECT password_hash FROM er.users WHERE id=$1 AND status='active'",[user.id]);
    const expected=rows[0]?.password_hash;
    if(!expected||!await verifyPassword(password,expected))return err(reply,401,'INVALID_CREDENTIALS');
@@ -112,6 +116,7 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
    if(limited(req,'password-reset',5))return err(reply,429,'TRY_LATER');
    const data=body(req),name=username(data.username),code=data.code,password=data.password;
    if(!only(data,['username','code','password'])||!name||!isToken(code)||!passwordOk(password))return err(reply,400,'INVALID_INPUT');
+   if(accountLimited('reset',name))return err(reply,429,'TRY_LATER');
    const hash=await hashPassword(password);
    const reset=(await db!.query('SELECT er.reset_account_password($1,$2,$3) AS reset',[name,tokenHash(code),hash])).rows[0]?.reset;
    if(!reset)return err(reply,400,'RECOVERY_REJECTED');

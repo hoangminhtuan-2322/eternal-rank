@@ -635,7 +635,8 @@ test('account database integration and authorization',async t=>{
    const suspended=await login('player_one','127.0.0.3');await owner.query("UPDATE er.users SET status='suspended' WHERE id=$1",[playerId]);assert.equal((await get('/me',suspended)).statusCode,401);await owner.query("UPDATE er.users SET status='active' WHERE id=$1",[playerId]);
   });
   await t.test('rate limiting and unavailable database',async()=>{
-   for(let i=0;i<8;i++)assert.equal((await post('/login',{username:'admin_test',password:'wrong-password-123'},undefined,'127.0.0.4')).statusCode,401);
+   // Use isolated names so this IP-quota test does not lock the admin account used by later cases.
+   for(let i=0;i<8;i++)assert.equal((await post('/login',{username:'rate_fixture_'+i,password:'wrong-password-123'},undefined,'127.0.0.4')).statusCode,401);
    assert.equal((await post('/login',{username:'admin_test',password},undefined,'127.0.0.4')).statusCode,429);
    const empty=await buildApp({origin});assert.equal((await empty.inject('/ready')).statusCode,503);assert.equal((await empty.inject('/api/me')).statusCode,503);await empty.close();
   });
