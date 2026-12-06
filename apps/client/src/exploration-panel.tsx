@@ -3,6 +3,7 @@ import type {Locale} from '../../../packages/shared/src/config.ts';
 import {WORLD,VIEW,obstacles,keyDirection,parseSettings,type GraphicsSettings,type Direction,type HeroClass,type Point} from '../../../packages/game-core/src/exploration.ts';
 import type {Telemetry,Atmosphere} from './genesis.ts';
 import {loadGraphicsSettings,saveGraphicsSettings} from './graphics-settings.ts';
+import {InputFacing} from './input-facing.ts';
 import {sameMembers} from './adaptive-render.ts';
 import {heroArtwork} from './scene-materials.ts';
 import {ExplorationTrialPanel,TrialMapRoute,useExplorationTrial} from './exploration-trial-panel.tsx';
@@ -82,12 +83,13 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
  },[]);
  const keys=useRef(new Map<string,Direction>()),pointers=useRef(new Map<number,Direction>());
  const input=useRef(new Set<Direction>());
+ const facing=useRef(new InputFacing());
  const motionReset=useRef(0);
  const runToggle=useRef(false);
  const shiftKeys=useRef(new Set<string>());
  const [runSelected,setRunSelected]=useState(false);
- function sync(){const next=new Set([...keys.current.values(),...pointers.current.values()]);if(sameMembers(input.current,next))return;input.current=next;setActive([...next]);}
- function clear(){keys.current.clear();pointers.current.clear();shiftKeys.current.clear();motionReset.current++;sync();}
+ function sync(pressed=false){const next=new Set([...keys.current.values(),...pointers.current.values()]);if(sameMembers(input.current,next))return;input.current=next;facing.current.change(next,pressed);setActive([...next]);}
+ function clear(){keys.current.clear();pointers.current.clear();shiftKeys.current.clear();motionReset.current++;sync();facing.current.reset();}
  function returnToSpawn(){
   clear();
   worldEpoch.current++;
@@ -112,7 +114,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
   const timeout=window.setTimeout(()=>{if(!disposed)setStatus('unavailable');},12000);
   import('./genesis.ts').then(({mountGenesis})=>{
    if(disposed)return;
-   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,motionReset:()=>motionReset.current,running:()=>runToggle.current||shiftKeys.current.size>0,atmosphere:()=>atmosphereRef.current,decorationsVisible:()=>visible.current&&!document.hidden,trialCheckpoint:(point,moving)=>disposed||epoch!==worldEpoch.current?undefined:trial.checkpoint(point,moving),onFrame:value=>{
+   game=mountGenesis(mount,{position:position.current,kind,settings,input:()=>input.current,facing:(dx,dy)=>facing.current.sample(dx,dy),motionReset:()=>motionReset.current,running:()=>runToggle.current||shiftKeys.current.size>0,atmosphere:()=>atmosphereRef.current,decorationsVisible:()=>visible.current&&!document.hidden,trialCheckpoint:(point,moving)=>disposed||epoch!==worldEpoch.current?undefined:trial.checkpoint(point,moving),onFrame:value=>{
     if(disposed||epoch!==worldEpoch.current)return;
     trial.tick();
     const previous=previousFrame.current;
@@ -127,11 +129,11 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
  function keyDown(e:KeyboardEvent<HTMLDivElement>){
   if(e.target!==stage.current)return;
   if(e.key==='Shift'){e.preventDefault();shiftKeys.current.add(e.code);return;}
-  const direction=keyDirection(e.key);if(!direction)return;e.preventDefault();if(keys.current.get(e.code)===direction)return;keys.current.set(e.code,direction);sync();
+  const direction=keyDirection(e.key);if(!direction)return;e.preventDefault();if(keys.current.get(e.code)===direction)return;keys.current.set(e.code,direction);sync(true);
  }
  function touchDown(e:PointerEvent<HTMLButtonElement>,direction:Direction){
   if(e.button!==0&&e.pointerType==='mouse')return;
-  e.preventDefault();stage.current?.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,direction);sync();
+  e.preventDefault();stage.current?.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,direction);sync(true);
  }
  function touchEnd(e:PointerEvent<HTMLButtonElement>){if(pointers.current.delete(e.pointerId))sync();}
  const visualWeapon=kind==='berserker'?t.sword:kind==='ranger'?t.bow:t.staff;
@@ -144,7 +146,7 @@ export function ExplorationPanel({locale,avatar}:{locale:Locale;avatar:Avatar|nu
      {status!=='ready'&&<div className="worldOverlay">{status==='loading'?t.loading:t.failed}{status==='unavailable'&&<button onClick={()=>setGeneration(x=>x+1)}>{t.retry}</button>}</div>}
      <div className="worldCompass" aria-hidden="true">✦ N</div>
     </div>
-    <div className="controlDeck"><div className="dpad" role="group" aria-label={locale==='vi'?'Nút điều hướng':'Direction controls'}>{(['up','left','down','right'] as Direction[]).map(d=><button key={d} className={'direction '+d} aria-label={t[d]} aria-pressed={active.includes(d)} onPointerDown={e=>touchDown(e,d)} onPointerUp={touchEnd} onPointerCancel={touchEnd} onLostPointerCapture={touchEnd} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();keys.current.set(e.code,d);sync();}}} onBlur={clear}>{arrows[d]}</button>)}</div><div className="controlText"><p>{t.guide}</p><button type="button" className="runToggle" aria-pressed={runSelected} onClick={()=>{runToggle.current=!runToggle.current;setRunSelected(runToggle.current);}}>{t.run}</button><button type="button" onClick={()=>{trial.cancel();returnToSpawn();}}>{t.reset}</button></div></div>
+    <div className="controlDeck"><div className="dpad" role="group" aria-label={locale==='vi'?'Nút điều hướng':'Direction controls'}>{(['up','left','down','right'] as Direction[]).map(d=><button key={d} className={'direction '+d} aria-label={t[d]} aria-pressed={active.includes(d)} onPointerDown={e=>touchDown(e,d)} onPointerUp={touchEnd} onPointerCancel={touchEnd} onLostPointerCapture={touchEnd} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();keys.current.set(e.code,d);sync(true);}}} onBlur={clear}>{arrows[d]}</button>)}</div><div className="controlText"><p>{t.guide}</p><button type="button" className="runToggle" aria-pressed={runSelected} onClick={()=>{runToggle.current=!runToggle.current;setRunSelected(runToggle.current);}}>{t.run}</button><button type="button" onClick={()=>{trial.cancel();returnToSpawn();}}>{t.reset}</button></div></div>
     <ExplorationTrialPanel controls={trial} locale={locale} ready={status==='ready'} onStart={()=>{
      trial.start();
      returnToSpawn();
