@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EXTERNAL RANK · V7 Animation Lab</title>
+<style>body{background:#111a25;color:#e1e7ef;font:15px system-ui;margin:0;padding:24px}main{max-width:1000px;margin:auto}h1{font-size:24px}p{color:#aebdcc}label{display:inline-flex;flex-direction:column;gap:6px;margin:0 12px 12px 0}select,button{background:#243345;border:1px solid #465a70;color:#fff;padding:9px;border-radius:6px;font:inherit}canvas{width:100%;height:auto;background:#182431;border:1px solid #35475a;border-radius:8px}</style>
+<main><h1>EXTERNAL RANK · V7 Animation Lab</h1><p>Mô hình thử nghiệm, chưa tích hợp game chính.</p>
+<label>Nhân vật<select id="kind"></select></label><label>Hướng<select id="heading"></select></label><label>Hành động<select id="action"></select></label><button id="apply">Chuyển tiếp</button>
+<canvas id="view" width="960" height="360"></canvas><p>Trái: tư thế đang chạy. Phải: mục tiêu. Thời gian chuyển tiếp 180 ms; attack/dodge/turn kết thúc về idle.</p></main>
+<script type="module">
+import {HEADINGS,ACTIONS,CLASSES,drawPose} from './directional-rig.mjs';
+const $=id=>document.getElementById(id),ctx=$('view').getContext('2d');
+for(const [id,values] of [['kind',CLASSES],['heading',HEADINGS],['action',ACTIONS]])for(const value of values){const o=document.createElement('option');o.value=value;o.textContent=value;$(id).append(o)}
+const duration={idle:1200,walk:700,run:480,turn:360,attack:650,dodge:420};
+const oneShot=new Set(['turn','attack','dodge']);
+let current={heading:'S',action:'idle',phase:0},previous=null,age=0,last=0;
+function request(heading,action){if(previous)return;previous={...current};current={heading,action,phase:0};age=0;$('apply').disabled=true}
+$('apply').onclick=()=>request($('heading').value,$('action').value);
+function render(t){
+ const dt=last?Math.min(50,t-last):0;last=t;age+=dt;
+ current.phase+=dt/duration[current.action];
+ if(oneShot.has(current.action)&&current.phase>=1){current.phase=1;if(!previous)request(current.heading,'idle');}
+ else current.phase%=1;
+ if(previous&&age>=180){previous=null;$('apply').disabled=false}
+ ctx.clearRect(0,0,960,360);
+ drawPose(ctx,$('kind').value,current.heading,current.action,current.phase,240,292,2.5,previous?{from:previous,progress:age/180}:undefined);
+ drawPose(ctx,$('kind').value,current.heading,current.action,current.phase,720,292,2.5);
+ ctx.fillStyle='#dce7ee';ctx.font='15px system-ui';ctx.textAlign='center';ctx.fillText('Blended',240,335);ctx.fillText('Target',720,335);
+ requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script></html>
