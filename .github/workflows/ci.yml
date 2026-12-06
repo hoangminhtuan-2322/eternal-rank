@@ -156,6 +156,11 @@ jobs:
             fi
           done
           npx playwright install --only-shell chromium
+      - name: Prepare video encoder and targeted input tests
+        timeout-minutes: 2
+        run: |
+          npx playwright install ffmpeg
+          node --experimental-strip-types --test tools/animation-v9/input-facing.test.mjs
       - name: Generate local atlas and build opt-in Web
         timeout-minutes: 3
         run: |
@@ -164,7 +169,7 @@ jobs:
           npm run build -w @eternal/client
       - name: Real Phaser V9 runtime and frame timing
         timeout-minutes: 6
-        run: npx playwright test --config=playwright.v9.config.ts
+        run: npx playwright test --config=playwright.v9.config.ts --grep 'V9 gameplay evidence'
       - name: Collect bounded screenshot evidence
         if: always()
         run: |
@@ -193,6 +198,30 @@ jobs:
         with:
           name: EXTERNAL-RANK-V9-Runtime-Evidence
           path: /tmp/er-v9-evidence/*.png
+          retention-days: 1
+          if-no-files-found: ignore
+      - name: Collect bounded gameplay video evidence
+        if: always()
+        run: |
+          mkdir -p /tmp/er-v9-video
+          total=0
+          if [ -d test-results/v9 ]; then
+            while IFS= read -r -d '' source; do
+              bytes=$(stat -c %s "$source")
+              if [ "$((total+bytes))" -gt 25165824 ]; then echo 'Video evidence cap reached'; continue; fi
+              relative="${source#test-results/v9/}"
+              name="${relative//\//__}"
+              cp -- "$source" "/tmp/er-v9-video/$name"
+              total=$((total+bytes))
+            done < <(find test-results/v9 -type f -name '*.webm' -print0 | sort -z)
+          fi
+          echo "Video evidence: $total bytes"
+      - name: Upload gameplay video evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: EXTERNAL-RANK-V9-Gameplay-Video
+          path: /tmp/er-v9-video/*.webm
           retention-days: 1
           if-no-files-found: ignore
       - name: Remove generated local atlas
