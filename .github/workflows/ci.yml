@@ -130,7 +130,20 @@ jobs:
         run: |
           node --input-type=module -e 'import pg from "pg"; const p=new pg.Pool({connectionString:process.env.ER_TEST_OWNER_URL});await p.query("CREATE DATABASE eternal_browser");await p.end()'
           DATABASE_OWNER_URL=postgresql://er_ci_owner:ephemeral-owner-only@127.0.0.1:5432/eternal_browser npm run db:migrate
+          node --input-type=module <<'NODE'
+          import pg from 'pg';
+          const owner=new URL(process.env.ER_TEST_OWNER_URL);
+          const runtime=new URL(process.env.DATABASE_URL);
+          if(owner.hostname!=='127.0.0.1'||owner.port!=='5432'||owner.pathname!=='/eternal_test'||owner.username!=='er_ci_owner'||runtime.hostname!=='127.0.0.1'||runtime.port!=='5432'||runtime.pathname!=='/eternal_browser'||runtime.username!=='er_ci_login')throw Error('Disposable database required');
+          const p=new pg.Pool({connectionString:owner.toString()});
+          try{await p.query("CREATE ROLE er_ci_login LOGIN PASSWORD 'ephemeral-ci-only-password' IN ROLE eternal_app");}finally{await p.end();}
+          NODE
           printf '%s\n' 'browser-test-password-123' | DATABASE_OWNER_URL=postgresql://er_ci_owner:ephemeral-owner-only@127.0.0.1:5432/eternal_browser BOOTSTRAP_USERNAME=browser_admin npm run db:bootstrap
+          node --input-type=module <<'NODE'
+          import pg from 'pg';
+          const p=new pg.Pool({connectionString:process.env.DATABASE_URL});
+          try{const {rows}=await p.query("SELECT current_user AS role, current_database() AS db, pg_has_role(current_user,'eternal_app','MEMBER') AS member");if(rows[0].role!=='er_ci_login'||rows[0].db!=='eternal_browser'||!rows[0].member)throw Error('Wrong disposable runtime identity');}finally{await p.end();}
+          NODE
       - name: Prepare Chromium
         timeout-minutes: 2
         run: |
@@ -157,9 +170,20 @@ jobs:
         run: |
           mkdir -p /tmp/er-v9-evidence
           if [ -d test-results/v9 ]; then
-            find test-results/v9 -type f -name '*.png' -size -2M -print0 | head -z -n 8 | xargs -0 -r -I '{}' cp '{}' /tmp/er-v9-evidence/
+            count=0
+            total=0
+            while IFS= read -r -d '' source; do
+              bytes=$(stat -c %s "$source")
+              if [ "$count" -ge 12 ] || [ "$((total+bytes))" -gt 16777216 ]; then continue; fi
+              relative="${source#test-results/v9/}"
+              name="${relative//\//__}"
+              cp -- "$source" "/tmp/er-v9-evidence/$name"
+              count=$((count+1))
+              total=$((total+bytes))
+            done < <(find test-results/v9 -type f -name '*.png' -size -2M -print0 | sort -z)
+            echo "Collected $count screenshots ($total bytes)"
           fi
-          if [ "$(du -sb /tmp/er-v9-evidence | cut -f1)" -gt 16777216 ]; then
+          if [ "$(find /tmp/er-v9-evidence -type f -printf '%s\n' | awk '{s+=$1} END{print s+0}')" -gt 16777216 ]; then
             rm -f /tmp/er-v9-evidence/*.png
             echo 'Screenshot evidence exceeded cap'
           fi
