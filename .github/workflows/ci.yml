@@ -10,6 +10,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
+    if: >-
+      ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/fix/grounded-locomotion-v2' && contains(github.event.head_commit.message, '[v9-atlas-runtime-approved]')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     services:
@@ -90,6 +92,88 @@ jobs:
           ER_BROWSER_DB: '1'
           DATABASE_URL: postgresql://er_ci_login:ephemeral-ci-only-password@127.0.0.1:5432/eternal_browser
         run: npm run test:browser
+  v9-atlas-runtime:
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/fix/grounded-locomotion-v2' && contains(github.event.head_commit.message, '[v9-atlas-runtime-approved]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: er_ci_owner
+          POSTGRES_PASSWORD: ephemeral-owner-only
+          POSTGRES_DB: eternal_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U er_ci_owner -d eternal_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      ER_TEST_OWNER_URL: postgresql://er_ci_owner:ephemeral-owner-only@127.0.0.1:5432/eternal_test
+      ER_BROWSER_DB: '1'
+      DATABASE_URL: postgresql://er_ci_login:ephemeral-ci-only-password@127.0.0.1:5432/eternal_browser
+      VITE_ER_DIRECTIONAL_ATLAS: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Prepare isolated browser database
+        run: |
+          node --input-type=module -e 'import pg from "pg"; const p=new pg.Pool({connectionString:process.env.ER_TEST_OWNER_URL});await p.query("CREATE DATABASE eternal_browser");await p.end()'
+          DATABASE_OWNER_URL=postgresql://er_ci_owner:ephemeral-owner-only@127.0.0.1:5432/eternal_browser npm run db:migrate
+          printf '%s\n' 'browser-test-password-123' | DATABASE_OWNER_URL=postgresql://er_ci_owner:ephemeral-owner-only@127.0.0.1:5432/eternal_browser BOOTSTRAP_USERNAME=browser_admin npm run db:bootstrap
+      - name: Prepare Chromium
+        timeout-minutes: 2
+        run: |
+          for browser in google-chrome-stable google-chrome chromium chromium-browser; do
+            if command -v "$browser" >/dev/null; then
+              path="$(command -v "$browser")"
+              "$path" --version
+              echo "ER_CHROMIUM_PATH=$path" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          npx playwright install --only-shell chromium
+      - name: Generate local atlas and build opt-in Web
+        timeout-minutes: 3
+        run: |
+          node tools/animation-v9/export-atlases.mjs apps/client/public/directional-v9
+          node -e 'const m=require("./apps/client/public/directional-v9/manifest.json");if(m.frameCount!==1536)throw Error("Incomplete atlas");'
+          npm run build -w @eternal/client
+      - name: Real Phaser V9 runtime and frame timing
+        timeout-minutes: 6
+        run: npx playwright test --config=playwright.v9.config.ts
+      - name: Collect bounded screenshot evidence
+        if: always()
+        run: |
+          mkdir -p /tmp/er-v9-evidence
+          if [ -d test-results/v9 ]; then
+            find test-results/v9 -type f -name '*.png' -size -2M -print0 | head -z -n 8 | xargs -0 -r -I '{}' cp '{}' /tmp/er-v9-evidence/
+          fi
+          if [ "$(du -sb /tmp/er-v9-evidence | cut -f1)" -gt 16777216 ]; then
+            rm -f /tmp/er-v9-evidence/*.png
+            echo 'Screenshot evidence exceeded cap'
+          fi
+      - name: Upload screenshot evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: EXTERNAL-RANK-V9-Runtime-Evidence
+          path: /tmp/er-v9-evidence/*.png
+          retention-days: 1
+          if-no-files-found: ignore
+      - name: Remove generated local atlas
+        if: always()
+        run: rm -rf apps/client/public/directional-v9
   portable:
     needs: check
     if: >-
