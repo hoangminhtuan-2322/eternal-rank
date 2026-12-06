@@ -134,6 +134,7 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
  let grip=move(arms[1],0,0);
  for(const limb of [...legs,arms[0]])move(limb,0,0);
  return {
+  resetContacts(){contacts.reset();feet=undefined;},
   walk(distance:number,blend:number,running:number,x:number,y:number,worldScale=1,contact?:{root:Point;dt:number;enabled:boolean;crouch?:number;dodge?:{progress:number;x:number;y:number}}){
    directionX=x;directionY=y;walkBlend=blend;runBlend=running;
    const directional=directionalMotion(x,y,blend,running);
