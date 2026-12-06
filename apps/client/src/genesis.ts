@@ -218,7 +218,7 @@ class GenesisScene extends Phaser.Scene{
    if(moving){
     this.heading.x=smoothMotion(this.heading.x,dx/travel,frame,40);
     this.heading.y=smoothMotion(this.heading.y,dy/travel,frame,40);
-    this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,this.heading.x,this.heading.y);
+    if(!this.paintedDirectional)this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,this.heading.x,this.heading.y);
    }
    const speed=frame>0?travel*1000/frame:0;
    const strength=Math.min(1,speed/WORLD.speed);
