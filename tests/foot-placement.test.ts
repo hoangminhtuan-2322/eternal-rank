@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {FootPlacement,fitContacts,stableFacing,attackWeight,type Point} from '../apps/client/src/foot-placement.ts';
+import {FootPlacement,fitContacts,stableFacing,attackWeight,upperBodyLean,pivotPoint,pivotOffset,type Point} from '../apps/client/src/foot-placement.ts';
 import {heroModels} from '../apps/client/src/hero-model.ts';
 const spriteScale=106/384;
 const centers={berserker:85,ranger:67,elementalist:84} as const;
@@ -59,4 +59,51 @@ test('attack weight anticipates, drives and recovers without moving roots',()=>{
   assert.ok(attackWeight(0,1,false,heavy,ranged).x>0);
   assert.ok(attackWeight(0,0,true,heavy,ranged).y>0);
  }
+});
+
+test('shared pelvis preserves both reachable feet before applying clipping',()=>{
+ for(const kind of Object.keys(heroModels) as (keyof typeof heroModels)[]){
+  const {legs}=heroModels[kind];
+  const foot=[{x:12,y:7,lift:0,planted:true},{x:-12,y:-7,lift:2,planted:false}];
+  const result=fitContacts(legs,foot,spriteScale,2,3);
+  assert.ok(result.hipY<=16&&Math.abs(result.hipX)<=12);
+  result.targets.forEach((f,i)=>assert.ok(Math.hypot(f.x-foot[i].x,f.y-foot[i].y)<1e-6));
+ }
+});
+test('rapid reversal, repeated acceleration and attack stay within bounded stance correction',()=>{
+ for(const kind of Object.keys(heroModels) as (keyof typeof heroModels)[]){
+  const {legs}=heroModels[kind];
+  const neutral=legs.map(l=>({x:(l.end[0]-centers[kind])*spriteScale,y:(l.end[1]-384)*spriteScale}));
+  for(const scale of [.82,1])for(const fps of [30,60,120])for(const speed of [190,262])for(let direction=0;direction<8;direction++)for(const scenario of [0,1,2,3]){
+   const gait=new FootPlacement(neutral);
+   let root={x:200,y:180},face=1;
+   for(let i=0;i<fps*5;i++){
+    const angle=(direction+(scenario===0?(i>=fps*2?4:0):scenario===1?Math.floor(i/(fps*.3))*2:scenario===2?Math.floor(i/(fps*.17))*4:0))*Math.PI/4;
+    let v=i<fps*4?speed:0;
+    if(scenario===3&&i<fps*4)v*=Math.min(1,(i%(fps*.6))/(fps*.12));
+    const dx=v/fps*Math.cos(angle),dy=v/fps*Math.sin(angle);
+    root={x:root.x+dx,y:root.y+dy};face=stableFacing(face,dx,dy);
+    const feet=gait.sample(root,1000/fps,face,scale),run=v===262?1:0;
+    const w=attackWeight(Math.max(0,Math.sin(i/fps*13)),Math.max(0,Math.cos(i/fps*13)),false,true,false);
+    const pose=fitContacts(legs,feet,spriteScale,(v?Math.cos(angle)*face*(1+run):0)+w.x,(v?2.5+run:0)+w.y);
+    assert.ok(feet.some(f=>f.planted));
+    feet.forEach((f,k)=>{
+     const p=pose.targets[k];
+     assert.ok([p.x,p.y,p.lift,pose.hipY].every(Number.isFinite));
+     if(f.planted)assert.ok(Math.hypot(f.x-p.x,f.y-p.y)*scale<2);
+    });
+   }
+  }
+ }
+});
+test('upper pivot keeps pelvis fixed and preserves transformed weapon-grip length',()=>{
+ for(let i=0;i<1000;i++){
+  const a=upperBodyLean(Math.cos(i),Math.sin(i),1,i%2,Math.max(0,Math.sin(i)),Math.max(0,Math.cos(i)),i%3===0,i%2===0);
+  const pivot={x:3,y:-48},point={x:17,y:-67},q=pivotPoint(point,pivot,a),fix=pivotPoint(pivot,pivot,a),offset=pivotOffset(pivot,a);
+  assert.ok(Math.abs(a)<=.12&&Number.isFinite(a));
+  assert.ok(Math.hypot(fix.x-pivot.x,fix.y-pivot.y)<1e-9);
+  assert.ok(Math.abs(Math.hypot(q.x-pivot.x,q.y-pivot.y)-Math.hypot(point.x-pivot.x,point.y-pivot.y))<1e-9);
+  assert.ok(Math.hypot(q.x-(offset.x+point.x*Math.cos(a)-point.y*Math.sin(a)),q.y-(offset.y+point.x*Math.sin(a)+point.y*Math.cos(a)))<1e-9);
+ }
+ assert.equal(upperBodyLean(0,0,0,0),0);
 });
