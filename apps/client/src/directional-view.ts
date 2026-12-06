@@ -10,7 +10,7 @@ type Index=Map<Action,ReadonlyMap<string,Selection>>;
 const prepared=new WeakMap<Phaser.Scene,Index>();
 type HeroView={root:Phaser.GameObjects.Container;body:Phaser.GameObjects.Container;shadow:Phaser.GameObjects.Ellipse;rig?:{resetContacts():void;contactSnapshot():{epoch:number;feet:{planted:boolean;point:{x:number;y:number}}[]}|undefined}};
 function enabled(){return typeof location!=='undefined'&&localDirectionalEnabled(import.meta.env.VITE_ER_DIRECTIONAL_ATLAS,location.hostname);}
-export function paintedDirectionalEnabled(){return enabled()&&new URLSearchParams(location.search).get('er-v9-art')==='painted';}
+export function paintedDirectionalEnabled(){return enabled()&&!!location.search&&new URLSearchParams(location.search).get('er-v9-art')==='painted';}
 
 /** Only a local explicit build can request these prototype assets. */
 export function preloadDirectionalAtlas(scene:Phaser.Scene,kind:Hero,actions:readonly Action[],reduced:boolean){
@@ -118,10 +118,12 @@ export function createDirectionalView(scene:Phaser.Scene,hero:HeroView){
   if(!texture.has(selection.frame))return fallback();
   const frame=texture.get(selection.frame);
   if(frame.realWidth!==selection.source.w||frame.realHeight!==selection.source.h||frame.cutWidth!==selection.trim.w||frame.cutHeight!==selection.trim.h||!frame.trimmed)return fallback();
-  if(!image){image=scene.add.image(0,0,selection.texture,selection.frame);hero.root.add(image);}
-  else if(image.texture.key!==selection.texture||image.frame.name!==selection.frame)image.setTexture(selection.texture,selection.frame);
-  image.setOrigin(selection.origin.x,selection.origin.y).setAlpha(hero.body.alpha).setVisible(true);
-  if(!shown)hero.rig?.resetContacts();
-  hero.body.setVisible(false);hero.shadow.setVisible(false);shown=true;rendered=selection.texture+'|'+selection.frame;return true;
+  if(!image){image=scene.add.image(0,0,selection.texture,selection.frame);hero.root.add(image);image.setOrigin(selection.origin.x,selection.origin.y);}
+  else if(image.texture.key!==selection.texture||image.frame.name!==selection.frame){
+   image.setTexture(selection.texture,selection.frame).setOrigin(selection.origin.x,selection.origin.y);
+  }
+  if(image.alpha!==hero.body.alpha)image.setAlpha(hero.body.alpha);
+  if(!shown){hero.rig?.resetContacts();image.setVisible(true);hero.body.setVisible(false);hero.shadow.setVisible(false);shown=true;}
+  rendered=selection.texture+'|'+selection.frame;return true;
  }};
 }
