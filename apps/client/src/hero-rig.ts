@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import {attackHands,footCycle,GAIT_LENGTH,solveLimb,type Joint} from './hero-kinematics.ts';
+import {attackHands,groundedGait,GAIT_LENGTH,solveLimb,type Joint} from './hero-kinematics.ts';
 import type {MotionClass,MotionWeapon} from './character-motion.ts';
 import {heroModels,type Limb} from './hero-model.ts';
 
@@ -109,18 +109,15 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
  return {
   walk(distance:number,blend:number,running:number,x:number,y:number,worldScale=1){
    const cycle=distance/GAIT_LENGTH*Math.PI*2;
-   // Keep the boots independent of the pelvis so weight transfer doesn't lift the stance foot.
-   hipX=x*blend*(2.5+running*2)+Math.cos(cycle)*blend*.8;
-   hipY=blend*(3.4+Math.abs(y)*5.6+Math.cos(cycle*2)*1.15);
+   const pose=groundedGait(model.legs,distance,blend,running,x,y,scale,worldScale);
+   hipX=pose.hipX;hipY=pose.hipY;
    core.setPosition(hipX,hipY);
    legs.forEach((leg,i)=>{
-    const step=footCycle(distance,i*.5,blend,running);
-    move(leg,step.advance*x/worldScale,step.advance*y*.54/worldScale-step.lift);
-    leg.boot?.setRotation(-step.lift*Math.sin(cycle+i*Math.PI)*x*.045);
+    const target=pose.targets[i];
+    move(leg,target.x,target.y);
+    leg.boot?.setRotation(-target.lift*Math.sin(cycle+i*Math.PI)*x*.022);
    });
-   const swing=Math.cos(cycle)*blend*(5+running*2);
-   armSwingX=swing*x;
-   armSwingY=swing*(y*.5-.16);
+   armSwingX=pose.armX;armSwingY=pose.armY;
    move(arms[0],hipX+armSwingX,hipY+armSwingY);
    grip=move(arms[1],hipX-armSwingX,hipY-armSwingY);
   },
