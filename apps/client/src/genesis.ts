@@ -4,6 +4,7 @@ import {PacedGame} from './paced-game.ts';
 import {WORLD,VIEW,obstacles,move,stepWalk,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
 import {preloadSceneArtwork} from './scene-materials.ts';
+import {preloadDirectionalAtlas,createDirectionalView,explorationActions} from './directional-view.ts';
 import {smoothMotion} from './visual-motion.ts';
 import {lightingProfile} from './environment-light.ts';
 import {weatherClock,weatherProfile,rainDrop,rainFrame,fogBand} from './environment-weather.ts';
@@ -20,6 +21,7 @@ export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSetting
 class GenesisScene extends Phaser.Scene{
  private beacon!:ReturnType<typeof createTrialBeacon>;
  private hero!:ReturnType<typeof createHero>;
+ private directional?:ReturnType<typeof createDirectionalView>;
  private motes:Phaser.GameObjects.Arc[]=[];
  private position:Point;
  private velocity:Point={x:0,y:0};
@@ -50,7 +52,7 @@ class GenesisScene extends Phaser.Scene{
  private firstRenderPending=true;
  private reportedMoving=false;
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
- preload(){preloadSceneArtwork(this,this.options.kind);}
+ preload(){preloadSceneArtwork(this,this.options.kind);preloadDirectionalAtlas(this,this.options.kind,explorationActions,this.options.settings.reduced);}
  create(){
   drawTerrain(this);
   this.beacon=createTrialBeacon(this,this.options.settings);
@@ -60,6 +62,7 @@ class GenesisScene extends Phaser.Scene{
    if(animateEnvironment&&tree)this.trees.push(tree);
   }
   this.hero=createHero(this,this.options.kind);
+  this.directional=createDirectionalView(this,this.hero);
   if(animateEnvironment){
    for(let i=0;i<6;i++)this.footfalls.push({
     light:this.add.ellipse(0,0,9,5,0xe7c988,.15).setVisible(false),at:-1000,
@@ -179,7 +182,8 @@ class GenesisScene extends Phaser.Scene{
   const delta=boundedFrameDelta(rawDelta,100);
   const input=this.options.input(),reset=this.options.motionReset?.()??0;
   const running=this.options.running?.()===true;
-  if(reset!==this.resetVersion){
+  const resetChanged=reset!==this.resetVersion;
+  if(resetChanged){
    this.resetVersion=reset;
    this.velocity={x:0,y:0};
   }
@@ -225,6 +229,7 @@ class GenesisScene extends Phaser.Scene{
    this.hero.body.y=this.hero.rig ? 0 : pose.bob*(1+effort*.22);
    const lean=this.hero.rig||this.options.settings.reduced||!moving?0:.037*dx/travel*this.walkBlend*(1+effort*.55);
    this.hero.body.rotation=smoothMotion(this.hero.body.rotation,lean,frame,40);
+   this.directional?.update({dx,dy,travel,running:effort>.45,scale:1,reduced:this.options.settings.reduced,reset:resetChanged});
    const halfStep=GAIT_LENGTH/2;
    if(visible&&travel>0&&this.footfalls.length&&Math.floor((previous+travel)/halfStep)>Math.floor(previous/halfStep)){
     const foot=this.footfalls[this.nextFoot];
