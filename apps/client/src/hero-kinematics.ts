@@ -16,6 +16,48 @@ export function footCycle(distance:number, offset:number, blend:number, running:
  return {advance:blend*(advance+GAIT_LENGTH*curve),lift:blend*(6+running*3)*arch};
 }
 
+type LegGeometry = {start:Joint;joint:Joint;end:Joint};
+
+/** Project travel onto the painted sprite plane, and share reachable weight
+ * transfer between both legs. The front-facing painting has no true depth axis. */
+export function groundedGait(legs:readonly LegGeometry[],distance:number,blend:number,running:number,x:number,y:number,spriteScale:number,worldScale=1) {
+ const weight=Math.max(0,Math.min(1,blend));
+ const run=Math.max(0,Math.min(1,running));
+ const scale=Math.max(.1,worldScale);
+ const magnitude=Math.max(1,Math.hypot(x,y));
+ x/=magnitude;y/=magnitude;
+ const phase=distance/GAIT_LENGTH*2*Math.PI;
+ // Match a small painted rig's anatomical stride rather than overextend it.
+ const projection=Math.min(1,scale/.9);
+ const feet=legs.map((leg,i)=>{
+  const step=footCycle(distance,i*.5,weight,run);
+  const dx=step.advance*x*projection/scale;
+  const dy=step.advance*y*.30*projection/scale-step.lift;
+  const neutralX=(leg.end[0]-leg.start[0])*spriteScale;
+  const neutralY=(leg.end[1]-leg.start[1])*spriteScale;
+  const reach=(Math.hypot(leg.joint[0]-leg.start[0],leg.joint[1]-leg.start[1])+Math.hypot(leg.end[0]-leg.joint[0],leg.end[1]-leg.joint[1]))*spriteScale;
+  return {dx,dy,lift:step.lift,neutralX,neutralY,reach};
+ });
+ const hipX=weight*x*(1.1+run)+feet.reduce((sum,foot)=>sum+foot.dx,0)*.12;
+ let hipY=weight*(2.8+run*1.2+.65*(1-Math.cos(phase*2)));
+ // Lower the pelvis only as far as required to keep the stance leg reachable.
+ for(const foot of feet){
+  const lateral=foot.neutralX+foot.dx-hipX;
+  const available=Math.sqrt(Math.max(0,foot.reach**2-lateral**2));
+  hipY=Math.max(hipY,foot.neutralY+foot.dy-available);
+ }
+ hipY=Math.min(hipY,weight*12);
+ const targets=feet.map(foot=>{
+  const dx=foot.neutralX+foot.dx-hipX,dy=foot.neutralY+foot.dy-hipY;
+  const d=Math.hypot(dx,dy);
+  const k=d>foot.reach?foot.reach/d:1;
+  return {x:dx*k-foot.neutralX+hipX,y:dy*k-foot.neutralY+hipY,lift:foot.lift};
+ });
+ // Contralateral arm motion: left arm moves backward as left foot advances.
+ const swing=footCycle(distance,0,weight,run).advance/(GAIT_LENGTH*.30)*(4.5+run*2);
+ return {hipX,hipY,targets,armX:-swing*x,armY:-swing*(y*.38-.12)};
+}
+
 /** Solve a bent joint in the sprite plane. Its neutral bend selects the anatomical side. */
 export function solveLimb(start:Joint, joint:Joint, end:Joint, target:Point) {
  const upper=Math.hypot(joint[0]-start[0],joint[1]-start[1]);
