@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import {stableFacing} from './foot-placement.ts';
 import {PacedGame} from './paced-game.ts';
 import {WORLD,VIEW,obstacles,move,stepWalk,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
@@ -210,7 +211,7 @@ class GenesisScene extends Phaser.Scene{
    if(moving){
     this.heading.x=smoothMotion(this.heading.x,dx/travel,frame,40);
     this.heading.y=smoothMotion(this.heading.y,dy/travel,frame,40);
-    if(Math.abs(this.heading.x)>.22)this.hero.body.scaleX=Math.sign(this.heading.x);
+    this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,this.heading.x,this.heading.y);
    }
    const speed=frame>0?travel*1000/frame:0;
    const strength=Math.min(1,speed/WORLD.speed);
@@ -219,7 +220,7 @@ class GenesisScene extends Phaser.Scene{
    const previous=this.gait;
    this.gait=(this.gait+travel)%GAIT_LENGTH;
    const pose=walkPose(this.options.kind,this.gait,this.walkBlend,time,this.options.settings.reduced);
-   this.hero.rig?.walk(this.gait,this.options.settings.reduced?0:this.walkBlend,effort,this.heading.x*this.hero.body.scaleX,this.heading.y);
+   this.hero.rig?.walk(this.gait,this.options.settings.reduced?0:this.walkBlend,effort,this.heading.x*this.hero.body.scaleX,this.heading.y,1,{root:next,dt:frame,enabled:!this.options.settings.reduced});
    this.hero.setStride(pose.stride*(1+effort*.16));
    this.hero.body.y=this.hero.rig ? 0 : pose.bob*(1+effort*.22);
    const lean=this.hero.rig||this.options.settings.reduced||!moving?0:.037*dx/travel*this.walkBlend*(1+effort*.55);
