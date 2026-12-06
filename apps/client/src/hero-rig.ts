@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
-import {attackHands,groundedGait,GAIT_LENGTH,solveLimb,type Joint} from './hero-kinematics.ts';
+import {attackHands,groundedGait,GAIT_LENGTH,solveLimb,strikeMotion,type Joint} from './hero-kinematics.ts';
+import {FootPlacement,fitContacts,attackWeight,type FootPose,type Point} from './foot-placement.ts';
 import type {MotionClass,MotionWeapon} from './character-motion.ts';
 import {heroModels,type Limb} from './hero-model.ts';
 
@@ -82,6 +83,20 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
  type RigLimb=typeof legs[number];
  let hipX=0,hipY=0;
  let armSwingX=0,armSwingY=0;
+ const contacts=new FootPlacement(model.legs.map(leg=>({x:screenX(leg.end[0]),y:screenY(leg.end[1])})));
+ let feet:FootPose[]|undefined;
+ let preferredX=0,preferredY=0;
+ const applyContacts=(weightX=0,weightY=0)=>{
+  if(!feet)return;
+  const pose=fitContacts(model.legs,feet,scale,preferredX+weightX,preferredY+weightY);
+  hipX=pose.hipX;hipY=pose.hipY;
+  core.setPosition(hipX,hipY);
+  legs.forEach((leg,i)=>{
+   const target=pose.targets[i];
+   move(leg,target.x,target.y);
+   leg.boot?.setRotation(0);
+  });
+ };
  const move=(limb:RigLimb,dx:number,dy:number)=>{
   const {start,joint,end}=limb;
   if(dx===hipX&&dy===hipY){
@@ -107,22 +122,37 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
  let grip=move(arms[1],0,0);
  for(const limb of [...legs,arms[0]])move(limb,0,0);
  return {
-  walk(distance:number,blend:number,running:number,x:number,y:number,worldScale=1){
+  walk(distance:number,blend:number,running:number,x:number,y:number,worldScale=1,contact?:{root:Point;dt:number;enabled:boolean;crouch?:number}){
    const cycle=distance/GAIT_LENGTH*Math.PI*2;
    const pose=groundedGait(model.legs,distance,blend,running,x,y,scale,worldScale);
-   hipX=pose.hipX;hipY=pose.hipY;
-   core.setPosition(hipX,hipY);
-   legs.forEach((leg,i)=>{
-    const target=pose.targets[i];
-    move(leg,target.x,target.y);
-    leg.boot?.setRotation(-target.lift*Math.sin(cycle+i*Math.PI)*x*.022);
-   });
-   armSwingX=pose.armX;armSwingY=pose.armY;
+   if(contact){
+    feet=contacts.sample(contact.root,contact.dt,body.scaleX,worldScale,contact.enabled);
+    preferredX=x*blend*(1+running);
+    preferredY=blend*(2.5+running)+((contact.crouch??0)*4);
+    applyContacts();
+    const swing=Math.max(-6,Math.min(6,(feet[1].x-feet[0].x)*.13));
+    armSwingX=swing*blend;
+    armSwingY=Math.max(-3,Math.min(3,(feet[1].y-feet[0].y)*.10))*blend;
+   }else{
+    contacts.reset();feet=undefined;
+    hipX=pose.hipX;hipY=pose.hipY;
+    core.setPosition(hipX,hipY);
+    legs.forEach((leg,i)=>{
+     const target=pose.targets[i];
+     move(leg,target.x,target.y);
+     leg.boot?.setRotation(-target.lift*Math.sin(cycle+i*Math.PI)*x*.022);
+    });
+    armSwingX=pose.armX;armSwingY=pose.armY;
+   }
    move(arms[0],hipX+armSwingX,hipY+armSwingY);
    grip=move(arms[1],hipX-armSwingX,hipY-armSwingY);
   },
   attack(weapon:MotionWeapon,age:number,skill:boolean,guard:boolean,vertical:number,reduced:boolean){
    if(reduced||!(age>=0&&age<430||guard))return;
+   const ranged=weapon==='bow'||weapon==='crossbow',heavy=weapon==='staff'||weapon==='greatsword';
+   const strike=strikeMotion(age,skill,ranged,heavy);
+   const weight=attackWeight(strike.draw,strike.drive,guard,heavy,ranged);
+   applyContacts(weight.x,weight.y);
    const [left,right]=attackHands(weapon,age,skill,guard,vertical);
    const residual=guard?.25:1-.7*Math.sin(Math.PI*age/430)**2;
    grip=move(arms[1],hipX+right.x-armSwingX*residual,hipY+right.y-armSwingY*residual);
