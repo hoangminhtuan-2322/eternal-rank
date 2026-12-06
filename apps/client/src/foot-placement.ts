@@ -38,22 +38,22 @@ export class FootPlacement{
   const travel=Math.hypot(dx,dy),speed=dt>0?travel/dt*1000:0;
   const moving=speed>5;
   const vx=moving?dx/Math.max(dt,1):0,vy=moving?dy/Math.max(dt,1):0;
-  const span=moving?(Math.abs(dx)*24+Math.abs(dy)*13)/travel*scale:0;
+  const span=moving?(Math.abs(dx)*24+Math.abs(dy)*10)/travel*scale:0;
   let active=this.feet.findIndex(f=>f.duration>0);
   if(active>=0){
    const f=this.feet[active];
    const support=this.feet[1-active];
    const lagX=Math.abs(support.at.x-rest[1-active].x)/scale;
    const lagY=(support.at.y-rest[1-active].y)/scale;
-   const urgency=moving?Math.max(0,(lagX-18)/12,(lagY-5)/6):0;
-   const rate=1+Math.min(1.5,urgency);
+   const urgency=moving?Math.max(0,(lagX-15)/9,(lagY-2.5)/3.5):0;
+   const rate=Math.min(1+Math.min(2.5,urgency),Math.max(1,f.duration/35));
    f.age=Math.min(f.duration,f.age+dt*rate);
    const t=f.age/f.duration;
    const remain=(f.duration-f.age)/rate;
-   const lead=moving?f.duration*.33:0;
+   const lead=moving?f.duration*.20:0;
    // Retarget in flight only; the support anchor is never moved.
    const goal={x:rest[active].x+vx*(remain+lead),y:rest[active].y+vy*(remain+lead*.45)};
-   const a=1-Math.exp(-dt/35);
+   const a=1-Math.exp(-dt/10);
    f.goal={x:mix(f.goal.x,goal.x,a),y:mix(f.goal.y,goal.y,a)};
    const u=curve(t);
    f.at={x:mix(f.from.x,f.goal.x,u),y:mix(f.from.y,f.goal.y,u)};
@@ -62,16 +62,16 @@ export class FootPlacement{
   }
   if(active<0){
    const errors=this.feet.map((f,i)=>distance(f.at,rest[i]));
-   const threshold=moving?(this.started?Math.max(5,span*.28):0):2.2*scale;
+   const threshold=moving?(this.started?Math.max(5,span*.23):0):2.2*scale;
    let i=this.next;
    if(errors[i]<threshold&&errors[1-i]>threshold)i=1-i;
    if(errors[i]>threshold){
     const f=this.feet[i];
     f.from={...f.at};f.age=0;f.peak=moving?5:3;
-    f.duration=moving?clamp(span/Math.max(speed,1)*1000,65,165):135;
-    if(moving&&!this.started)f.duration=Math.min(65,f.duration*.65);
+    f.duration=moving?clamp(span/Math.max(speed,1)*1000,55,165):135;
+    if(moving&&!this.started)f.duration=Math.max(35,Math.min(65,f.duration*.65));
     if(moving)this.started=true;
-    const prediction=f.duration*(moving?1.33:0);
+    const prediction=f.duration*(moving?1.20:0);
     f.goal={x:rest[i].x+vx*prediction,y:rest[i].y+vy*prediction*.75};
    }
   }
@@ -119,15 +119,25 @@ export function fitContacts(legs:readonly Leg[],feet:readonly FootPose[],spriteS
   }
  }
  if(!Number.isFinite(best)){
-  // No common solution within the visual limits: preserve stance before swing.
+  // If the swing leg is unreachable, solve the planted leg analytically first.
   const stance=geometry.filter(g=>g.foot.planted);
   const support=stance.length?stance:geometry;
   let score=Infinity;
-  for(let y=0;y<=limitY;y+=1)for(let x=-limitX;x<=limitX;x+=1){
-   const error=support.reduce((sum,g)=>sum+Math.max(0,Math.hypot(g.nx+g.foot.x-x,g.ny+g.foot.y-y)-g.reach)**2,0);
-   const cost=error*1000+(x-wantedX)**2*.001+(y-wantedY)**2*.001;
+  for(const g of support){
+   const cx=g.nx+g.foot.x,cy=g.ny+g.foot.y;
+   const x=clamp(cx,-limitX,limitX),y=clamp(cy,0,limitY);
+   const cost=support.reduce((sum,h)=>sum+Math.max(0,Math.hypot(h.nx+h.foot.x-x,h.ny+h.foot.y-y)-h.reach)**2,0);
    if(cost<score){score=cost;bestX=x;bestY=y;}
   }
+  // Keep the closest feasible preferred pose, rather than snapping the pelvis to the disk centre.
+  const originX=bestX,originY=bestY;
+  const excess=(x:number,y:number)=>support.reduce((sum,g)=>sum+Math.max(0,Math.hypot(g.nx+g.foot.x-x,g.ny+g.foot.y-y)-g.reach)**2,0);
+  let lo=0,hi=1;
+  for(let n=0;n<20;n++){
+   const t=(lo+hi)*.5;
+   if(excess(mix(originX,wantedX,t),mix(originY,wantedY,t))<=score+1e-14)lo=t;else hi=t;
+  }
+  bestX=mix(originX,wantedX,lo);bestY=mix(originY,wantedY,lo);
  }
  hipX=bestX;const hipY=bestY;
  const targets=geometry.map(g=>{
@@ -148,11 +158,31 @@ export function upperBodyLean(x:number,y:number,blend:number,running:number,draw
  const direction=clamp(x,-1,1),depth=clamp(y,-1,1);
  return clamp(direction*weight*(.035+.025*run)+depth*direction*weight*.012-draw*(heavy?.045:.027)+drive*(heavy?.085:.055)+(guard?.018:0),-.12,.12);
 }
-export function pivotOffset(p:Point,angle:number){
+export function pivotOffset(p:Point,angle:number,width=1){
  const c=Math.cos(angle),s=Math.sin(angle);
- return {x:p.x-(p.x*c-p.y*s),y:p.y-(p.x*s+p.y*c)};
+ return {x:p.x-(p.x*width*c-p.y*s),y:p.y-(p.x*width*s+p.y*c)};
 }
-export function pivotPoint(point:Point,pivot:Point,angle:number){
- const c=Math.cos(angle),s=Math.sin(angle),x=point.x-pivot.x,y=point.y-pivot.y;
+export function pivotPoint(point:Point,pivot:Point,angle:number,width=1){
+ const c=Math.cos(angle),s=Math.sin(angle),x=(point.x-pivot.x)*width,y=point.y-pivot.y;
  return {x:pivot.x+x*c-y*s,y:pivot.y+x*s+y*c};
+}
+
+/** Directional pose in the projected sprite plane, not a new facing texture. */
+export function directionalMotion(x:number,y:number,blend:number,running:number){
+ const strength=clamp(blend,0,1),run=clamp(running,0,1);
+ const magnitude=Math.hypot(x,y),normal=Math.max(1,magnitude);
+ const side=x/normal,depth=y/normal;
+ const forward=Math.max(0,depth),back=Math.max(0,-depth);
+ return {
+  width:1-strength*(.05*Math.abs(side)+.025*back),
+  hipDrop:strength*(.8*forward+1.2*back),
+  armDepth:strength*(1+run)*depth,
+  lean:strength*side*(.012+.012*run),
+ };
+}
+
+/** Smooth dodge translation and a distinct, bounded visual pose. */
+export function dodgeMotion(progress:number){
+ const t=clamp(progress,0,1),pulse=Math.sin(Math.PI*t)**2;
+ return {travel:t*t*(3-2*t),crouch:pulse,lean:pulse*.07,tuck:pulse*3.5,brace:pulse*4};
 }
