@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
 import {attackHands,groundedGait,GAIT_LENGTH,solveLimb,strikeMotion,type Joint} from './hero-kinematics.ts';
-import {FootPlacement,fitContacts,attackWeight,upperBodyLean,pivotOffset,pivotPoint,type FootPose,type Point} from './foot-placement.ts';
+import {FootPlacement,fitContacts,attackWeight,upperBodyLean,pivotOffset,pivotPoint,directionalMotion,dodgeMotion,type FootPose,type Point} from './foot-placement.ts';
 import type {MotionClass,MotionWeapon} from './character-motion.ts';
 import {heroModels,type Limb} from './hero-model.ts';
 
@@ -122,28 +122,40 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
  body.add(upper);
  upper.add(core);
  for(const limb of arms){if(limb.upper)upper.add(limb.upper);if(limb.lower)upper.add(limb.lower);}
- let pivot:Point={x:0,y:0},angle=0;
+ let pivot:Point={x:0,y:0},angle=0,projectionWidth=1,directionalLean=0,dodgeActive=false;
  let directionX=0,directionY=0,walkBlend=0,runBlend=0;
  const tilt=(value:number)=>{
   angle=value;
   pivot={x:hipX+screenX((model.legs[0].start[0]+model.legs[1].start[0])/2),
    y:hipY+screenY((model.legs[0].start[1]+model.legs[1].start[1])/2)};
-  const offset=pivotOffset(pivot,angle);
-  upper.setPosition(offset.x,offset.y).setRotation(angle);
+  const offset=pivotOffset(pivot,angle,projectionWidth);
+  upper.setPosition(offset.x,offset.y).setRotation(angle).setScale(projectionWidth,1);
  };
  let grip=move(arms[1],0,0);
  for(const limb of [...legs,arms[0]])move(limb,0,0);
  return {
-  walk(distance:number,blend:number,running:number,x:number,y:number,worldScale=1,contact?:{root:Point;dt:number;enabled:boolean;crouch?:number}){
+  walk(distance:number,blend:number,running:number,x:number,y:number,worldScale=1,contact?:{root:Point;dt:number;enabled:boolean;crouch?:number;dodge?:{progress:number;x:number;y:number}}){
    directionX=x;directionY=y;walkBlend=blend;runBlend=running;
+   const directional=directionalMotion(x,y,blend,running);
+   projectionWidth=directional.width;
+   directionalLean=directional.lean;
+   const dash=contact?.dodge;
+   dodgeActive=!!dash;
+   const dodging=dash?dodgeMotion(dash.progress):undefined;
    if(contact){
     feet=contacts.sample(contact.root,contact.dt,body.scaleX,worldScale,contact.enabled);
     preferredX=x*blend*(1+running);
-    preferredY=blend*(2.5+running)+((contact.crouch??0)*4);
+    preferredY=blend*(2.5+running)+directional.hipDrop+((contact.crouch??0)*4);
+    if(dash&&dodging){
+     const dx=dash.x,dy=dash.y;
+     preferredX=dx*dodging.crouch*2;
+     preferredY=dodging.crouch*6;
+     feet=feet.map((f,i)=>({...f,planted:false,x:dx*dodging.tuck*(i===0?-1:1),y:dy*dodging.tuck*(i===0?-1:1)-dodging.tuck,lift:dodging.tuck}));
+    }
     applyContacts();
     const swing=Math.max(-6,Math.min(6,(feet[1].x-feet[0].x)*.13));
     armSwingX=swing*blend;
-    armSwingY=Math.max(-3,Math.min(3,(feet[1].y-feet[0].y)*.10))*blend;
+    armSwingY=Math.max(-3,Math.min(3,(feet[1].y-feet[0].y)*.10))*blend+directional.armDepth*.5;
    }else{
     contacts.reset();feet=undefined;
     const cycle=distance/GAIT_LENGTH*Math.PI*2;
@@ -157,12 +169,17 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
     });
     armSwingX=pose.armX;armSwingY=pose.armY;
    }
-   move(arms[0],hipX+armSwingX,hipY+armSwingY);
-   grip=move(arms[1],hipX-armSwingX,hipY-armSwingY);
-   tilt(upperBodyLean(directionX,directionY,walkBlend,runBlend));
+   if(dash&&dodging){
+    move(arms[0],hipX-dash.x*dodging.brace,hipY-dodging.brace);
+    grip=move(arms[1],hipX+dash.x*dodging.brace,hipY-dodging.brace);
+   }else{
+    move(arms[0],hipX+armSwingX,hipY+armSwingY);
+    grip=move(arms[1],hipX-armSwingX,hipY-armSwingY);
+   }
+   tilt(upperBodyLean(directionX,directionY,walkBlend,runBlend)+directionalLean+(dash&&dodging?dash.x*dodging.lean:0));
   },
   attack(weapon:MotionWeapon,age:number,skill:boolean,guard:boolean,vertical:number,reduced:boolean){
-   if(reduced||!(age>=0&&age<430||guard))return;
+   if(reduced||dodgeActive||!(age>=0&&age<430||guard))return;
    const ranged=weapon==='bow'||weapon==='crossbow',heavy=weapon==='staff'||weapon==='greatsword';
    const strike=strikeMotion(age,skill,ranged,heavy);
    const weight=attackWeight(strike.draw,strike.drive,guard,heavy,ranged);
@@ -171,8 +188,8 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
    const residual=guard?.25:1-.7*Math.sin(Math.PI*age/430)**2;
    grip=move(arms[1],hipX+right.x-armSwingX*residual,hipY+right.y-armSwingY*residual);
    move(arms[0],hipX+left.x+armSwingX*residual,hipY+left.y+armSwingY*residual);
-   tilt(upperBodyLean(directionX,directionY,walkBlend,runBlend,strike.draw,strike.drive,guard,heavy));
+   tilt(upperBodyLean(directionX,directionY,walkBlend,runBlend,strike.draw,strike.drive,guard,heavy)+directionalLean);
   },
-  grip(){return pivotPoint(grip,pivot,angle);},
+  grip(){return pivotPoint(grip,pivot,angle,projectionWidth);},
  };
 }
