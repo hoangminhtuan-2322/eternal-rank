@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import {stableFacing} from './foot-placement.ts';
 import {PacedGame} from './paced-game.ts';
 import {arenaPlayerPose} from './arena-presentation.ts';
 import {bossById,type BossId} from '../../../packages/content/src/bosses.ts';
@@ -534,15 +535,20 @@ class SpatialScene extends Phaser.Scene{
   this.heading.x=smoothMotion(this.heading.x,(p.x-px)/travel,frame,40);
   this.heading.y=smoothMotion(this.heading.y,(p.y-py)/travel,frame,40);
  }
- const busyPose=!!this.effect&&time-this.effectAt<430;
- if(this.motion<.22||busyPose||s.guardUntil>s.now){
-  this.hero.body.scaleX=(busyPose?Math.cos(this.aim):e.x-p.x)<0?-1:1;
- }else if(Math.abs(this.heading.x)>.22){
-  this.hero.body.scaleX=Math.sign(this.heading.x);
+ const pendingStrike=snapshotChanged?s.events.filter(event=>event.id>this.shown&&(event.kind==='attack'||event.kind==='skill')).at(-1):undefined;
+ const busyPose=!!pendingStrike||!!this.effect&&time-this.effectAt<430;
+ if(pendingStrike&&pendingStrike.tx!==undefined&&pendingStrike.ty!==undefined){
+  this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,pendingStrike.tx-pendingStrike.x,pendingStrike.ty-pendingStrike.y);
+ }else if(busyPose){
+  this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,Math.cos(this.aim),Math.sin(this.aim));
+ }else if(s.guardUntil>s.now){
+  this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,e.x-p.x,e.y-p.y);
+ }else if(this.motion>.22){
+  this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,this.heading.x,this.heading.y);
  }
  const walking=walkPose(s.kind,this.gait,this.motion,time,this.opt.reduced);
  const walkingBlend=this.opt.reduced?0:this.motion;
- this.hero.rig?.walk(this.gait,walkingBlend,0,this.heading.x*this.hero.body.scaleX,this.heading.y,p.scaleX);
+ this.hero.rig?.walk(this.gait,walkingBlend,0,this.heading.x*this.hero.body.scaleX,this.heading.y,p.scaleX,{root:{x:p.x,y:p.y},dt:frame,enabled:!this.opt.reduced&&!roomChanged&&s.outcome==='active'&&!(dash&&time-dash.at<DODGE_POSE_MS+frame),crouch:!this.opt.reduced&&dash?Math.max(0,1-(time-dash.at)/DODGE_POSE_MS):0});
  this.hero.setStride(walking.stride);
  this.hero.body.y=this.hero.rig?0:walking.bob;
  const dungeon=s.dungeon?.room===3?s.dungeon:undefined;
@@ -568,7 +574,6 @@ class SpatialScene extends Phaser.Scene{
    this.effect=event;this.effectAt=time;
    if(event.tx!==undefined&&event.ty!==undefined){
     this.aim=Math.atan2(event.ty-event.y,event.tx-event.x);
-    this.hero.body.scaleX=Math.cos(this.aim)<0?-1:1;
    }
   }
   if(event.kind==='hit'||event.kind==='enemy_hit'||event.kind==='phase'||event.kind==='guard'){
