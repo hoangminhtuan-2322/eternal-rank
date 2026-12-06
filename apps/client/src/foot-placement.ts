@@ -1,6 +1,6 @@
 export type Point={x:number;y:number};
 export type FootPose=Point&{lift:number;planted:boolean};
-type Foot={at:Point;from:Point;goal:Point;age:number;duration:number;lift:number;peak:number};
+type Foot={anchorId:number;at:Point;from:Point;goal:Point;age:number;duration:number;lift:number;peak:number};
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
 const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -12,9 +12,11 @@ export class FootPlacement{
  private root:Point|undefined;
  private facing=1;
  private next=0;
+ private serial=0;
  private started=false;
  private readonly neutral:readonly Point[];
  constructor(neutral:readonly Point[]){this.neutral=neutral;}
+ anchorIds(){return this.feet.map(f=>f.anchorId);}
  reset(){this.feet=[];this.root=undefined;this.next=0;this.started=false;}
  sample(root:Point,delta:number,facing:number,scale:number,enabled=true):FootPose[]{
   if(!Number.isFinite(root.x)||!Number.isFinite(root.y)||!Number.isFinite(delta)||!Number.isFinite(scale)||scale<=0){this.reset();return this.neutral.map(()=>({x:0,y:0,lift:0,planted:true}));}
@@ -28,7 +30,7 @@ export class FootPlacement{
   const sign=facing<0?-1:1;
   const rest=this.neutral.map(p=>({x:root.x+p.x*scale*sign,y:root.y+p.y*scale}));
   if(!enabled||!this.root||distance(root,this.root)>45||!this.feet.length){
-   this.feet=rest.map(p=>({at:{...p},from:{...p},goal:{...p},age:0,duration:0,lift:0,peak:0}));
+   this.feet=rest.map(p=>({anchorId:++this.serial,at:{...p},from:{...p},goal:{...p},age:0,duration:0,lift:0,peak:0}));
    this.root={...root};this.facing=sign;this.next=0;this.started=false;
    return this.feet.map(()=>({x:0,y:0,lift:0,planted:true}));
   }
@@ -67,7 +69,7 @@ export class FootPlacement{
    if(errors[i]<threshold&&errors[1-i]>threshold)i=1-i;
    if(errors[i]>threshold){
     const f=this.feet[i];
-    f.from={...f.at};f.age=0;f.peak=moving?5:3;
+    f.anchorId=++this.serial;f.from={...f.at};f.age=0;f.peak=moving?5:3;
     f.duration=moving?clamp(span/Math.max(speed,1)*1000,55,165):135;
     if(moving&&!this.started)f.duration=Math.max(35,Math.min(65,f.duration*.65));
     if(moving)this.started=true;
