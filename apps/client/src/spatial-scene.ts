@@ -554,11 +554,6 @@ class SpatialScene extends Phaser.Scene{
  }else if(this.motion>.22){
   this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,this.heading.x,this.heading.y);
  }
- const walking=walkPose(s.kind,this.gait,this.motion,time,this.opt.reduced);
- const walkingBlend=this.opt.reduced?0:this.motion;
- this.hero.rig?.walk(this.gait,walkingBlend,0,this.heading.x*this.hero.body.scaleX,this.heading.y,p.scaleX,{root:{x:p.x,y:p.y},dt:frame,enabled:!this.opt.reduced&&!roomChanged&&s.outcome==='active'&&!(dash&&time-dash.at<DODGE_POSE_MS+frame),dodge:activeDash?{progress:(time-activeDash.at)/DODGE_POSE_MS,x:dashX*this.hero.body.scaleX/dashLength,y:dashY/dashLength}:undefined});
- this.hero.setStride(walking.stride);
- this.hero.body.y=this.hero.rig?0:walking.bob;
  const dungeon=s.dungeon?.room===3?s.dungeon:undefined;
  if(dungeon){
   const pose=bossFrame(dungeon.id,dungeon.phase,s.enemyHp,s.outcome==='active',!!this.opt.low,this.opt.reduced,time,time-this.phaseAt,time-this.foeHitAt);
@@ -619,19 +614,6 @@ class SpatialScene extends Phaser.Scene{
  const age=time-this.effectAt,active=this.effect&&age<430,angle=active?this.aim:Math.atan2(e.y-p.y,e.x-p.x);
  // Animate the upper body only. Root, target, camera, and hazard geometry are untouched.
  const guard=s.outcome==='active'&&s.guardUntil>s.now;
- const motionPose=characterPose(s.kind,s.weapon,active?age:430,this.effect?.kind==='skill',guard,time-this.heroHitAt,this.opt.reduced);
- const pose=motionPose.lean,swing=motionPose.swing;
- this.hero.rig?.attack(s.weapon,active?age:430,this.effect?.kind==='skill',guard,Math.sin(angle),this.opt.reduced);
- // Painted rigs animate their hands independently; don't drag their planted boots through the ground.
- if(this.hero.rig){
-  this.hero.body.x=0;
-  this.hero.body.y=0;
-  this.hero.body.rotation=0;
- }else{
-  this.hero.body.x=Math.cos(angle)*pose*4;
-  this.hero.body.y-=motionPose.lift;
-  this.hero.body.rotation=pose*.055*Math.cos(angle);
- }
  if(this.hero.crest){
   const crest=crestPose(age,!!this.effect&&this.effect.kind==='skill',guard,s.outcome==='active',!!this.opt.low,this.opt.reduced);
   this.hero.crest.setVisible(crest.alpha>0).setAlpha(crest.alpha).setScale(crest.scale);
@@ -639,14 +621,34 @@ class SpatialScene extends Phaser.Scene{
  const fade=(at:number)=>this.opt.reduced?0:Math.max(0,1-(time-at)/160)**2;
  this.hero.body.setAlpha(1-.20*fade(this.heroHitAt));
  e.setAlpha(s.enemyHp?1-.22*fade(this.foeHitAt):.3);
- const hand=this.hero.rig?.grip();
- if(hand){
-  const point=this.hero.body.getWorldTransformMatrix().transformPoint(hand.x,hand.y);
-  this.weapon.setPosition(point.x,point.y).setRotation(angle+swing);
- }else{
-  this.weapon.setPosition(p.x+Math.cos(angle)*motionPose.reach,p.y-motionPose.height+Math.sin(angle)*(8+pose*3)).setRotation(angle+swing);
- }
  const atlasShown=this.directional?.update({dx:activeDash?dashX:active?Math.cos(angle):p.x-px,dy:activeDash?dashY:active?Math.sin(angle):p.y-py,travel,running:false,scale:p.scaleX,reduced:this.opt.reduced,reset:roomChanged||s.outcome!=='active',allowed:s.weapon===classWeapon[s.kind]&&!(active&&this.effect?.kind==='skill'),guard,attack:active?age/430:undefined,dodge:activeDash?(time-activeDash.at)/DODGE_POSE_MS:undefined})??false;
+ if(!atlasShown){
+  const walking=walkPose(s.kind,this.gait,this.motion,time,this.opt.reduced);
+  const walkingBlend=this.opt.reduced?0:this.motion;
+  this.hero.rig?.walk(this.gait,walkingBlend,0,this.heading.x*this.hero.body.scaleX,this.heading.y,p.scaleX,{root:{x:p.x,y:p.y},dt:frame,enabled:!this.opt.reduced&&!roomChanged&&s.outcome==='active'&&!(dash&&time-dash.at<DODGE_POSE_MS+frame),dodge:activeDash?{progress:(time-activeDash.at)/DODGE_POSE_MS,x:dashX*this.hero.body.scaleX/dashLength,y:dashY/dashLength}:undefined});
+  this.hero.setStride(walking.stride);
+  this.hero.body.y=this.hero.rig?0:walking.bob;
+  const motionPose=characterPose(s.kind,s.weapon,active?age:430,this.effect?.kind==='skill',guard,time-this.heroHitAt,this.opt.reduced);
+  const pose=motionPose.lean,swing=motionPose.swing;
+  this.hero.rig?.attack(s.weapon,active?age:430,this.effect?.kind==='skill',guard,Math.sin(angle),this.opt.reduced);
+  // Painted rigs animate their hands independently; don't drag their planted boots through the ground.
+  if(this.hero.rig){
+   this.hero.body.x=0;
+   this.hero.body.y=0;
+   this.hero.body.rotation=0;
+  }else{
+   this.hero.body.x=Math.cos(angle)*pose*4;
+   this.hero.body.y-=motionPose.lift;
+   this.hero.body.rotation=pose*.055*Math.cos(angle);
+  }
+  const hand=this.hero.rig?.grip();
+  if(hand){
+   const point=this.hero.body.getWorldTransformMatrix().transformPoint(hand.x,hand.y);
+   this.weapon.setPosition(point.x,point.y).setRotation(angle+swing);
+  }else{
+   this.weapon.setPosition(p.x+Math.cos(angle)*motionPose.reach,p.y-motionPose.height+Math.sin(angle)*(8+pose*3)).setRotation(angle+swing);
+  }
+ }
  if(this.directional)this.weapon.setVisible(!atlasShown);
  this.fx.clear();
  const z=s.outcome==='active'?s.dungeon?.hazard:undefined;
