@@ -609,9 +609,16 @@ class SpatialScene extends Phaser.Scene{
  const motionPose=characterPose(s.kind,s.weapon,active?age:430,this.effect?.kind==='skill',guard,time-this.heroHitAt,this.opt.reduced);
  const pose=motionPose.lean,swing=motionPose.swing;
  this.hero.rig?.attack(s.weapon,active?age:430,this.effect?.kind==='skill',guard,Math.sin(angle),this.opt.reduced);
- this.hero.body.x=Math.cos(angle)*pose*4;
- this.hero.body.y-=motionPose.lift;
- this.hero.body.rotation=pose*.055*Math.cos(angle);
+ // Painted rigs animate their hands independently; don't drag their planted boots through the ground.
+ if(this.hero.rig){
+  this.hero.body.x=0;
+  this.hero.body.y=0;
+  this.hero.body.rotation=0;
+ }else{
+  this.hero.body.x=Math.cos(angle)*pose*4;
+  this.hero.body.y-=motionPose.lift;
+  this.hero.body.rotation=pose*.055*Math.cos(angle);
+ }
  if(this.hero.crest){
   const crest=crestPose(age,!!this.effect&&this.effect.kind==='skill',guard,s.outcome==='active',!!this.opt.low,this.opt.reduced);
   this.hero.crest.setVisible(crest.alpha>0).setAlpha(crest.alpha).setScale(crest.scale);
