@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {FootPlacement,fitContacts,stableFacing,attackWeight,upperBodyLean,pivotPoint,pivotOffset,type Point} from '../apps/client/src/foot-placement.ts';
+import {FootPlacement,fitContacts,stableFacing,attackWeight,upperBodyLean,pivotPoint,pivotOffset,directionalMotion,dodgeMotion,type Point} from '../apps/client/src/foot-placement.ts';
 import {heroModels} from '../apps/client/src/hero-model.ts';
 const spriteScale=106/384;
 const centers={berserker:85,ranger:67,elementalist:84} as const;
@@ -26,9 +26,10 @@ test('contact anchors survive 8 headings, 90 degree turns, stopping and 30/60/12
     for(let k=0;k<2;k++){
      const f=feet[k],p=fit.targets[k];
      assert.ok([p.x,p.y,p.lift,fit.hipY].every(Number.isFinite));
-     if(previous&&face===prevFace&&world[k].planted&&previous[k].planted)assert.ok(Math.hypot(world[k].x-previous[k].x,world[k].y-previous[k].y)<1e-6);
+     const old=previous?.[face===prevFace?k:1-k];
+     if(old&&world[k].planted&&old.planted)assert.ok(Math.hypot(world[k].x-old.x,world[k].y-old.y)<1e-6);
      // Bound visible IK correction separately from ideal contact drift.
-     if(f.planted)assert.ok(Math.hypot(f.x-p.x,f.y-p.y)*scale<3);
+     if(f.planted)assert.ok(Math.hypot(f.x-p.x,f.y-p.y)*scale<1e-6);
     }
     if(i===fps*5-1)assert.ok(feet.every(f=>f.planted&&Math.hypot(f.x,f.y)<2.3));
     previous=world;prevFace=face;
@@ -85,12 +86,13 @@ test('rapid reversal, repeated acceleration and attack stay within bounded stanc
     root={x:root.x+dx,y:root.y+dy};face=stableFacing(face,dx,dy);
     const feet=gait.sample(root,1000/fps,face,scale),run=v===262?1:0;
     const w=attackWeight(Math.max(0,Math.sin(i/fps*13)),Math.max(0,Math.cos(i/fps*13)),false,true,false);
-    const pose=fitContacts(legs,feet,spriteScale,(v?Math.cos(angle)*face*(1+run):0)+w.x,(v?2.5+run:0)+w.y);
+    const directional=directionalMotion(Math.cos(angle)*face,Math.sin(angle),v?1:0,run);
+    const pose=fitContacts(legs,feet,spriteScale,(v?Math.cos(angle)*face*(1+run):0)+w.x,(v?2.5+run:0)+w.y+directional.hipDrop);
     assert.ok(feet.some(f=>f.planted));
     feet.forEach((f,k)=>{
      const p=pose.targets[k];
      assert.ok([p.x,p.y,p.lift,pose.hipY].every(Number.isFinite));
-     if(f.planted)assert.ok(Math.hypot(f.x-p.x,f.y-p.y)*scale<2);
+     if(f.planted)assert.ok(Math.hypot(f.x-p.x,f.y-p.y)*scale<1e-6);
     });
    }
   }
@@ -106,4 +108,31 @@ test('upper pivot keeps pelvis fixed and preserves transformed weapon-grip lengt
   assert.ok(Math.hypot(q.x-(offset.x+point.x*Math.cos(a)-point.y*Math.sin(a)),q.y-(offset.y+point.x*Math.sin(a)+point.y*Math.cos(a)))<1e-9);
  }
  assert.equal(upperBodyLean(0,0,0,0),0);
+});
+
+test('directional projection preserves pivot and matches rendered grip in eight headings',()=>{
+ for(let i=0;i<8;i++)for(const run of [0,1])for(const blend of [0,.5,1]){
+  const x=Math.cos(i*Math.PI/4),y=Math.sin(i*Math.PI/4);
+  const pose=directionalMotion(x,y,blend,run),a=pose.lean;
+  assert.ok(pose.width>=.94&&pose.width<=1);
+  const pivot={x:3,y:-48},point={x:17,y:-67};
+  const q=pivotPoint(point,pivot,a,pose.width),offset=pivotOffset(pivot,a,pose.width),fixed=pivotPoint(pivot,pivot,a,pose.width);
+  assert.ok(Math.hypot(fixed.x-pivot.x,fixed.y-pivot.y)<1e-9);
+  assert.ok(Math.hypot(q.x-(offset.x+point.x*pose.width*Math.cos(a)-point.y*Math.sin(a)),q.y-(offset.y+point.x*pose.width*Math.sin(a)+point.y*Math.cos(a)))<1e-9);
+  if(blend===0)assert.equal(pose.width,1);
+ }
+});
+test('dodge acceleration and recovery are bounded and preserve endpoints',()=>{
+ assert.equal(dodgeMotion(0).travel,0);
+ assert.equal(dodgeMotion(1).travel,1);
+ assert.ok(dodgeMotion(0).crouch<1e-9&&dodgeMotion(1).crouch<1e-9);
+ assert.equal(dodgeMotion(.5).crouch,1);
+ let previous=0;
+ for(let i=0;i<=1000;i++){
+  const p=dodgeMotion(i/1000);
+  assert.ok(p.travel>=previous&&p.travel<=1);
+  assert.ok(p.tuck>=0&&p.tuck<=3.5&&p.brace<=4);
+  previous=p.travel;
+ }
+ assert.ok(dodgeMotion(.001).travel<.00001&&1-dodgeMotion(.999).travel<.00001);
 });
