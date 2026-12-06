@@ -69,6 +69,7 @@ test('real atlas: all eight headings, three classes, sprint and Canvas/WebGL fal
   await match(canvas,'idle',heading);
  }
  // A real staggered release followed by continued movement must commit the cardinal direction.
+ await page.getByRole('button',{name:'Về điểm xuất phát'}).click();canvas=await ready(page);
  await stage.focus();await page.keyboard.down('w');await page.keyboard.down('d');
  try{await match(canvas,'walk','NE');await page.keyboard.up('w');await match(canvas,'walk','E');}finally{await page.keyboard.up('w');await page.keyboard.up('d');}
  await match(canvas,'idle','E');
@@ -89,6 +90,36 @@ test('real atlas: all eight headings, three classes, sprint and Canvas/WebGL fal
  await page.reload();canvas=await controls(page,'high','60');
  await expect(canvas).toHaveAttribute('data-er-atlas-frame','fallback');
  expect(errors).toEqual([]);
+});
+test('painted eight-way intent and planted boot displacement',async({page},info)=>{
+ await page.goto('/?er-v9-art=painted');
+ const canvas=await controls(page,'low','30');
+ await expect(canvas).toHaveAttribute('data-er-atlas-frame','painted|S/idle');
+ const stage=page.getByRole('region',{name:'Khu vực điều khiển nhân vật',exact:true});
+ const dirs=[['S','s'],['SE','s','d'],['E','d'],['NE','w','d'],['N','w'],['NW','w','a'],['W','a'],['SW','s','a']];
+ for(const [heading,...keys] of dirs){
+  await stage.focus();for(const key of keys)await page.keyboard.down(key);
+  try{await expect(canvas).toHaveAttribute('data-er-atlas-frame','painted|'+heading+'/walk',{timeout:5000});}
+  finally{
+   if(keys.length===2)await page.evaluate(keys=>{for(const key of keys)window.dispatchEvent(new KeyboardEvent('keyup',{key,code:'Key'+key.toUpperCase(),bubbles:true}));},keys);
+   for(const key of keys)await page.keyboard.up(key);
+  }
+  await expect(canvas).toHaveAttribute('data-er-atlas-frame','painted|'+heading+'/idle',{timeout:5000});
+ }
+ await stage.focus();await page.keyboard.down('a');
+ try{
+  await expect(canvas).toHaveAttribute('data-er-atlas-frame','painted|W/walk');
+  const first=JSON.parse((await canvas.getAttribute('data-er-foot-metrics'))||'{}').samples||0;
+  await expect.poll(async()=>JSON.parse((await canvas.getAttribute('data-er-foot-metrics'))||'{}').samples||0,{timeout:5000}).toBeGreaterThanOrEqual(first+15);
+ }finally{await page.keyboard.up('a');}
+ await expect(canvas).toHaveAttribute('data-er-atlas-frame','painted|W/idle');
+ const m=JSON.parse((await canvas.getAttribute('data-er-foot-metrics'))||'{}');
+ console.log('ER_V9_FOOT '+JSON.stringify(m));
+ expect(m.samples).toBeGreaterThanOrEqual(15);
+ expect(Number.isFinite(m.max)&&Number.isFinite(m.mean)).toBe(true);
+ // Provisional world-pixel budget, not a visual realism verdict.
+ expect(m.max).toBeLessThanOrEqual(3);
+ await canvas.screenshot({path:info.outputPath('painted-directional.png')});
 });
 test('real arena atlas: server movement, dodge, attack and unsupported skill fallback',async({page},info)=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
