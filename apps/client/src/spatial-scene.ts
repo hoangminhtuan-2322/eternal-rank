@@ -535,9 +535,14 @@ class SpatialScene extends Phaser.Scene{
   this.heading.x=smoothMotion(this.heading.x,(p.x-px)/travel,frame,40);
   this.heading.y=smoothMotion(this.heading.y,(p.y-py)/travel,frame,40);
  }
+ const activeDash=!this.opt.reduced&&dash&&time-dash.at<DODGE_POSE_MS?dash:undefined;
+ const dashX=activeDash?activeDash.event.tx!-activeDash.x:0,dashY=activeDash?activeDash.event.ty!-activeDash.y:0;
+ const dashLength=Math.max(1,Math.hypot(dashX,dashY));
  const pendingStrike=snapshotChanged?s.events.filter(event=>event.id>this.shown&&(event.kind==='attack'||event.kind==='skill')).at(-1):undefined;
  const busyPose=!!pendingStrike||!!this.effect&&time-this.effectAt<430;
- if(pendingStrike&&pendingStrike.tx!==undefined&&pendingStrike.ty!==undefined){
+ if(activeDash){
+  this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,dashX,dashY);
+ }else if(pendingStrike&&pendingStrike.tx!==undefined&&pendingStrike.ty!==undefined){
   this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,pendingStrike.tx-pendingStrike.x,pendingStrike.ty-pendingStrike.y);
  }else if(busyPose){
   this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,Math.cos(this.aim),Math.sin(this.aim));
@@ -548,7 +553,7 @@ class SpatialScene extends Phaser.Scene{
  }
  const walking=walkPose(s.kind,this.gait,this.motion,time,this.opt.reduced);
  const walkingBlend=this.opt.reduced?0:this.motion;
- this.hero.rig?.walk(this.gait,walkingBlend,0,this.heading.x*this.hero.body.scaleX,this.heading.y,p.scaleX,{root:{x:p.x,y:p.y},dt:frame,enabled:!this.opt.reduced&&!roomChanged&&s.outcome==='active'&&!(dash&&time-dash.at<DODGE_POSE_MS+frame),dodge:!this.opt.reduced&&dash&&time-dash.at<DODGE_POSE_MS?{progress:(time-dash.at)/DODGE_POSE_MS,x:(dash.event.tx!-dash.x)*this.hero.body.scaleX/Math.max(1,Math.hypot(dash.event.tx!-dash.x,dash.event.ty!-dash.y)),y:(dash.event.ty!-dash.y)/Math.max(1,Math.hypot(dash.event.tx!-dash.x,dash.event.ty!-dash.y))}:undefined});
+ this.hero.rig?.walk(this.gait,walkingBlend,0,this.heading.x*this.hero.body.scaleX,this.heading.y,p.scaleX,{root:{x:p.x,y:p.y},dt:frame,enabled:!this.opt.reduced&&!roomChanged&&s.outcome==='active'&&!(dash&&time-dash.at<DODGE_POSE_MS+frame),dodge:activeDash?{progress:(time-activeDash.at)/DODGE_POSE_MS,x:dashX*this.hero.body.scaleX/dashLength,y:dashY/dashLength}:undefined});
  this.hero.setStride(walking.stride);
  this.hero.body.y=this.hero.rig?0:walking.bob;
  const dungeon=s.dungeon?.room===3?s.dungeon:undefined;
