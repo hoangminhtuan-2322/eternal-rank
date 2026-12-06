@@ -8,12 +8,13 @@ export const explorationActions:readonly Action[]=['idle','walk','run'];
 export const arenaActions:readonly Action[]=['idle','walk','attack','dodge'];
 type Index=Map<Action,ReadonlyMap<string,Selection>>;
 const prepared=new WeakMap<Phaser.Scene,Index>();
-type HeroView={root:Phaser.GameObjects.Container;body:Phaser.GameObjects.Container;shadow:Phaser.GameObjects.Ellipse;rig?:{resetContacts():void}};
+type HeroView={root:Phaser.GameObjects.Container;body:Phaser.GameObjects.Container;shadow:Phaser.GameObjects.Ellipse;rig?:{resetContacts():void;contactSnapshot():{epoch:number;feet:{planted:boolean;point:{x:number;y:number}}[]}|undefined}};
 function enabled(){return typeof location!=='undefined'&&localDirectionalEnabled(import.meta.env.VITE_ER_DIRECTIONAL_ATLAS,location.hostname);}
+export function paintedDirectionalEnabled(){return enabled()&&new URLSearchParams(location.search).get('er-v9-art')==='painted';}
 
 /** Only a local explicit build can request these prototype assets. */
 export function preloadDirectionalAtlas(scene:Phaser.Scene,kind:Hero,actions:readonly Action[],reduced:boolean){
- if(!enabled()||reduced)return;
+ if(!enabled()||reduced||paintedDirectionalEnabled())return;
  const index:Index=new Map();
  prepared.set(scene,index);
  const queue=(manifest:Manifest)=>{
@@ -62,6 +63,9 @@ export function createDirectionalView(scene:Phaser.Scene,hero:HeroView){
  if(!enabled())return undefined;
  const index=prepared.get(scene)??new Map<Action,ReadonlyMap<string,Selection>>();
  const playback=new DirectionalPlayback();
+ const painted=paintedDirectionalEnabled();
+ let previousContact:ReturnType<NonNullable<HeroView['rig']>['contactSnapshot']>;
+ let contactSamples=0,slipMax=0,slipSum=0;
  let image:Phaser.GameObjects.Image|undefined;
  let shown=false;
  // Local acceptance telemetry: actual game POST_RENDER events, not rAF.
@@ -70,6 +74,14 @@ export function createDirectionalView(scene:Phaser.Scene,hero:HeroView){
  const observe=()=>{
   if(!canvas)return;
   if(canvas.dataset.erAtlasFrame!==rendered)canvas.dataset.erAtlasFrame=rendered;
+  if(painted){
+   const current=hero.rig?.contactSnapshot();
+   if(current&&previousContact&&current.epoch===previousContact.epoch&&!document.hidden&&scene.cameras.main.visible){
+    current.feet.forEach((f,i)=>{const p=previousContact!.feet[i];if(f.planted&&p?.planted){const slip=Math.hypot(f.point.x-p.point.x,f.point.y-p.point.y);if(Number.isFinite(slip)){contactSamples++;slipSum+=slip;slipMax=Math.max(slipMax,slip);}}});
+   }
+   previousContact=document.hidden||!scene.cameras.main.visible?undefined:current;
+   canvas.dataset.erFootMetrics=JSON.stringify({samples:contactSamples,max:slipMax,mean:contactSamples?slipSum/contactSamples:0});
+  }
   const now=performance.now();
   if(document.hidden||!scene.cameras.main.visible){last=0;start=0;intervals=[];return;}
   if(last)intervals.push(now-last);
@@ -89,7 +101,7 @@ export function createDirectionalView(scene:Phaser.Scene,hero:HeroView){
    scene.game.events.off('postrender',observe);
    scene.events.off('shutdown',dispose);
    scene.events.off('destroy',dispose);
-   delete canvas.dataset.erAtlasFrame;delete canvas.dataset.erAtlasMetrics;
+   delete canvas.dataset.erAtlasFrame;delete canvas.dataset.erAtlasMetrics;delete canvas.dataset.erFootMetrics;
   };
   scene.events.once('shutdown',dispose);scene.events.once('destroy',dispose);
  }
@@ -98,7 +110,9 @@ export function createDirectionalView(scene:Phaser.Scene,hero:HeroView){
   rendered='fallback';return false;
  };
  return {update(input:DirectionalInput){
-  const selection=resolveDirectional(index,playback.sample(input));
+  const pose=playback.sample(input);
+  if(painted){fallback();if(pose&&hero.rig)rendered='painted|'+pose.heading+'/'+pose.action;return false;}
+  const selection=resolveDirectional(index,pose);
   if(!selection||!scene.textures.exists(selection.texture))return fallback();
   const texture=scene.textures.get(selection.texture);
   if(!texture.has(selection.frame))return fallback();
