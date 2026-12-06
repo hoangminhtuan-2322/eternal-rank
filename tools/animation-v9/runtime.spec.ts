@@ -49,7 +49,6 @@ for(const [quality,fps,renderer] of [['high','60','webgl'],['low','30','canvas']
  });
 }
 test.describe('V9 gameplay evidence',()=>{
- test.use({video:{mode:'on',size:{width:960,height:600}}});
 test('real atlas: all eight headings, three classes, sprint and Canvas/WebGL fallback',async({page},info)=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/');let canvas=await controls(page,'high','60');
