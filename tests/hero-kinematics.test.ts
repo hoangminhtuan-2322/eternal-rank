@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {attackHands, footCycle, GAIT_LENGTH, solveLimb, strikeMotion} from '../apps/client/src/hero-kinematics.ts';
+import {attackHands, footCycle, groundedGait, GAIT_LENGTH, solveLimb, strikeMotion} from '../apps/client/src/hero-kinematics.ts';
 import {heroModels} from '../apps/client/src/hero-model.ts';
 
 test('stance foot stays on the ground while the advancing foot lifts', () => {
@@ -52,6 +52,38 @@ test('ground-relative stance does not slide and the swing joins without a veloci
    const after=footCycle(edge+.01,offset,1,running);
    assert.ok(Math.abs(after.advance-before.advance+.02)<1e-5);
    assert.ok(Math.abs(after.lift-before.lift)<1e-5);
+  }
+ }
+});
+
+test('painted gait remains reachable and bounded in all eight directions',()=>{
+ const scale=106/384;
+ for(const {legs} of Object.values(heroModels))
+ for(const worldScale of [.82,1])
+ for(const running of [0,.5,1])
+ for(const blend of [0,.25,.75,1])
+ for(let direction=0;direction<8;direction++){
+  const x=Math.cos(direction*Math.PI/4),y=Math.sin(direction*Math.PI/4);
+  for(let phase=0;phase<=92;phase++){
+   const pose=groundedGait(legs,phase,blend,running,x,y,scale,worldScale);
+   assert.ok(Number.isFinite(pose.hipX)&&pose.hipY>=0&&pose.hipY<=12*blend+1e-8);
+   legs.forEach((leg,i)=>{
+    const target=pose.targets[i];
+    const requested={x:leg.end[0]+(target.x-pose.hipX)/scale,y:leg.end[1]+(target.y-pose.hipY)/scale};
+    const actual=solveLimb(leg.start,leg.joint,leg.end,requested);
+    assert.ok(Math.hypot(actual.tipX-requested.x,actual.tipY-requested.y)<1e-5);
+    if(blend===0)assert.ok(Math.hypot(target.x,target.y)<1e-6);
+   });
+  }
+ }
+});
+test('arm and leg swing are opposed and cyclic pose is continuous',()=>{
+ for(const {legs} of Object.values(heroModels)){
+  const pose=(d:number)=>groundedGait(legs,d,1,0,1,0,106/384);
+  assert.ok(pose(0).targets[0].x>0&&pose(0).armX<0);
+  assert.ok(pose(GAIT_LENGTH/2).targets[0].x<0&&pose(GAIT_LENGTH/2).armX>0);
+  for(let i=0;i<2;i++){
+   assert.ok(Math.hypot(pose(0).targets[i].x-pose(GAIT_LENGTH).targets[i].x,pose(0).targets[i].y-pose(GAIT_LENGTH).targets[i].y)<1e-8);
   }
  }
 });
