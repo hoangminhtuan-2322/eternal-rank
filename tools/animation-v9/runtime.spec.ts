@@ -48,6 +48,8 @@ for(const [quality,fps,renderer] of [['high','60','webgl'],['low','30','canvas']
   console.log('ER_V9_COMPARE '+JSON.stringify({renderer,limit:Number(fps),active,baseline,ratio:active/baseline}));
  });
 }
+test.describe('V9 gameplay evidence',()=>{
+ test.use({video:{mode:'on',size:{width:960,height:600}}});
 test('real atlas: all eight headings, three classes, sprint and Canvas/WebGL fallback',async({page},info)=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/');let canvas=await controls(page,'high','60');
@@ -58,9 +60,18 @@ test('real atlas: all eight headings, three classes, sprint and Canvas/WebGL fal
  for(const [heading,...keys] of dirs){
   await page.getByRole('button',{name:'Về điểm xuất phát'}).click();canvas=await ready(page);
   await stage.focus();for(const key of keys)await page.keyboard.down(key);
-  try{await match(canvas,'walk',heading);}finally{for(const key of keys)await page.keyboard.up(key);}
+  try{await match(canvas,'walk',heading);}finally{
+   // Dispatch both release events in a single browser task, modelling a chord release.
+   // Also release Playwright's physical key state in finally; duplicate releases are ignored.
+   if(keys.length===2)await page.evaluate(keys=>{for(const key of keys)window.dispatchEvent(new KeyboardEvent('keyup',{key,code:'Key'+key.toUpperCase(),bubbles:true}));},keys);
+   for(const key of keys)await page.keyboard.up(key);
+  }
   await match(canvas,'idle',heading);
  }
+ // A real staggered release followed by continued movement must commit the cardinal direction.
+ await stage.focus();await page.keyboard.down('w');await page.keyboard.down('d');
+ try{await match(canvas,'walk','NE');await page.keyboard.up('w');await match(canvas,'walk','E');}finally{await page.keyboard.up('w');await page.keyboard.up('d');}
+ await match(canvas,'idle','E');
  await stage.focus();await page.keyboard.down('Shift');await page.keyboard.down('d');
  try{await match(canvas,'run','E');await canvas.screenshot({path:info.outputPath('run-east.png')});}
  finally{await page.keyboard.up('d');await page.keyboard.up('Shift');}
@@ -93,7 +104,8 @@ test('real arena atlas: server movement, dodge, attack and unsupported skill fal
  const host=arena.getByTestId('spatial-canvas'),canvas=host.locator('canvas');
  await expect(host).toHaveAttribute('data-ready','ready',{timeout:20000});
  await canvas.scrollIntoViewIfNeeded();await match(canvas,'idle');
- await measure(canvas,info,'arena-atlas-60');
+ // Benchmark belongs to the independent CI #115 comparison, not a live fight.
+ await expect(arena.getByTestId('spatial-outcome')).toHaveText('Đang đấu');
  const field=arena.getByRole('region',{name:'Sân chiến đấu Phaser',exact:true});
  await field.focus();
  // Start observation before dispatch: one-shot animations can be shorter than polling.
@@ -108,17 +120,26 @@ test('real arena atlas: server movement, dodge, attack and unsupported skill fal
   },action);
   await trigger();await expect(canvas).toHaveAttribute('data-er-observed','yes',{timeout:12000});
  };
- const moved=page.waitForResponse(r=>r.url().endsWith('/api/spatial-training/action')&&r.request().postDataJSON()?.command?.kind==='move');
+ const moved=page.waitForResponse(r=>r.url().endsWith('/api/spatial-training/action')&&r.request().postDataJSON()?.command?.kind==='move',{timeout:10000});
  await observed('walk',async()=>{await field.focus();await page.keyboard.press('d');});expect((await moved).status()).toBe(200);
  await expect.poll(async()=>Number(await host.getAttribute('data-x'))).toBeGreaterThan(245);
- const dodge=page.waitForResponse(r=>r.url().endsWith('/api/spatial-training/action')&&r.request().postDataJSON()?.command?.kind==='dodge');
+ const dodge=page.waitForResponse(r=>r.url().endsWith('/api/spatial-training/action')&&r.request().postDataJSON()?.command?.kind==='dodge',{timeout:10000});
  await observed('dodge',async()=>{await field.focus();await page.keyboard.press('Space');});expect((await dodge).status()).toBe(200);
  await match(canvas,'idle');
- const attack=page.waitForResponse(r=>r.url().endsWith('/api/spatial-training/action')&&r.request().postDataJSON()?.command?.kind==='attack');
+ const attack=page.waitForResponse(r=>r.url().endsWith('/api/spatial-training/action')&&r.request().postDataJSON()?.command?.kind==='attack',{timeout:10000});
  await observed('attack',()=>arena.getByRole('button',{name:'1 · Tấn công bản đồ',exact:true}).click());expect((await attack).status()).toBe(200);
  await match(canvas,'idle');
- const skill=page.waitForResponse(r=>r.url().endsWith('/api/spatial-training/action')&&r.request().postDataJSON()?.command?.kind==='skill');
- await observed('fallback',()=>arena.getByRole('button',{name:'2 · Kỹ năng bản đồ',exact:true}).click());expect((await skill).status()).toBe(200);
+ // Use a fresh practice match for skill, even if the earlier fight ended.
+ const leave=arena.getByRole('button',{name:'Thoát trận bản đồ'});
+ if(await leave.isEnabled())await leave.click();
+ await expect(arena.getByRole('button',{name:'Vào bản đồ chiến đấu'})).toBeEnabled({timeout:10000});
+ await arena.getByRole('button',{name:'Vào bản đồ chiến đấu'}).click();
+ await expect(arena.getByTestId('spatial-outcome')).toHaveText('Đang đấu');await expect(host).toHaveAttribute('data-ready','ready');await match(canvas,'idle');
+ const button=arena.getByRole('button',{name:'2 · Kỹ năng bản đồ',exact:true});
+ await expect(button).toBeEnabled({timeout:10000});
+ const skill=page.waitForResponse(r=>r.url().endsWith('/api/spatial-training/action')&&r.request().postDataJSON()?.command?.kind==='skill',{timeout:10000});
+ await observed('fallback',()=>button.click());expect((await skill).status()).toBe(200);
  await match(canvas,'idle');
  expect(errors).toEqual([]);
+});
 });
