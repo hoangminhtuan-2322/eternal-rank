@@ -85,6 +85,9 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
  let armSwingX=0,armSwingY=0;
  const contacts=new FootPlacement(model.legs.map(leg=>({x:screenX(leg.end[0]),y:screenY(leg.end[1])})));
  let feet:FootPose[]|undefined;
+ let contactEpoch=0,contactValid=false,contactSign=body.scaleX;
+ let lastContactRoot:Point|undefined;
+ const solved:Point[]=[];
  let preferredX=0,preferredY=0;
  const applyContacts=(weightX=0,weightY=0)=>{
   if(!feet)return;
@@ -93,7 +96,7 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
   core.setPosition(hipX,hipY);
   legs.forEach((leg,i)=>{
    const target=pose.targets[i];
-   move(leg,target.x,target.y);
+   solved[i]=move(leg,target.x,target.y);
    leg.boot?.setRotation(0);
   });
  };
@@ -134,7 +137,12 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
  let grip=move(arms[1],0,0);
  for(const limb of [...legs,arms[0]])move(limb,0,0);
  return {
-  resetContacts(){contacts.reset();feet=undefined;},
+  resetContacts(){contacts.reset();feet=undefined;contactValid=false;lastContactRoot=undefined;contactEpoch++;},
+  contactSnapshot(){
+   if(!contactValid||!feet||solved.length!==legs.length)return undefined;
+   const matrix=body.getWorldTransformMatrix();
+   return {epoch:contactEpoch,feet:feet.map((f,i)=>({planted:f.planted,point:matrix.transformPoint(solved[i].x,solved[i].y)}))};
+  },
   walk(distance:number,blend:number,running:number,x:number,y:number,worldScale=1,contact?:{root:Point;dt:number;enabled:boolean;crouch?:number;dodge?:{progress:number;x:number;y:number}}){
    directionX=x;directionY=y;walkBlend=blend;runBlend=running;
    const directional=directionalMotion(x,y,blend,running);
@@ -144,6 +152,11 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
    dodgeActive=!!dash;
    const dodging=dash?dodgeMotion(dash.progress):undefined;
    if(contact){
+    const sign=body.scaleX<0?-1:1;
+    const continuous=!!lastContactRoot&&Math.hypot(contact.root.x-lastContactRoot.x,contact.root.y-lastContactRoot.y)<=45&&contact.dt>0&&contact.dt<=100&&contactSign===sign;
+    contactValid=contact.enabled&&!dash;
+    if(!continuous||!contactValid)contactEpoch++;
+    lastContactRoot={...contact.root};contactSign=sign;
     feet=contacts.sample(contact.root,contact.dt,body.scaleX,worldScale,contact.enabled);
     preferredX=x*blend*(1+running);
     preferredY=blend*(2.5+running)+directional.hipDrop+((contact.crouch??0)*4);
@@ -158,7 +171,7 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
     armSwingX=swing*blend;
     armSwingY=Math.max(-3,Math.min(3,(feet[1].y-feet[0].y)*.10))*blend+directional.armDepth*.5;
    }else{
-    contacts.reset();feet=undefined;
+    contacts.reset();feet=undefined;contactValid=false;lastContactRoot=undefined;contactEpoch++;
     const cycle=distance/GAIT_LENGTH*Math.PI*2;
     const pose=groundedGait(model.legs,distance,blend,running,x,y,scale,worldScale);
     hipX=pose.hipX;hipY=pose.hipY;
