@@ -8,7 +8,7 @@ export const explorationActions:readonly Action[]=['idle','walk','run'];
 export const arenaActions:readonly Action[]=['idle','walk','attack','dodge'];
 type Index=Map<Action,ReadonlyMap<string,Selection>>;
 const prepared=new WeakMap<Phaser.Scene,Index>();
-type HeroView={root:Phaser.GameObjects.Container;body:Phaser.GameObjects.Container;shadow:Phaser.GameObjects.Ellipse};
+type HeroView={root:Phaser.GameObjects.Container;body:Phaser.GameObjects.Container;shadow:Phaser.GameObjects.Ellipse;rig?:{resetContacts():void}};
 function enabled(){return typeof location!=='undefined'&&localDirectionalEnabled(import.meta.env.VITE_ER_DIRECTIONAL_ATLAS,location.hostname);}
 
 /** Only a local explicit build can request these prototype assets. */
@@ -66,18 +66,18 @@ export function createDirectionalView(scene:Phaser.Scene,hero:HeroView){
  let shown=false;
  // Local acceptance telemetry: actual game POST_RENDER events, not rAF.
  const canvas=scene.game?.canvas;
- let rendered='fallback',last=0,start=0,intervals:number[]=[];
+ let rendered='fallback',last=0,start=0,sequence=0,intervals:number[]=[];
  const observe=()=>{
   if(!canvas)return;
   if(canvas.dataset.erAtlasFrame!==rendered)canvas.dataset.erAtlasFrame=rendered;
   const now=performance.now();
-  if(document.hidden){last=0;start=0;intervals=[];return;}
+  if(document.hidden||!scene.cameras.main.visible){last=0;start=0;intervals=[];return;}
   if(last)intervals.push(now-last);
   last=now;if(!start)start=now;
-  if(now-start>=1000&&intervals.length){
+  if(now-start>=1000&&intervals.length>=30){
    const sorted=[...intervals].sort((a,b)=>a-b);
    const total=intervals.reduce((sum,x)=>sum+x,0);
-   canvas.dataset.erAtlasMetrics=JSON.stringify({samples:intervals.length,fps:intervals.length*1000/total,p95:sorted[Math.ceil(sorted.length*.95)-1],max:sorted[sorted.length-1]});
+   canvas.dataset.erAtlasMetrics=JSON.stringify({sequence:++sequence,samples:intervals.length,fps:intervals.length*1000/total,p95:sorted[Math.ceil(sorted.length*.95)-1],max:sorted[sorted.length-1]});
    start=now;intervals=[];
   }
  };
@@ -107,6 +107,7 @@ export function createDirectionalView(scene:Phaser.Scene,hero:HeroView){
   if(!image){image=scene.add.image(0,0,selection.texture,selection.frame);hero.root.add(image);}
   else if(image.texture.key!==selection.texture||image.frame.name!==selection.frame)image.setTexture(selection.texture,selection.frame);
   image.setOrigin(selection.origin.x,selection.origin.y).setAlpha(hero.body.alpha).setVisible(true);
+  if(!shown)hero.rig?.resetContacts();
   hero.body.setVisible(false);hero.shadow.setVisible(false);shown=true;rendered=selection.texture+'|'+selection.frame;return true;
  }};
 }
