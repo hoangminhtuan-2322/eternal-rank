@@ -140,8 +140,9 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
   resetContacts(){contacts.reset();feet=undefined;contactValid=false;lastContactRoot=undefined;contactEpoch++;},
   contactSnapshot(){
    if(!contactValid||!feet||solved.length!==legs.length)return undefined;
-   const matrix=body.getWorldTransformMatrix();
-   return {epoch:contactEpoch,feet:feet.map((f,i)=>({planted:f.planted,point:matrix.transformPoint(solved[i].x,solved[i].y)}))};
+   const matrix=body.getWorldTransformMatrix(),anchors=contacts.anchorIds();
+   if(!lastContactRoot||anchors.length!==feet.length)return undefined;
+   return {epoch:contactEpoch,root:{...lastContactRoot},feet:feet.map((f,i)=>({anchor:anchors[i],planted:f.planted,point:matrix.transformPoint(solved[i].x,solved[i].y)}))};
   },
   walk(distance:number,blend:number,running:number,x:number,y:number,worldScale=1,contact?:{root:Point;dt:number;enabled:boolean;crouch?:number;dodge?:{progress:number;x:number;y:number}}){
    directionX=x;directionY=y;walkBlend=blend;runBlend=running;
