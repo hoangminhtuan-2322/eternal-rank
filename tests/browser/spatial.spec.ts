@@ -21,13 +21,27 @@ test('Phaser map: server movement, actual projectile damage, skill and mobile la
  await expect(canvas).toHaveAttribute('data-ready','ready',{timeout:15000});
  const drawing=canvas.locator('canvas');
  await expect(drawing).toBeVisible();
- const painted=await drawing.evaluate(element=>{
-  const ctx=element.getContext('2d')!;
-  const border=ctx.getImageData(6,6,1,1).data;
-  const marker=ctx.getImageData(70,64,1,1).data;
-  return border[3]===255&&marker[3]===255&&marker[1]>border[1]+50;
- });
- expect(painted).toBe(true);
+ // Phaser.AUTO may choose WebGL; never request a second context on its canvas.
+ // Read the composited screenshot and normalize CSS scaling to arena coordinates.
+ await drawing.scrollIntoViewIfNeeded();
+ await expect(drawing).toBeInViewport();
+ await expect.poll(async()=>{
+  const size=await drawing.evaluate(element=>({width:element.width,height:element.height}));
+  const png=await drawing.screenshot({scale:'css'});
+  return page.evaluate(async({src,width,height})=>{
+   const image=new Image();image.src=src;await image.decode();
+   const copy=document.createElement('canvas');copy.width=width;copy.height=height;
+   const ctx=copy.getContext('2d');if(!ctx)throw Error('Screenshot analysis context unavailable');
+   ctx.drawImage(image,0,0,width,height);
+   // Sample the opaque border and the actual center of the corner light (67,62).
+   // Small regions resist resampling noise while retaining the original contrast gate.
+   const border=ctx.getImageData(5,5,3,3).data;
+   const marker=ctx.getImageData(66,61,3,3).data;
+   const opaque=(pixels:Uint8ClampedArray)=>{for(let i=3;i<pixels.length;i+=4)if(pixels[i]!==255)return false;return true;};
+   const green=(pixels:Uint8ClampedArray)=>{let sum=0;for(let i=1;i<pixels.length;i+=4)sum+=pixels[i];return sum/(pixels.length/4);};
+   return opaque(border)&&opaque(marker)&&green(marker)>green(border)+50;
+  },{src:'data:image/png;base64,'+png.toString('base64'),...size});
+ },{timeout:10000,message:'Arena must render its opaque border and bright corner marker'}).toBe(true);
  const field=arena.getByRole('region',{name:'Sân chiến đấu Phaser',exact:true});
  await field.focus();const moved=page.waitForResponse(r=>r.url().endsWith('/api/spatial-training/action')&&r.request().postDataJSON()?.command?.kind==='move');
  await page.keyboard.press('d');expect((await moved).status()).toBe(200);
