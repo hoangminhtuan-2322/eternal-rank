@@ -7,8 +7,9 @@ import {ARENA,pillars,spatialWeapons,type SpatialState,type SpatialEvent} from '
 import type {WeaponId} from '../../../packages/game-core/src/combat.ts';
 import type {Point,GraphicsSettings} from '../../../packages/game-core/src/exploration.ts';
 import {createHero} from './world-art.ts';
+import {preloadDirectionalAtlas,createDirectionalView,arenaActions} from './directional-view.ts';
 import {arenaTexture} from './terrain-art.ts';
-import {bossTextureKey,heroTextureKey,opponentTextureKey,preloadSceneArtwork,weaponDisplay,weaponTextureKey} from './scene-materials.ts';
+import {classWeapon,bossTextureKey,heroTextureKey,opponentTextureKey,preloadSceneArtwork,weaponDisplay,weaponTextureKey} from './scene-materials.ts';
 import {preloadTechniqueArtwork,techniqueTexture,techniques} from './spell-art.ts';
 import {smoothMotion} from './visual-motion.ts';
 import {boundedFrameDelta,cameraNeeded} from './adaptive-render.ts';
@@ -352,6 +353,7 @@ class SpatialScene extends Phaser.Scene{
  private floor!:Phaser.GameObjects.Image;
  private groundFx!:Phaser.GameObjects.Graphics;
  private groundKey='';
+ private directional?:ReturnType<typeof createDirectionalView>;
  private hero!:ReturnType<typeof createHero>;private enemy!:Phaser.GameObjects.Graphics|Phaser.GameObjects.Container;private weapon!:Phaser.GameObjects.Container;private weaponVector!:Phaser.GameObjects.Graphics;private paintedWeapon?:Phaser.GameObjects.Image;private fx!:Phaser.GameObjects.Graphics;
  private impacts:Impact[]=[];
  private snapshot?:SpatialState;
@@ -372,7 +374,7 @@ class SpatialScene extends Phaser.Scene{
  private heroHitAt=-1000;private foeHitAt=-1000;
  private shown=0;private effect:SpatialEvent|undefined;private effectAt=0;private numbers:Phaser.GameObjects.Text[]=[];private aim=0;private lastWeapon:WeaponId|undefined;
  constructor(private readonly opt:Options){super('SpatialTraining');}
- preload(){const state=this.opt.read();preloadSceneArtwork(this,state.kind,{weapon:state.weapon,boss:state.dungeon?.id});preloadTechniqueArtwork(this,state.weapon);}
+ preload(){const state=this.opt.read();preloadSceneArtwork(this,state.kind,{weapon:state.weapon,boss:state.dungeon?.id});preloadTechniqueArtwork(this,state.weapon);preloadDirectionalAtlas(this,state.kind,arenaActions,this.opt.reduced);}
  create(){
   const state=this.opt.read();
   this.floor=this.add.image(0,0,arenaTexture(this,bossById(state.dungeon?.id)?.color)).setOrigin(0).setDepth(-10);
@@ -384,6 +386,7 @@ class SpatialScene extends Phaser.Scene{
    if(!this.opt.reduced)this.impactLight=sceneLight(this,'warm')?.setVisible(false).setDepth(-4);
   }
   this.hero=createHero(this,state.kind,false,!this.opt.low&&!this.opt.reduced);
+  this.directional=createDirectionalView(this,this.hero);
   this.hero.root.setPosition(state.player.x,state.player.y).setScale(.82);
   const artwork=heroTextureKey(state.kind);
   if(!this.opt.reduced&&!this.opt.low&&this.textures.exists(artwork)){
@@ -643,6 +646,8 @@ class SpatialScene extends Phaser.Scene{
  }else{
   this.weapon.setPosition(p.x+Math.cos(angle)*motionPose.reach,p.y-motionPose.height+Math.sin(angle)*(8+pose*3)).setRotation(angle+swing);
  }
+ const atlasShown=this.directional?.update({dx:activeDash?dashX:active?Math.cos(angle):p.x-px,dy:activeDash?dashY:active?Math.sin(angle):p.y-py,travel,running:false,scale:p.scaleX,reduced:this.opt.reduced,reset:roomChanged||s.outcome!=='active',allowed:s.weapon===classWeapon[s.kind]&&!(active&&this.effect?.kind==='skill'),guard,attack:active?age/430:undefined,dodge:activeDash?(time-activeDash.at)/DODGE_POSE_MS:undefined})??false;
+ if(this.directional)this.weapon.setVisible(!atlasShown);
  this.fx.clear();
  const z=s.outcome==='active'?s.dungeon?.hazard:undefined;
  const glide=this.dodgePose;
@@ -653,7 +658,7 @@ class SpatialScene extends Phaser.Scene{
    const echo=this.dodgeEchoes[i],fraction=Math.min(.84,life*1.55)-i*.19;
    const x=Phaser.Math.Linear(event.x,event.tx!,Math.max(0,fraction));
    const y=Phaser.Math.Linear(event.y,event.ty!,Math.max(0,fraction));
-   echo.setPosition(x,y).setDepth(y-.2).setFlipX(event.tx!<event.x).setAlpha((1-life)*(.30-i*.055)).setVisible(fraction>=0);
+   echo.setPosition(x,y).setDepth(y-.2).setFlipX(event.tx!<event.x).setAlpha((1-life)*(.30-i*.055)).setVisible(fraction>=0&&!atlasShown);
   }
  }else if(glide||this.dodgeEchoes[0]?.visible){
   this.dodgePose=undefined;
