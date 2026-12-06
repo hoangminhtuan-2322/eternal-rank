@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
 import {attackHands,groundedGait,GAIT_LENGTH,solveLimb,strikeMotion,type Joint} from './hero-kinematics.ts';
-import {FootPlacement,fitContacts,attackWeight,type FootPose,type Point} from './foot-placement.ts';
+import {FootPlacement,fitContacts,attackWeight,upperBodyLean,pivotOffset,pivotPoint,type FootPose,type Point} from './foot-placement.ts';
 import type {MotionClass,MotionWeapon} from './character-motion.ts';
 import {heroModels,type Limb} from './hero-model.ts';
 
@@ -117,14 +117,25 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
   if(limb.lower)body.add(limb.lower);
   if(limb.boot)body.add(limb.boot);
  }
- body.add(core);
- for(const limb of arms){if(limb.upper)body.add(limb.upper);if(limb.lower)body.add(limb.lower);}
+ // Only the upper artwork pivots: boots and knee chains remain in body space.
+ const upper=scene.add.container(0,0);
+ body.add(upper);
+ upper.add(core);
+ for(const limb of arms){if(limb.upper)upper.add(limb.upper);if(limb.lower)upper.add(limb.lower);}
+ let pivot:Point={x:0,y:0},angle=0;
+ let directionX=0,directionY=0,walkBlend=0,runBlend=0;
+ const tilt=(value:number)=>{
+  angle=value;
+  pivot={x:hipX+screenX((model.legs[0].start[0]+model.legs[1].start[0])/2),
+   y:hipY+screenY((model.legs[0].start[1]+model.legs[1].start[1])/2)};
+  const offset=pivotOffset(pivot,angle);
+  upper.setPosition(offset.x,offset.y).setRotation(angle);
+ };
  let grip=move(arms[1],0,0);
  for(const limb of [...legs,arms[0]])move(limb,0,0);
  return {
   walk(distance:number,blend:number,running:number,x:number,y:number,worldScale=1,contact?:{root:Point;dt:number;enabled:boolean;crouch?:number}){
-   const cycle=distance/GAIT_LENGTH*Math.PI*2;
-   const pose=groundedGait(model.legs,distance,blend,running,x,y,scale,worldScale);
+   directionX=x;directionY=y;walkBlend=blend;runBlend=running;
    if(contact){
     feet=contacts.sample(contact.root,contact.dt,body.scaleX,worldScale,contact.enabled);
     preferredX=x*blend*(1+running);
@@ -135,6 +146,8 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
     armSwingY=Math.max(-3,Math.min(3,(feet[1].y-feet[0].y)*.10))*blend;
    }else{
     contacts.reset();feet=undefined;
+    const cycle=distance/GAIT_LENGTH*Math.PI*2;
+    const pose=groundedGait(model.legs,distance,blend,running,x,y,scale,worldScale);
     hipX=pose.hipX;hipY=pose.hipY;
     core.setPosition(hipX,hipY);
     legs.forEach((leg,i)=>{
@@ -146,6 +159,7 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
    }
    move(arms[0],hipX+armSwingX,hipY+armSwingY);
    grip=move(arms[1],hipX-armSwingX,hipY-armSwingY);
+   tilt(upperBodyLean(directionX,directionY,walkBlend,runBlend));
   },
   attack(weapon:MotionWeapon,age:number,skill:boolean,guard:boolean,vertical:number,reduced:boolean){
    if(reduced||!(age>=0&&age<430||guard))return;
@@ -157,7 +171,8 @@ export function createPaintedRig(scene:Phaser.Scene,body:Phaser.GameObjects.Cont
    const residual=guard?.25:1-.7*Math.sin(Math.PI*age/430)**2;
    grip=move(arms[1],hipX+right.x-armSwingX*residual,hipY+right.y-armSwingY*residual);
    move(arms[0],hipX+left.x+armSwingX*residual,hipY+left.y+armSwingY*residual);
+   tilt(upperBodyLean(directionX,directionY,walkBlend,runBlend,strike.draw,strike.drive,guard,heavy));
   },
-  grip(){return grip;},
+  grip(){return pivotPoint(grip,pivot,angle);},
  };
 }
