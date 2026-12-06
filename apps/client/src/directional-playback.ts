@@ -1,6 +1,6 @@
 import {headingFor,selectFrame,type Heading,type Action,type Selection} from './directional-atlas.ts';
 
-export type DirectionalInput={dx:number;dy:number;travel:number;running:boolean;scale:number;reduced:boolean;intent?:{x:number;y:number};dt?:number;reset?:boolean;allowed?:boolean;guard?:boolean;attack?:number;dodge?:number};
+export type DirectionalInput={dx:number;dy:number;travel:number;running:boolean;scale:number;reduced:boolean;intent?:{x:number;y:number};dt?:number;committedIntent?:boolean;reset?:boolean;allowed?:boolean;guard?:boolean;attack?:number;dodge?:number};
 export type DirectionalPose={heading:Heading;action:Action;phase:number};
 /** Presentation-only state. A pre-rendered frame is not a continuous planted-foot rig. */
 export class DirectionalPlayback{
@@ -14,6 +14,7 @@ export class DirectionalPlayback{
   if(!aim||input.attack!==undefined||input.dodge!==undefined){this.pending=undefined;this.heldMs=0;this.heading=headingFor(input.dx,input.dy,this.heading);return;}
   if(!aim.x&&!aim.y){this.pending=undefined;this.heldMs=0;return;}
   const next=headingFor(aim.x,aim.y,this.heading);
+  if(input.committedIntent){this.heading=next;this.pending=undefined;this.heldMs=0;return;}
   // A diagonal chord commonly releases one key a tick earlier. Hold the
   // last diagonal briefly, but permit a deliberate cardinal turn after 100ms.
   if(this.heading.length===2&&next.length===1&&this.heading.includes(next)){
