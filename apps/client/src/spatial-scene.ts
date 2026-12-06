@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import {stableFacing} from './foot-placement.ts';
+import {stableFacing,dodgeMotion} from './foot-placement.ts';
 import {PacedGame} from './paced-game.ts';
 import {arenaPlayerPose} from './arena-presentation.ts';
 import {bossById,type BossId} from '../../../packages/content/src/bosses.ts';
@@ -504,7 +504,7 @@ class SpatialScene extends Phaser.Scene{
  if(newDodge)this.dodgePose={event:newDodge,at:time,x:p.x,y:p.y};
  const dash=this.dodgePose;
  if(dash&&!this.opt.reduced&&time-dash.at<DODGE_POSE_MS){
-  const progress=1-(1-(time-dash.at)/DODGE_POSE_MS)**3;
+  const progress=dodgeMotion((time-dash.at)/DODGE_POSE_MS).travel;
   p.setPosition(Phaser.Math.Linear(dash.x,dash.event.tx!,progress),Phaser.Math.Linear(dash.y,dash.event.ty!,progress));
  }else if(dash&&!this.opt.reduced&&time-dash.at<DODGE_POSE_MS+frame){
   p.setPosition(dash.event.tx!,dash.event.ty!);
@@ -548,7 +548,7 @@ class SpatialScene extends Phaser.Scene{
  }
  const walking=walkPose(s.kind,this.gait,this.motion,time,this.opt.reduced);
  const walkingBlend=this.opt.reduced?0:this.motion;
- this.hero.rig?.walk(this.gait,walkingBlend,0,this.heading.x*this.hero.body.scaleX,this.heading.y,p.scaleX,{root:{x:p.x,y:p.y},dt:frame,enabled:!this.opt.reduced&&!roomChanged&&s.outcome==='active'&&!(dash&&time-dash.at<DODGE_POSE_MS+frame),crouch:!this.opt.reduced&&dash?Math.max(0,1-(time-dash.at)/DODGE_POSE_MS):0});
+ this.hero.rig?.walk(this.gait,walkingBlend,0,this.heading.x*this.hero.body.scaleX,this.heading.y,p.scaleX,{root:{x:p.x,y:p.y},dt:frame,enabled:!this.opt.reduced&&!roomChanged&&s.outcome==='active'&&!(dash&&time-dash.at<DODGE_POSE_MS+frame),dodge:!this.opt.reduced&&dash&&time-dash.at<DODGE_POSE_MS?{progress:(time-dash.at)/DODGE_POSE_MS,x:(dash.event.tx!-dash.x)*this.hero.body.scaleX/Math.max(1,Math.hypot(dash.event.tx!-dash.x,dash.event.ty!-dash.y)),y:(dash.event.ty!-dash.y)/Math.max(1,Math.hypot(dash.event.tx!-dash.x,dash.event.ty!-dash.y))}:undefined});
  this.hero.setStride(walking.stride);
  this.hero.body.y=this.hero.rig?0:walking.bob;
  const dungeon=s.dungeon?.room===3?s.dungeon:undefined;
