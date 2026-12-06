@@ -45,14 +45,14 @@ export class FootPlacement{
    const support=this.feet[1-active];
    const lagX=Math.abs(support.at.x-rest[1-active].x)/scale;
    const lagY=(support.at.y-rest[1-active].y)/scale;
-   const urgency=moving?Math.max(0,(lagX-20)/12,(lagY-7)/7):0;
+   const urgency=moving?Math.max(0,(lagX-18)/12,(lagY-5)/6):0;
    const rate=1+Math.min(1.5,urgency);
    f.age=Math.min(f.duration,f.age+dt*rate);
    const t=f.age/f.duration;
    const remain=(f.duration-f.age)/rate;
    const lead=moving?f.duration*.33:0;
    // Retarget in flight only; the support anchor is never moved.
-   const goal={x:rest[active].x+vx*(remain+lead),y:rest[active].y+vy*(remain+lead)};
+   const goal={x:rest[active].x+vx*(remain+lead),y:rest[active].y+vy*(remain+lead*.45)};
    const a=1-Math.exp(-dt/35);
    f.goal={x:mix(f.goal.x,goal.x,a),y:mix(f.goal.y,goal.y,a)};
    const u=curve(t);
@@ -72,7 +72,7 @@ export class FootPlacement{
     if(moving&&!this.started)f.duration=Math.min(65,f.duration*.65);
     if(moving)this.started=true;
     const prediction=f.duration*(moving?1.33:0);
-    f.goal={x:rest[i].x+vx*prediction,y:rest[i].y+vy*prediction};
+    f.goal={x:rest[i].x+vx*prediction,y:rest[i].y+vy*prediction*.75};
    }
   }
   if(!moving&&this.feet.every((f,i)=>f.duration===0&&distance(f.at,rest[i])<=2.2*scale))this.started=false;
@@ -92,9 +92,44 @@ type Leg={start:Joint;joint:Joint;end:Joint};
 export function fitContacts(legs:readonly Leg[],feet:readonly FootPose[],spriteScale:number,hipX:number,preferredY:number){
  const geometry=legs.map((leg,i)=>({foot:feet[i],nx:(leg.end[0]-leg.start[0])*spriteScale,ny:(leg.end[1]-leg.start[1])*spriteScale,
   reach:(Math.hypot(leg.joint[0]-leg.start[0],leg.joint[1]-leg.start[1])+Math.hypot(leg.end[0]-leg.joint[0],leg.end[1]-leg.joint[1]))*spriteScale}));
- let hipY=preferredY;
- for(const g of geometry){const x=g.nx+g.foot.x-hipX;hipY=Math.max(hipY,g.ny+g.foot.y-Math.sqrt(Math.max(0,g.reach*g.reach-x*x)));}
- hipY=clamp(hipY,0,14);
+ // Project the preferred pelvis onto the intersection of the leg-reach disks.
+ // Both feet constrain the same pelvis; solve lateral shift before clipping toes.
+ const limitY=16,limitX=12;
+ const wantedX=clamp(hipX,-limitX,limitX),wantedY=clamp(preferredY,0,limitY);
+ let bestX=wantedX,bestY=wantedY,best=Infinity;
+ const feasible=(y:number)=>{
+  let lo=-limitX,hi=limitX;
+  for(const g of geometry){
+   const dy=g.ny+g.foot.y-y;
+   const r2=g.reach*g.reach-dy*dy;
+   if(r2<0)return;
+   const cx=g.nx+g.foot.x,r=Math.sqrt(r2);
+   lo=Math.max(lo,cx-r);hi=Math.min(hi,cx+r);
+   if(lo>hi)return;
+  }
+  const x=clamp(wantedX,lo,hi),cost=(x-wantedX)**2+1.35*(y-wantedY)**2;
+  if(cost<best){best=cost;bestX=x;bestY=y;}
+ };
+ feasible(wantedY);
+ if(best>1e-10){
+  for(let y=0;y<=limitY;y+=.5)feasible(y);
+  if(Number.isFinite(best)){
+   const center=bestY;
+   for(let y=Math.max(0,center-.5);y<=Math.min(limitY,center+.5);y+=.05)feasible(y);
+  }
+ }
+ if(!Number.isFinite(best)){
+  // No common solution within the visual limits: preserve stance before swing.
+  const stance=geometry.filter(g=>g.foot.planted);
+  const support=stance.length?stance:geometry;
+  let score=Infinity;
+  for(let y=0;y<=limitY;y+=1)for(let x=-limitX;x<=limitX;x+=1){
+   const error=support.reduce((sum,g)=>sum+Math.max(0,Math.hypot(g.nx+g.foot.x-x,g.ny+g.foot.y-y)-g.reach)**2,0);
+   const cost=error*1000+(x-wantedX)**2*.001+(y-wantedY)**2*.001;
+   if(cost<score){score=cost;bestX=x;bestY=y;}
+  }
+ }
+ hipX=bestX;const hipY=bestY;
  const targets=geometry.map(g=>{
   const x=g.nx+g.foot.x-hipX,y=g.ny+g.foot.y-hipY,d=Math.hypot(x,y),k=d>g.reach?g.reach/d:1;
   return {...g.foot,x:x*k-g.nx+hipX,y:y*k-g.ny+hipY};
@@ -105,4 +140,19 @@ export function fitContacts(legs:readonly Leg[],feet:readonly FootPose[],spriteS
 /** Anticipation, drive and recovery without moving the ground contacts. */
 export function attackWeight(draw:number,drive:number,guard:boolean,heavy:boolean,ranged:boolean){
  return {x:clamp(drive*(ranged?1.5:heavy?5:3)-draw*(heavy?3:2)+(guard?1:0),-5,6),y:clamp(draw*2+drive*(heavy?2.5:1)+(guard?3:0),0,5)};
+}
+
+/** A small upper-body pivot, independent of the ground-contact geometry. */
+export function upperBodyLean(x:number,y:number,blend:number,running:number,draw=0,drive=0,guard=false,heavy=false){
+ const weight=clamp(blend,0,1),run=clamp(running,0,1);
+ const direction=clamp(x,-1,1),depth=clamp(y,-1,1);
+ return clamp(direction*weight*(.035+.025*run)+depth*direction*weight*.012-draw*(heavy?.045:.027)+drive*(heavy?.085:.055)+(guard?.018:0),-.12,.12);
+}
+export function pivotOffset(p:Point,angle:number){
+ const c=Math.cos(angle),s=Math.sin(angle);
+ return {x:p.x-(p.x*c-p.y*s),y:p.y-(p.x*s+p.y*c)};
+}
+export function pivotPoint(point:Point,pivot:Point,angle:number){
+ const c=Math.cos(angle),s=Math.sin(angle),x=point.x-pivot.x,y=point.y-pivot.y;
+ return {x:pivot.x+x*c-y*s,y:pivot.y+x*s+y*c};
 }
