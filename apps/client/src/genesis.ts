@@ -223,13 +223,15 @@ class GenesisScene extends Phaser.Scene{
    this.walkBlend=smoothMotion(this.walkBlend,strength,frame,55);
    const previous=this.gait;
    this.gait=(this.gait+travel)%GAIT_LENGTH;
-   const pose=walkPose(this.options.kind,this.gait,this.walkBlend,time,this.options.settings.reduced);
-   this.hero.rig?.walk(this.gait,this.options.settings.reduced?0:this.walkBlend,effort,this.heading.x*this.hero.body.scaleX,this.heading.y,1,{root:next,dt:frame,enabled:!this.options.settings.reduced});
-   this.hero.setStride(pose.stride*(1+effort*.16));
-   this.hero.body.y=this.hero.rig ? 0 : pose.bob*(1+effort*.22);
-   const lean=this.hero.rig||this.options.settings.reduced||!moving?0:.037*dx/travel*this.walkBlend*(1+effort*.55);
-   this.hero.body.rotation=smoothMotion(this.hero.body.rotation,lean,frame,40);
-   this.directional?.update({dx,dy,travel,running:effort>.45,scale:1,reduced:this.options.settings.reduced,reset:resetChanged});
+   const atlasShown=this.directional?.update({dx,dy,travel,running:effort>.45,scale:1,reduced:this.options.settings.reduced,reset:resetChanged,dt:frame,intent:{x:Number(input.has('right'))-Number(input.has('left')),y:Number(input.has('down'))-Number(input.has('up'))}})??false;
+   if(!atlasShown){
+    const pose=walkPose(this.options.kind,this.gait,this.walkBlend,time,this.options.settings.reduced);
+    this.hero.rig?.walk(this.gait,this.options.settings.reduced?0:this.walkBlend,effort,this.heading.x*this.hero.body.scaleX,this.heading.y,1,{root:next,dt:frame,enabled:!this.options.settings.reduced});
+    this.hero.setStride(pose.stride*(1+effort*.16));
+    this.hero.body.y=this.hero.rig ? 0 : pose.bob*(1+effort*.22);
+    const lean=this.hero.rig||this.options.settings.reduced||!moving?0:.037*dx/travel*this.walkBlend*(1+effort*.55);
+    this.hero.body.rotation=smoothMotion(this.hero.body.rotation,lean,frame,40);
+   }
    const halfStep=GAIT_LENGTH/2;
    if(visible&&travel>0&&this.footfalls.length&&Math.floor((previous+travel)/halfStep)>Math.floor(previous/halfStep)){
     const foot=this.footfalls[this.nextFoot];
