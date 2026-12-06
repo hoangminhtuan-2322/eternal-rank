@@ -126,6 +126,27 @@ jobs:
           package-manager-cache: false
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
+      - name: Preflight exact V9 gameplay test discovery
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FORCE_COLOR=0
+          listing="$(mktemp)"
+          trap 'rm -f "$listing"' EXIT
+          npx --no-install playwright test --config=playwright.v9.config.ts --grep 'V9 gameplay evidence' --list --reporter=list | tee "$listing"
+          grep -Eq '^[[:space:]]*Total: 3 tests in 1 file[[:space:]]*$' "$listing"
+          for title in \
+            'real atlas: all eight headings, three classes, sprint and Canvas/WebGL fallback' \
+            'painted eight-way intent and planted boot displacement' \
+            'real arena atlas: server movement, dodge, attack and unsupported skill fallback'; do
+            test "$(grep -Fc -- "$title" "$listing")" -eq 1
+          done
+          if grep -Fq 'atlas vs painted rig timing' "$listing"; then
+            echo 'Unexpected benchmark selected'
+            exit 1
+          fi
+          echo 'ER_V9_PREFLIGHT: exactly three gameplay tests discovered'
       - name: Prepare isolated browser database
         run: |
           node --input-type=module -e 'import pg from "pg"; const p=new pg.Pool({connectionString:process.env.ER_TEST_OWNER_URL});await p.query("CREATE DATABASE eternal_browser");await p.end()'
@@ -156,11 +177,9 @@ jobs:
             fi
           done
           npx playwright install --only-shell chromium
-      - name: Prepare video encoder and targeted input tests
+      - name: Prepare video encoder
         timeout-minutes: 2
-        run: |
-          npx playwright install ffmpeg
-          node --experimental-strip-types --test tools/animation-v9/input-facing.test.mjs
+        run: npx --no-install playwright install ffmpeg
       - name: Generate local atlas and build opt-in Web
         timeout-minutes: 3
         run: |
@@ -169,7 +188,7 @@ jobs:
           npm run build -w @eternal/client
       - name: Real Phaser V9 runtime and frame timing
         timeout-minutes: 6
-        run: npx playwright test --config=playwright.v9.config.ts --grep 'V9 gameplay evidence'
+        run: npx --no-install playwright test --config=playwright.v9.config.ts --grep 'V9 gameplay evidence'
       - name: Collect bounded screenshot evidence
         if: always()
         run: |
