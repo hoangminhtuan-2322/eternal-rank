@@ -17,7 +17,7 @@ import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {createTrialBeacon} from './trial-beacon.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
-export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
+export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
 class GenesisScene extends Phaser.Scene{
  private beacon!:ReturnType<typeof createTrialBeacon>;
  private hero!:ReturnType<typeof createHero>;
@@ -223,7 +223,8 @@ class GenesisScene extends Phaser.Scene{
    this.walkBlend=smoothMotion(this.walkBlend,strength,frame,55);
    const previous=this.gait;
    this.gait=(this.gait+travel)%GAIT_LENGTH;
-   const atlasShown=this.directional?.update({dx,dy,travel,running:effort>.45,scale:1,reduced:this.options.settings.reduced,reset:resetChanged,dt:frame,intent:{x:Number(input.has('right'))-Number(input.has('left')),y:Number(input.has('down'))-Number(input.has('up'))}})??false;
+   const intent=this.options.facing?.(dx,dy);
+   const atlasShown=this.directional?.update({dx,dy,travel,running:effort>.45,scale:1,reduced:this.options.settings.reduced,reset:resetChanged,dt:frame,intent,committedIntent:!!intent})??false;
    if(!atlasShown){
     const pose=walkPose(this.options.kind,this.gait,this.walkBlend,time,this.options.settings.reduced);
     this.hero.rig?.walk(this.gait,this.options.settings.reduced?0:this.walkBlend,effort,this.heading.x*this.hero.body.scaleX,this.heading.y,1,{root:next,dt:frame,enabled:!this.options.settings.reduced});
