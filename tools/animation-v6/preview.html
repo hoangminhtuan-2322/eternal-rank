@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EXTERNAL RANK — Directional animation lab</title>
+<style>
+body{background:#111a25;color:#e1e7ef;font:15px system-ui;margin:0;padding:24px}main{max-width:1000px;margin:auto}h1{font-size:24px}p{color:#aebdcc}label{display:inline-flex;flex-direction:column;gap:6px;margin:0 12px 12px 0}select,button{background:#243345;border:1px solid #465a70;color:#fff;padding:9px;border-radius:6px;font:inherit}canvas{width:100%;height:auto;background:#182431;border:1px solid #35475a;border-radius:8px}button{cursor:pointer}
+</style>
+<main><h1>EXTERNAL RANK · Animation lab</h1><p>Prototype 3D chiếu 2D độc lập. Không phải bản game chính thức.</p>
+<label>Nhân vật<select id="kind"></select></label><label>Hành động<select id="action"></select></label><label>Tốc độ<select id="speed"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option></select></label>
+<button id="export">Xuất sprite sheet PNG</button><canvas id="view" width="960" height="220"></canvas><p>8 hướng: S / SE / E / NE / N / NW / W / SW. Sprite sheet: 12 cột thời gian × 8 hàng hướng, ô 128 × 128.</p>
+</main><script type="module">
+import {HEADINGS,ACTIONS,CLASSES,drawPose} from './directional-rig.mjs';
+const $=id=>document.getElementById(id), cv=$('view'),ctx=cv.getContext('2d');
+for(const [id,values] of [['kind',CLASSES],['action',ACTIONS]])for(const value of values){const o=document.createElement('option');o.value=value;o.textContent=value;$(id).append(o)}
+$('action').value='walk';
+let clock=0,last=0;
+function render(t){const dt=last?Math.min(50,t-last):0;last=t;const action=$('action').value;clock=(clock+dt*Number($('speed').value)/(action==='run'?480:action==='walk'?700:1100))%1;ctx.clearRect(0,0,cv.width,cv.height);for(let i=0;i<8;i++){drawPose(ctx,$('kind').value,HEADINGS[i],action,clock,60+i*120,176,1.5);ctx.fillStyle='#dce7ee';ctx.font='14px system-ui';ctx.textAlign='center';ctx.fillText(HEADINGS[i],60+i*120,204)}requestAnimationFrame(render)}
+requestAnimationFrame(render);
+$('export').onclick=()=>{const sheet=document.createElement('canvas');sheet.width=12*128;sheet.height=8*128;const c=sheet.getContext('2d'),kind=$('kind').value,action=$('action').value;for(let row=0;row<8;row++)for(let col=0;col<12;col++)drawPose(c,kind,HEADINGS[row],action,col/12,col*128+64,row*128+112,1.2);sheet.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=kind+'-'+action+'-8dir.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)})};
+</script></html>
