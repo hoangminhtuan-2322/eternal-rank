@@ -4,7 +4,7 @@ import {PacedGame} from './paced-game.ts';
 import {WORLD,VIEW,obstacles,move,stepWalk,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
 import {preloadSceneArtwork} from './scene-materials.ts';
-import {preloadDirectionalAtlas,createDirectionalView,explorationActions} from './directional-view.ts';
+import {preloadDirectionalAtlas,createDirectionalView,explorationActions,paintedDirectionalEnabled} from './directional-view.ts';
 import {smoothMotion} from './visual-motion.ts';
 import {lightingProfile} from './environment-light.ts';
 import {weatherClock,weatherProfile,rainDrop,rainFrame,fogBand} from './environment-weather.ts';
@@ -43,6 +43,8 @@ class GenesisScene extends Phaser.Scene{
  private lastReport=-1000;
  private gait=0;
  private heading:Point={x:1,y:0};
+ private paintedHeading:Point={x:0,y:1};
+ private paintedDirectional=false;
  private nextFoot=0;
  private footfalls:{light:Phaser.GameObjects.Ellipse;at:number}[]=[];
  private walkBlend=0;
@@ -63,6 +65,7 @@ class GenesisScene extends Phaser.Scene{
   }
   this.hero=createHero(this,this.options.kind);
   this.directional=createDirectionalView(this,this.hero);
+  this.paintedDirectional=paintedDirectionalEnabled();
   if(animateEnvironment){
    for(let i=0;i<6;i++)this.footfalls.push({
     light:this.add.ellipse(0,0,9,5,0xe7c988,.15).setVisible(false),at:-1000,
@@ -224,10 +227,16 @@ class GenesisScene extends Phaser.Scene{
    const previous=this.gait;
    this.gait=(this.gait+travel)%GAIT_LENGTH;
    const intent=this.options.facing?.(dx,dy);
+   if(this.paintedDirectional&&intent){
+    const magnitude=Math.hypot(intent.x,intent.y)||1;
+    this.paintedHeading.x=smoothMotion(this.paintedHeading.x,intent.x/magnitude,frame,85);
+    this.paintedHeading.y=smoothMotion(this.paintedHeading.y,intent.y/magnitude,frame,85);
+    this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,this.paintedHeading.x,this.paintedHeading.y);
+   }
    const atlasShown=this.directional?.update({dx,dy,travel,running:effort>.45,scale:1,reduced:this.options.settings.reduced,reset:resetChanged,dt:frame,intent,committedIntent:!!intent})??false;
    if(!atlasShown){
     const pose=walkPose(this.options.kind,this.gait,this.walkBlend,time,this.options.settings.reduced);
-    this.hero.rig?.walk(this.gait,this.options.settings.reduced?0:this.walkBlend,effort,this.heading.x*this.hero.body.scaleX,this.heading.y,1,{root:next,dt:frame,enabled:!this.options.settings.reduced});
+    this.hero.rig?.walk(this.gait,this.options.settings.reduced?0:this.walkBlend,effort,(this.paintedDirectional?this.paintedHeading.x:this.heading.x)*this.hero.body.scaleX,this.paintedDirectional?this.paintedHeading.y:this.heading.y,1,{root:next,dt:frame,enabled:!this.options.settings.reduced});
     this.hero.setStride(pose.stride*(1+effort*.16));
     this.hero.body.y=this.hero.rig ? 0 : pose.bob*(1+effort*.22);
     const lean=this.hero.rig||this.options.settings.reduced||!moving?0:.037*dx/travel*this.walkBlend*(1+effort*.55);
