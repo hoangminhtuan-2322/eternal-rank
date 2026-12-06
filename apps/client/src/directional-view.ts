@@ -8,7 +8,7 @@ export const explorationActions:readonly Action[]=['idle','walk','run'];
 export const arenaActions:readonly Action[]=['idle','walk','attack','dodge'];
 type Index=Map<Action,ReadonlyMap<string,Selection>>;
 const prepared=new WeakMap<Phaser.Scene,Index>();
-type HeroView={root:Phaser.GameObjects.Container;body:Phaser.GameObjects.Container;shadow:Phaser.GameObjects.Ellipse;rig?:{resetContacts():void;contactSnapshot():{epoch:number;feet:{planted:boolean;point:{x:number;y:number}}[]}|undefined}};
+type HeroView={root:Phaser.GameObjects.Container;body:Phaser.GameObjects.Container;shadow:Phaser.GameObjects.Ellipse;rig?:{resetContacts():void;contactSnapshot():{epoch:number;root:{x:number;y:number};feet:{anchor:number;planted:boolean;point:{x:number;y:number}}[]}|undefined}};
 function enabled(){return typeof location!=='undefined'&&localDirectionalEnabled(import.meta.env.VITE_ER_DIRECTIONAL_ATLAS,location.hostname);}
 export function paintedDirectionalEnabled(){return enabled()&&!!location.search&&new URLSearchParams(location.search).get('er-v9-art')==='painted';}
 
@@ -77,7 +77,7 @@ export function createDirectionalView(scene:Phaser.Scene,hero:HeroView){
   if(painted){
    const current=hero.rig?.contactSnapshot();
    if(current&&previousContact&&current.epoch===previousContact.epoch&&!document.hidden&&scene.cameras.main.visible){
-    current.feet.forEach((f,i)=>{const p=previousContact!.feet[i];if(f.planted&&p?.planted){const slip=Math.hypot(f.point.x-p.point.x,f.point.y-p.point.y);if(Number.isFinite(slip)){contactSamples++;slipSum+=slip;slipMax=Math.max(slipMax,slip);}}});
+    current.feet.forEach((f,i)=>{const p=previousContact!.feet[i];if(f.planted&&p?.planted&&f.anchor===p.anchor&&Math.hypot(current.root.x-previousContact!.root.x,current.root.y-previousContact!.root.y)>.01){const slip=Math.hypot(f.point.x-p.point.x,f.point.y-p.point.y);if(Number.isFinite(slip)){contactSamples++;slipSum+=slip;slipMax=Math.max(slipMax,slip);}}});
    }
    previousContact=document.hidden||!scene.cameras.main.visible?undefined:current;
    canvas.dataset.erFootMetrics=JSON.stringify({samples:contactSamples,max:slipMax,mean:contactSamples?slipSum/contactSamples:0});
