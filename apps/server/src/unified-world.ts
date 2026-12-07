@@ -6,6 +6,7 @@ import type {FastifyInstance,FastifyRequest,FastifyReply} from 'fastify';
 import type {Db} from './db.ts';
 import {fixedWindowLimiter} from './rate-limit.ts';
 import {WorldEngine,parseWorldInput,TICK_MS,type WorldSnapshot} from '../../../packages/game-core/src/world-sync.ts';
+import {encodeCombat} from '../../../packages/game-core/src/combat-delta.ts';
 import {encodeWorldPacket} from '../../../packages/game-core/src/world-delta.ts';
 import {parseOpenAction,type CombatView} from '../../../packages/game-core/src/open-world-combat.ts';
 import {readWorldCharacter} from './world-loadout.ts';
@@ -25,9 +26,9 @@ export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(re
  const admission=fixedWindowLimiter(1,1000,clock);
  let verifying=0,compressing=0;
  const compress=promisify(gzip);
- async function sendSnapshot(req:FastifyRequest,reply:FastifyReply,snapshot:WorldSnapshot,baseline:WorldSnapshot|undefined,requestedBase:number,combat?:CombatView){
+ async function sendSnapshot(req:FastifyRequest,reply:FastifyReply,snapshot:WorldSnapshot,baseline:WorldSnapshot|undefined,requestedBase:number,combat?:CombatView,combatBase?:CombatView){
   const world=encodeWorldPacket(snapshot,baseline,requestedBase);
-  const data=JSON.stringify(combat?{world,combat}:world);
+  const data=JSON.stringify(combat?{world,combat:encodeCombat(combat,combatBase,baseline?.ack??-1,requestedBase,snapshot.ack)}:world);
   const accepted=(req.headers['accept-encoding']||'').split(',').some(part=>{const [name,...params]=part.trim().toLowerCase().split(';');return name==='gzip'&&!params.some(p=>/^\s*q\s*=\s*0(?:\.0*)?\s*$/.test(p));});
   reply.header('Vary','Origin, Accept-Encoding').type('application/json; charset=utf-8');
   if(!accepted||data.length<1024||compressing>=4)return reply.send(Buffer.from(data));
@@ -73,7 +74,7 @@ export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(re
   if(!binding)return fail(reply,404,'WORLD_EXPIRED');
   if(limit('input:'+session,10))return fail(reply,429,'TRY_LATER');
   const requestedBase=b.base;
-  const exchange=()=>{const now=clock(),baseline=engine.baseline(lease,session,now);const result=engine.exchange(lease,session,input,now,action);return result.ok?sendSnapshot(req,reply,result.value,baseline,requestedBase,combatEnabled?engine.combatView(lease,session,now):undefined):fail(reply,statusFor(result.error),result.error);};
+  const exchange=()=>{const now=clock(),baseline=engine.baseline(lease,session,now),combatBase=engine.combatBaseline(lease,session,now);const result=engine.exchange(lease,session,input,now,action);return result.ok?sendSnapshot(req,reply,result.value,baseline,requestedBase,combatEnabled?engine.combatBaseline(lease,session,now):undefined,combatBase):fail(reply,statusFor(result.error),result.error);};
   if(clock()-binding.verified<5000)return exchange();
   // Cache identity only for position, never rewards. Revalidate at most 5s after successful auth.
   if(verifying>=3)return fail(reply,429,'TRY_LATER');
