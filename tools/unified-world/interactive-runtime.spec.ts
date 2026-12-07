@@ -67,7 +67,7 @@ async function assets(ids:string[]){
  const db=openBrowserFixtureDb();try{
   const snapshot:Record<string,unknown>={};
   // Closed allowlist, local fixture only. Compare all durable reward-bearing rows, not just the trial pouch.
-  for(const table of ['characters','progression','inventory_gear','inventory_materials','quest_counters','quest_claims','boss_clears','tower_clears','progress_rewards'] as const){
+  for(const table of ['characters','progression','inventory_gear','inventory_materials','quest_counters','quest_claims','boss_clears','tower_clears','reward_ledger','economy_ledger'] as const){
    const key=table==='characters'?'id':'character_id';
    snapshot[table]=(await db.query('SELECT to_jsonb(t) AS row FROM er.'+table+' t WHERE '+key+'=ANY($1::uuid[]) ORDER BY to_jsonb(t)::text',[ids])).rows;
   }return snapshot;
@@ -125,11 +125,17 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
    await expect(surface(page)).toHaveAttribute('data-dungeon-room',String(room+1),{timeout:10000});
   }
   await expect.poll(()=>va()?.mobs.some(m=>m.boss&&m.hazard)??false,{timeout:10000}).toBe(true);
-  const warning=va()!.mobs.find(m=>m.boss&&m.hazard)!.hazard!;
-  const beforeDodge=va()!.hp;await page.screenshot({path:info.outputPath('boss-telegraph.png')});
-  // Walk away from the server-confirmed hazard center before impact; no test teleport.
-  await walk(page,warning.x,Math.max(905,warning.y-warning.radius-38),30);
+  await expect.poll(()=>{const h=va()?.mobs.find(m=>m.boss)?.hazard;return !!h&&h.remainingMs>1200;},{timeout:12000}).toBe(true);
+  const warning=va()!.mobs.find(m=>m.boss&&m.hazard)!.hazard!,at=await attrs(page);
+  expect(Math.hypot(at.x-warning.x,at.y-warning.y)).toBeLessThan(warning.radius);
+  const beforeDodge=va()!.hp;
+  // Escape laterally inside the hostile area, not by crossing into the sanctuary.
+  const escapeX=warning.x+(at.x>=warning.x?1:-1)*(warning.radius+55);
+  await stage(page).focus();await page.keyboard.down(escapeX>at.x?'d':'a');
+  try{await expect.poll(async()=>Math.abs((await attrs(page)).x-warning.x),{timeout:Math.max(500,warning.remainingMs-100),intervals:[50,100]}).toBeGreaterThan(warning.radius+4);}finally{await page.keyboard.up(escapeX>at.x?'d':'a');}
+  await page.screenshot({path:info.outputPath('boss-dodge.png')});
   await expect.poll(()=>!va()?.mobs.find(m=>m.boss)?.hazard,{timeout:6000}).toBe(true);expect(va()!.hp).toBe(beforeDodge);
+  expect((await attrs(page)).y).toBeGreaterThanOrEqual(900);
   await b.screenshot({path:info.outputPath('second-player-boss.png')});
   const epoch=va()!.epoch,retired=leaseA;const renewed=page.waitForResponse(r=>r.ok()&&r.url().endsWith('/api/world/join'),{timeout:15000});
   expect((await page.request.post(api+'/leave',{headers:{origin},data:{lease:retired}})).status()).toBe(200);
