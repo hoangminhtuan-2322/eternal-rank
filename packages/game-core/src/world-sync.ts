@@ -24,7 +24,7 @@ export class WorldEngine{
  private readonly combat?:OpenWorldCombat;
  constructor(now=0,combatEpoch?:string){this.last=now;if(combatEpoch)this.combat=new OpenWorldCombat(combatEpoch);}
  private activeFighters(now:number){return [...this.actors.values()].filter(e=>this.live(e,now)||!!this.combat&&e.position.y>=900&&now-e.seen<PRESENCE_TTL).map(e=>({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout}));}
- combatView(lease:string,session:string,now:number):CombatView|undefined{const b=this.binding(lease,session,now);const e=b&&this.actors.get(b.owner);return e&&this.combat?.view({...e.position,id:e.identity.id,kind:e.identity.kind},now);}
+ combatView(lease:string,session:string,now:number):CombatView|undefined{const b=this.binding(lease,session,now);const e=b&&this.actors.get(b.owner);return e&&this.combat?.view({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},now);}
  get size(){return this.actors.size;}
  private live(e:Entry,now:number){return e.present&&now-e.seen<PRESENCE_TTL;}
  private stop(e:Entry){e.input={seq:e.input.seq,mask:0,run:false};e.velocity={x:0,y:0};}
@@ -37,7 +37,7 @@ export class WorldEngine{
    for(const [owner,e] of this.actors){
     if(this.last-e.seen>=RESUME_TTL){this.actors.delete(owner);continue;}
     if(!this.live(e,this.last)||this.last-e.inputAt>=INPUT_TTL){this.stop(e);continue;}
-    if(this.combat&&!this.combat.alive({...e.position,id:e.identity.id,kind:e.identity.kind},this.last)){this.stop(e);continue;}
+    if(this.combat&&!this.combat.alive({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},this.last)){this.stop(e);continue;}
     const state=stepWalk(e,directionsFromMask(e.input.mask),TICK_MS,e.input.run);
     e.position=state.position;e.velocity=state.velocity;
    }
@@ -91,7 +91,7 @@ export class WorldEngine{
   const e=this.actors.get(binding.owner)!;
   if(!parseWorldInput(input)||input.seq<=e.input.seq||input.seq-e.input.seq>64)return {ok:false,error:'STALE_INPUT'};
   e.input={...input};e.inputAt=now;e.seen=now;
-  if(action&&this.combat&&parseOpenAction(action))this.combat.act({...e.position,id:e.identity.id,kind:e.identity.kind},action,now,new Set([...this.actors.values()].filter(e=>this.live(e,now)).map(e=>e.identity.id)));
+  if(action&&this.combat&&parseOpenAction(action))this.combat.act({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},action,now,new Set([...this.actors.values()].filter(e=>this.live(e,now)).map(e=>e.identity.id)));
   const value=this.snapshot(e,now);e.baseline=value;e.combatBaseline=this.combat?.view({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},now);return {ok:true,value};
  }
  leave(lease:string,session:string,now:number){
