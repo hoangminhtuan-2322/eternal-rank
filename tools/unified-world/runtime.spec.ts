@@ -3,9 +3,9 @@ import {createBrowserActor,openBrowserFixtureDb,useBrowserActor} from '../../tes
 const root=(page:Page)=>page.locator('[data-unified-world=true]');
 const stage=(page:Page)=>page.getByRole('region',{name:'Thế giới tương tác',exact:true});
 const world=(page:Page)=>stage(page).locator('[data-scene]');
-async function openWorld(page:Page){
+async function openWorld(page:Page,username='browser_ugw',name='UGW Keeper'){
  const db=openBrowserFixtureDb();
- try{await useBrowserActor(page,await createBrowserActor(db,'browser_ugw','UGW Keeper','berserker'));}finally{await db.end();}
+ try{await useBrowserActor(page,await createBrowserActor(db,username,name,'berserker'));}finally{await db.end();}
  await page.addInitScript(()=>localStorage.setItem('er.graphics.v1',JSON.stringify({fps:30,quality:'low',reduced:false})));
  await page.goto('/');
  await expect(world(page)).toHaveAttribute('data-scene','ready',{timeout:20000});
@@ -59,4 +59,34 @@ test('UGW one viewport: NPC proximity, modal input isolation and server battle z
  await expect(world(page)).toHaveAttribute('data-scene','ready',{timeout:20000});await expect(root(page).locator('canvas')).toHaveCount(1);
  if(process.env.ER_UNIFIED_WORLD!=='1')await expect.poll(async()=>Number(await world(page).getAttribute('data-y'))).toBeGreaterThan(780);
  expect(errors).toEqual([]);
+});
+
+test('UGW02 two authenticated browsers see each other move and reconnect',async({page,browser},info)=>{
+ test.skip(process.env.ER_UNIFIED_WORLD!=='1','Requires explicit isolated world opt-in');
+ const second=await browser.newContext({baseURL:'http://localhost:5173',viewport:{width:1280,height:800}});
+ try{
+  const b=await second.newPage();
+  await openWorld(page,'browser_ugw_a','World A');
+  await openWorld(b,'browser_ugw_b','World B');
+  for(const p of [page,b]){
+   await expect(world(p)).toHaveAttribute('data-world-connection','online',{timeout:20000});
+   await expect(world(p)).toHaveAttribute('data-world-peers','1',{timeout:15000});
+   await expect(world(p)).toHaveAttribute('data-rendered-peers','1',{timeout:15000});
+   await expect(root(p).locator('canvas')).toHaveCount(1);
+  }
+  const mark=(p:Page)=>root(p).locator('.ugwMinimap svg circle[fill="#a8ddff"]');
+  await expect(mark(b)).toHaveCount(1);
+  const initial=Number(await mark(b).getAttribute('cx'));
+  await stage(page).focus();await page.keyboard.down('d');
+  try{await expect.poll(async()=>Number(await mark(b).getAttribute('cx')),{timeout:8000}).toBeGreaterThan(initial+45);}
+  finally{await page.keyboard.up('d');}
+  await b.screenshot({path:info.outputPath('two-real-players.png')});
+  await second.setOffline(true);
+  await expect(world(page)).toHaveAttribute('data-world-peers','0',{timeout:12000});
+  await expect(world(page)).toHaveAttribute('data-rendered-peers','0',{timeout:12000});
+  await second.setOffline(false);
+  await expect(world(b)).toHaveAttribute('data-world-connection','online',{timeout:20000});
+  await expect(world(page)).toHaveAttribute('data-world-peers','1',{timeout:15000});
+  await expect(world(b)).toHaveAttribute('data-rendered-peers','1',{timeout:15000});
+ }finally{await second.close();}
 });
