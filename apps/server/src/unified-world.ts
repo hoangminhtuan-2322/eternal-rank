@@ -8,6 +8,7 @@ import {fixedWindowLimiter} from './rate-limit.ts';
 import {WorldEngine,parseWorldInput,TICK_MS,type WorldSnapshot} from '../../../packages/game-core/src/world-sync.ts';
 import {encodeWorldPacket} from '../../../packages/game-core/src/world-delta.ts';
 import {parseOpenAction,type CombatView} from '../../../packages/game-core/src/open-world-combat.ts';
+import {readWorldCharacter} from './world-loadout.ts';
 import type {HeroClass} from '../../../packages/game-core/src/exploration.ts';
 const clock=()=>performance.now();
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -52,9 +53,11 @@ export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(re
   if(admission('world',600)||limit('join:'+session,2))return fail(reply,429,'TRY_LATER');
   const client=b.client;
   return verify(req,reply,async owner=>{
-   const row=(await db.query('SELECT id,name,class_id FROM er.characters WHERE owner_id=$1',[owner])).rows[0];
-   if(!row||!['berserker','ranger','elementalist'].includes(row.class_id))return fail(reply,409,'CHARACTER_REQUIRED');
-   const result=engine.join({owner,id:row.id,name:row.name,kind:row.class_id as HeroClass},session,client,randomUUID(),clock());
+   const row=combatEnabled?await readWorldCharacter(db,owner):undefined;
+   const basic=combatEnabled?undefined:(await db.query('SELECT id,name,class_id FROM er.characters WHERE owner_id=$1',[owner])).rows[0];
+   const identity=row??(basic&&['berserker','ranger','elementalist'].includes(basic.class_id)?{owner,id:basic.id,name:basic.name,kind:basic.class_id as HeroClass}:undefined);
+   if(!identity)return fail(reply,409,'CHARACTER_REQUIRED');
+   const result=engine.join(identity,session,client,randomUUID(),clock());
    return result.ok?{...result.value,...(combatEnabled?{combat:engine.combatView(result.value.lease,session,clock())}:{})}:fail(reply,statusFor(result.error),result.error);
   });
  });
