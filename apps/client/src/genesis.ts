@@ -16,7 +16,7 @@ import {walkPose} from './character-motion.ts';
 import {GAIT_LENGTH} from './hero-kinematics.ts';
 import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {createTrialBeacon} from './trial-beacon.ts';
-export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
+export type Telemetry={peersRendered?:number;x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
 export type WorldOptions={sharedWorld?:()=>{self:Point;peers:WorldPlayer[]}|undefined;usePainted?:boolean;landmarks?:readonly (Point&{label:string;kind:'npc'|'gate'})[];position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
 class GenesisScene extends Phaser.Scene{
@@ -219,8 +219,8 @@ class GenesisScene extends Phaser.Scene{
    v.blend=smoothMotion(v.blend,moving?Math.min(1,actualSpeed/WORLD.speed):0,delta,65);
    const heading=moving?{x:dx/travel,y:dy/travel}:Math.hypot(p.vx,p.vy)>1?{x:p.vx/Math.hypot(p.vx,p.vy),y:p.vy/Math.hypot(p.vx,p.vy)}:{x:0,y:1};
    const effort=Phaser.Math.Clamp((actualSpeed-WORLD.speed)/(WORLD.runSpeed-WORLD.speed),0,1);
-   v.hero.rig?.walk(v.gait,this.options.settings.reduced?0:v.blend,effort,heading.x*v.hero.body.scaleX,heading.y,1,{root:p,dt:delta,enabled:!this.options.settings.reduced});
-   v.hero.setStride(walkPose(p.kind,v.gait,v.blend,time,this.options.settings.reduced).stride);
+   if(moving||v.blend>.005||travel>=60)v.hero.rig?.walk(v.gait,this.options.settings.reduced?0:v.blend,effort,heading.x*v.hero.body.scaleX,heading.y,1,{root:p,dt:delta,enabled:!this.options.settings.reduced});
+   if(moving||v.blend>.005||travel>=60)v.hero.setStride(walkPose(p.kind,v.gait,v.blend,time,this.options.settings.reduced).stride);
    v.position={x:p.x,y:p.y};
   }
  }
@@ -313,7 +313,7 @@ class GenesisScene extends Phaser.Scene{
   if(previousAtmosphere!==this.appliedAtmosphere||visibilityChanged||moving!==this.reportedMoving||((visible||moving)&&time-this.lastReport>=160)){
    this.reportedMoving=moving;
    this.lastReport=time;const camera=this.cameras.main;
-   this.options.onFrame({x:Math.round(next.x*10)/10,y:Math.round(next.y*10)/10,cameraX:Math.round(camera.scrollX),cameraY:Math.round(camera.scrollY),fps:measuredFps,moving,particles:this.motes.length,renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas',rain:this.rain,lighting:this.appliedAtmosphere.light,weather:this.appliedAtmosphere.weather});
+   this.options.onFrame({peersRendered:this.peers.size,x:Math.round(next.x*10)/10,y:Math.round(next.y*10)/10,cameraX:Math.round(camera.scrollX),cameraY:Math.round(camera.scrollY),fps:measuredFps,moving,particles:this.motes.length,renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas',rain:this.rain,lighting:this.appliedAtmosphere.light,weather:this.appliedAtmosphere.weather});
   }
  }
 }
