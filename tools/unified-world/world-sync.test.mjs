@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {gzipSync} from 'node:zlib';
+import {packWorldSnapshot,unpackWorldSnapshot} from '../../packages/game-core/src/world-wire.ts';
 import {WorldEngine,parseWorldInput,maskFromDirections,INPUT_TTL,WORLD_CAP} from '../../packages/game-core/src/world-sync.ts';
 import {WORLD,canStand} from '../../packages/game-core/src/exploration.ts';
 import {WorldBuffer} from '../../apps/client/src/world-connection.ts';
@@ -83,16 +85,25 @@ test('snapshot buffer interpolates without extrapolation and hides stale peers',
 });
 test('50-player 10-minute deterministic simulation, collisions and traffic bounded',()=>{
  const e=new WorldEngine();for(let i=0;i<50;i++)join(e,i);
- const begin=performance.now();let bytes=0,packets=0;
+ const begin=performance.now();let bytes=0,wireBytes=0,gzipBytes=0,gzipSamples=0,packets=0;
  for(let t=50;t<=600000;t+=50){
   e.advance(t);
   if(t%200===0){for(let i=0;i<50;i++){
    const mask=[1,2,4,8,9,6,0][(Math.floor(t/2000)+i)%7];
    const r=input(e,i,t/200,mask,t,i%3===0);assert.ok(r.ok);
    assert.ok(canStand(r.value.self));assert.ok(r.value.peers.length<=49);
-   bytes+=Buffer.byteLength(JSON.stringify(r.value));packets++;
+   bytes+=Buffer.byteLength(JSON.stringify(r.value));
+   const wire=packWorldSnapshot(r.value),encoded=JSON.stringify(wire);wireBytes+=Buffer.byteLength(encoded);
+   if(packets%100===0){const decoded=unpackWorldSnapshot(wire);assert.ok(decoded);assert.equal(decoded.peers.length,r.value.peers.length);assert.ok(Math.abs(decoded.self.x-r.value.self.x)<=.00501);assert.ok(Math.abs(decoded.self.y-r.value.self.y)<=.00501);gzipBytes+=gzipSync(encoded,{level:1}).length;gzipSamples++;}
+   packets++;
   }}
  }
  assert.equal(e.size,50);assert.equal(packets,150000);
- console.log('UGW_SIM '+JSON.stringify({players:50,simulatedSeconds:600,packets,bytes,elapsedMs:performance.now()-begin}));
+ console.log('UGW_SIM '+JSON.stringify({players:50,simulatedSeconds:600,packets,bytes,wireBytes,gzipBytes,gzipSamples,estimatedGzipBytes:Math.round(gzipBytes/gzipSamples*packets),elapsedMs:performance.now()-begin}));
+});
+
+test('wire rejects duplicate ids, invalid positions, overflow and malformed peers',()=>{
+ const e=new WorldEngine();join(e,1);join(e,2);const wire=packWorldSnapshot(input(e,1,1,0,0).value);
+ assert.ok(unpackWorldSnapshot(wire));
+ for(const mutate of [w=>w[4].push(w[3]),w=>w[3][3]=-1,w=>w[2]=51,w=>w[4][0][2]=3,w=>w[4][0][5]=null,w=>w[4]=Array(50).fill(w[3])]){const bad=structuredClone(wire);mutate(bad);assert.equal(unpackWorldSnapshot(bad),undefined);}
 });
