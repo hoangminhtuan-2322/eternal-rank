@@ -5,7 +5,7 @@ export type Fighter=Point&{id:string;kind:HeroClass};
 export type Mob=Point&{id:string;kind:EnemyId;hp:number;maxHp:number;state:'idle'|'chase'|'windup'|'dead'};
 export type Drop=Point&{id:string;item:'ore';quantity:number};
 export type CombatEvent={id:number;kind:'attack'|'skill'|'hit'|'kill'|'pickup'|'respawn';actor:string;target:string;amount:number;x:number;y:number};
-export type CombatView={hp:number;maxHp:number;mana:number;maxMana:number;attackMs:number;skillMs:number;deadMs:number;ore:number;mobs:Mob[];drops:Drop[];events:CombatEvent[];result:string};
+export type CombatView={epoch:string;selfId:string;hp:number;maxHp:number;mana:number;maxMana:number;attackMs:number;skillMs:number;deadMs:number;ore:number;mobs:Mob[];drops:Drop[];events:CombatEvent[];result:string};
 const WEAPONS:Record<HeroClass,WeaponId>={berserker:'greatsword',ranger:'bow',elementalist:'staff'};
 const home=[{x:510,y:965,kind:'training_slime'},{x:670,y:980,kind:'training_slime'},{x:920,y:980,kind:'training_wolf'},{x:1060,y:965,kind:'training_wolf'},{x:1250,y:960,kind:'training_sentinel'}] as const;
 const RANGE=650,SAFE_Y=900,LEASH=240,DROP_TTL=30000,MAX_DROPS=40,MAX_ORE=10000;
@@ -45,11 +45,12 @@ export class OpenWorldCombat{
  retain(ids:ReadonlySet<string>){for(const id of this.vitals.keys())if(!ids.has(id))this.vitals.delete(id);for(const [id,d] of this.drops)if(!ids.has(d.owner))this.drops.delete(id);for(const m of this.mobs)for(const id of m.damage.keys())if(!ids.has(id))m.damage.delete(id);}
  tick(players:Fighter[],now:number,dt:number,respawn:(id:string)=>void){
   const active=new Map(players.map(p=>[p.id,p]));
+  const respawned=new Set<string>();
   for(const [id,d] of this.drops)if(d.expires<=now)this.drops.delete(id);
   this.events=this.events.filter(e=>now-e.at<=1000);
   for(const p of players){
    const v=this.vital(p,now);
-   if(!v.hp&&now>=v.deadUntil){respawn(p.id);v.hp=v.maxHp;v.mana=v.maxMana;v.regenAt=now+1000;v.result='RESPAWN';this.event('respawn',p.id,p.id,0,WORLD.spawn,now);}
+   if(!v.hp&&now>=v.deadUntil){respawned.add(p.id);respawn(p.id);v.hp=v.maxHp;v.mana=v.maxMana;v.regenAt=now+1000;v.result='RESPAWN';this.event('respawn',p.id,p.id,0,WORLD.spawn,now);}
    else if(v.hp&&now>=v.regenAt){v.regenAt=now+1000;v.mana=Math.min(v.maxMana,v.mana+2);if(!hostile(p))v.hp=Math.min(v.maxHp,v.hp+6);}
   }
   for(const m of this.mobs){
@@ -57,9 +58,9 @@ export class OpenWorldCombat{
     if(now>=m.readyAt){Object.assign(m,m.home);m.hp=m.maxHp;m.state='idle';m.damage.clear();m.target=undefined;m.strikeAt=0;}
     continue;
    }
-   const eligible=(p:Fighter)=>hostile(p)&&this.alive(p,now)&&dist(p,m.home)<=LEASH&&dist(p,m)<=190;
+   const eligible=(p:Fighter)=>!respawned.has(p.id)&&hostile(p)&&this.alive(p,now)&&dist(p,m.home)<=LEASH&&dist(p,m)<=190;
    let target=m.target?active.get(m.target):undefined;
-   if(!target||!eligible(target)){m.target=undefined;target=players.filter(eligible).sort((a,b)=>dist(a,m)-dist(b,m)||a.id.localeCompare(b.id))[0];}
+   if(!target||!eligible(target)){m.target=undefined;m.strikeAt=0;m.state='idle';target=players.filter(eligible).sort((a,b)=>dist(a,m)-dist(b,m)||a.id.localeCompare(b.id))[0];}
    if(!target){
     m.state='idle';m.strikeAt=0;
     if(dist(m,m.home)>4)this.walk(m,m.home,dt);
@@ -118,7 +119,7 @@ export class OpenWorldCombat{
  }
  view(p:Fighter,now:number):CombatView{
   const v=this.vital(p,now);
-  return {hp:v.hp,maxHp:v.maxHp,mana:v.mana,maxMana:v.maxMana,attackMs:Math.max(0,Math.ceil(v.attackAt-now)),skillMs:Math.max(0,Math.ceil(v.skillAt-now)),deadMs:Math.max(0,Math.ceil(v.deadUntil-now)),ore:v.ore,result:v.result,
+  return {epoch:this.epoch,selfId:p.id,hp:v.hp,maxHp:v.maxHp,mana:v.mana,maxMana:v.maxMana,attackMs:Math.max(0,Math.ceil(v.attackAt-now)),skillMs:Math.max(0,Math.ceil(v.skillAt-now)),deadMs:Math.max(0,Math.ceil(v.deadUntil-now)),ore:v.ore,result:v.result,
    mobs:this.mobs.filter(m=>dist(p,m)<=RANGE).map(({id,kind,x,y,hp,maxHp,state})=>({id,kind,x,y,hp,maxHp,state})),
    drops:[...this.drops.values()].filter(d=>d.owner===p.id&&dist(p,d)<=RANGE).map(({id,item,quantity,x,y})=>({id,item,quantity,x,y})),
    events:this.events.filter(e=>dist(e,p)<=RANGE).slice(-16).map(({at,...e})=>e)};
