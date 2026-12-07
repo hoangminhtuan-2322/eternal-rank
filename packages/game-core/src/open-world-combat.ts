@@ -52,6 +52,12 @@ export class OpenWorldCombat{
  private event(kind:CombatEvent['kind'],actor:string,target:string,amount:number,p:Point,now:number,weapon?:WeaponId){
   this.events.push({id:++this.serial,kind,actor,target,amount,x:p.x,y:p.y,at:now,...(weapon?{weapon}:{})});if(this.events.length>64)this.events.shift();
  }
+ refreshLoadout(p:Fighter,loadout:WorldLoadout){
+  const v=this.vitals.get(p.id);if(!v)return;
+  const c=createCombat(p.kind,loadout.weapon,'training_slime');
+  v.loadout={...loadout};v.maxHp=c.maxHp+loadout.hp;v.maxMana=c.maxMana+loadout.mana;
+  v.hp=Math.min(v.hp,v.maxHp);v.mana=Math.min(v.mana,v.maxMana);
+ }
  ore(p:Fighter,now:number){return this.vital(p,now).ore;}
  alive(p:Fighter,now:number){return this.vital(p,now).hp>0;}
  /** Reset only expired actor records; a reconnect retains HP, cooldown and trial pouch. */
