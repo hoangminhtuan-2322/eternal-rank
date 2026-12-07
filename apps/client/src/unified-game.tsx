@@ -48,7 +48,7 @@ export function UnifiedGame(){
   {!avatar?<div className="ugwLoginBackdrop"><h1>{project.name}</h1></div>:zone==='sanctuary'?<>
    <UnifiedWorldSurface key={avatar.id} locale={locale} kind={kind} settings={settings} position={position} blocked={panel!==null} onInteract={setPanel}/>
    <div className="ugwIdentity"><img src={heroArtwork[kind]} alt=""/><div><strong>{avatar.name}</strong><span>{t.level} {avatar.level} · {avatar.gold} Gold</span><small>{avatar.exp} EXP</small></div></div>
-   <div className="ugwZoneLabel">{t.sanctuary}</div>
+   <div className="ugwZoneLabel"><span className="ugwSanctuaryName">{t.sanctuary}</span><span className="ugwWildsName">{locale==='vi'?'Vùng Hoang Dã':'The Wilds'}</span></div>
    <nav className="ugwMenu" aria-label={locale==='vi'?'HUD trong game':'In-game HUD'}>{menu.map(id=><button key={id} type="button" onClick={()=>setPanel(id)}>{t[id]}</button>)}</nav>
   </>:<Suspense fallback={<div className="worldOverlay">{t.loading}</div>}><Battle key={avatar.id} locale={locale} refresh={refresh} onReward={sync} onExit={()=>setZone('sanctuary')}/></Suspense>}
   <div className="ugwSystem"><span role="status"><i className={'dot '+status}/>{m[status]}</span><button onClick={()=>setAttempt(n=>n+1)} aria-label={m.retry}>↻</button><button onClick={()=>void fullscreen()}>{t.fullscreen}</button></div>
@@ -65,7 +65,7 @@ export function UnifiedGame(){
    {panel==='rank'&&<Rank locale={locale} characterId={avatar.id} initialOpen/>}
    {panel==='pvp'&&<Pvp locale={locale} characterId={avatar.id} initialOpen/>}
    {panel==='season'&&<Season locale={locale} characterId={avatar.id} name={avatar.name} initialOpen/>}
-   {panel==='travel'&&<div className="ugwTravel"><p>{t.desc}</p><button onClick={()=>{setPanel(null);setZone('battle');}}>{t.enter}</button></div>}
+   {panel==='travel'&&<div className="ugwTravel">{import.meta.env.VITE_ER_INTERACTIVE_WORLD==='1'&&<p>{locale==='vi'?'Đi bộ về phía nam để săn quái và gặp Vua Rêu thử nghiệm. Không nhận tài sản vĩnh viễn tại vùng hoang dã. Phó bản chính thức bên dưới vẫn sử dụng trận đấu riêng có thưởng.':'Walk south to hunt and challenge the trial Moss King. Wilds rewards are not permanent. The official dungeon below still uses a separate rewarded encounter.'}</p>}<p>{t.desc}</p><button onClick={()=>{setPanel(null);setZone('battle');}}>{t.enter}</button></div>}
    {panel==='settings'&&<div className="ugwSettings"><label>{t.fps}<select value={settings.fps} onChange={e=>changeSettings(parseSettings({...settings,fps:Number(e.target.value)}))}>{[30,60,120,0].map(n=><option key={n} value={n}>{n?n+' FPS':t.auto}</option>)}</select></label><label>{t.quality}<select value={settings.quality} onChange={e=>changeSettings(parseSettings({...settings,quality:e.target.value}))}><option value="high">{t.high}</option><option value="low">{t.low}</option></select></label><label><input type="checkbox" checked={settings.reduced} onChange={e=>changeSettings({...settings,reduced:e.target.checked})}/>{t.reduced}</label><div className="ugwLanguages"><button aria-pressed={locale==='vi'} onClick={()=>setLocale('vi')}>VI</button><button aria-pressed={locale==='en'} onClick={()=>setLocale('en')}>EN</button></div></div>}
   </Suspense></Window>}
  </main>;
