@@ -1,6 +1,6 @@
 import {WORLD,stepWalk,type Direction,type Point,type HeroClass} from './exploration.ts';
 import {OpenWorldCombat,parseOpenAction,type OpenAction,type CombatView} from './open-world-combat.ts';
-import {interactionError,landmarks,parseInteraction,transitionTrial,trialQuest,type TrialState,type InteractionView,type InteractionError} from './world-interaction.ts';
+import {arrivalSpawn,interactionError,landmarks,parseInteraction,transitionTrial,trialQuest,type TrialState,type InteractionView,type InteractionError} from './world-interaction.ts';
 import type {WorldLoadout} from './world-loadout.ts';
 export const WORLD_CAP=50,TICK_MS=50,INPUT_TTL=650,PRESENCE_TTL=5000,RESUME_TTL=30000,INTEREST_RADIUS=650;
 export type WorldInput={seq:number;mask:number;run:boolean};
@@ -70,7 +70,7 @@ export class WorldEngine{
    return {ok:true,value:{lease:prior.lease,snapshot:this.snapshot(prior,now)}};
   }
   if(!prior&&this.actors.size>=WORLD_CAP)return {ok:false,error:'WORLD_FULL'};
-  const position=prior?.identity.id===identity.id?{...prior.position}:{...WORLD.spawn};
+  const position=prior?.identity.id===identity.id?{...prior.position}:this.interactive?arrivalSpawn([...this.actors.values()].map(e=>e.position)):{...WORLD.spawn};
   const e:Entry={identity:{...identity,loadout:prior?.identity.id===identity.id?prior.identity.loadout??identity.loadout:identity.loadout},session,client,lease,position,velocity:{x:0,y:0},input:{seq:0,mask:0,run:false},seen:now,inputAt:now,verified:now,present:true,trial:prior?.identity.id===identity.id?prior.trial:undefined};
   this.actors.set(identity.owner,e);
   return {ok:true,value:{lease,snapshot:this.snapshot(e,now)}};
