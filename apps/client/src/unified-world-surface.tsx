@@ -6,6 +6,7 @@ import {connectWorld,type WorldConnection} from './world-connection.ts';
 import type {WorldSnapshot} from '../../../packages/game-core/src/world-sync.ts';
 import type {CombatView,OpenAction} from '../../../packages/game-core/src/open-world-combat.ts';
 import {cycleCombatTarget,type RenderTarget} from './combat-presentation.ts';
+import {worldZone,type InteractionVerb,type TrialQuest} from '../../../packages/game-core/src/world-interaction.ts';
 import {InputFacing} from './input-facing.ts';
 import {landmarks,nearestLandmark,type WorldWindow} from './world-landmarks.ts';
 export type PositionRef={current:Point};
@@ -17,6 +18,9 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
  const [frame,setFrame]=useState<Telemetry|null>(null);
  const networkEnabled=import.meta.env.VITE_ER_UNIFIED_WORLD==='1';
  const combatEnabled=networkEnabled&&import.meta.env.VITE_ER_OPEN_WORLD_COMBAT==='1';
+ const interactiveEnabled=combatEnabled&&import.meta.env.VITE_ER_INTERACTIVE_WORLD==='1';
+ const [npc,setNpc]=useState(false),[quest,setQuest]=useState<TrialQuest>(),[npcError,setNpcError]=useState(''),[npcBusy,setNpcBusy]=useState(false);
+ const npcPending=useRef(false);
  const [combat,setCombat]=useState<CombatView>(),[selected,setSelected]=useState('');
  const renderTargets=useRef<RenderTarget[]>([]);
  const combatRef=useRef<CombatView|undefined>(undefined),targetRef=useRef('');
@@ -38,7 +42,20 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
   if(kind!=='pickup')selectTarget(picked);
   transport.current?.action({kind,target:picked});
  }
- function interact(){if(locked.current||!readyRef.current||(networkEnabled&&connectionRef.current!=='online'))return;const target=nearestLandmark(networkEnabled?(authoritative.current?.self??position.current):position.current);if(target){clear();callback.current(target.window);}}
+ async function requestInteraction(id:string,verb:InteractionVerb){
+  const client=transport.current;
+  if(!interactiveEnabled||!client||npcPending.current||locked.current||!readyRef.current||connectionRef.current!=='online')return;
+  clear();npcPending.current=true;setNpcBusy(true);setNpcError('');
+  try{
+   const result=await client.interact({landmark:id,verb});
+   if(transport.current!==client||locked.current||!readyRef.current)return;
+   if(!result.ok){setNpcError(result.error);return;}
+   setQuest(result.value.quest);
+   if(id==='warden')setNpc(true);else{setNpc(false);callback.current(result.value.window);}
+  }finally{npcPending.current=false;setNpcBusy(false);}
+ }
+ function interact(){if(locked.current||!readyRef.current||(networkEnabled&&connectionRef.current!=='online'))return;const target=nearestLandmark(networkEnabled?(authoritative.current?.self??position.current):position.current);if(target){if(interactiveEnabled)void requestInteraction(target.id,'open');else{clear();callback.current(target.window);}}}
+
  useEffect(()=>{
   const down=(e:KeyboardEvent)=>{
    if(locked.current||!readyRef.current||(networkEnabled&&connectionRef.current!=='online')||document.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented)return;
@@ -73,16 +90,28 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
   return()=>{disposed=true;readyRef.current=false;clearTimeout(timeout);game?.destroy(true);mount.remove();};
  },[kind,settings,locale,generation,networkEnabled,combatEnabled]);
  const nearby=frame&&status==='ready'&&(!networkEnabled||connection==='online')?nearestLandmark(networkEnabled?(snapshot?.self??frame):frame):undefined;
+ useEffect(()=>{if(blocked||connection!=='online'||nearby?.id!=='warden'||combat?.hp===0)setNpc(false);},[blocked,connection,nearby?.id,combat?.hp]);
  const onlineText=locale==='vi'?{connecting:'Đang kết nối thế giới',online:'Trực tuyến',reconnecting:'Đang kết nối lại · di chuyển tạm dừng','in-use':'Nhân vật đang chơi ở phiên khác',unauthorized:'Phiên đăng nhập hết hạn'}:{connecting:'Connecting world',online:'Online',reconnecting:'Reconnecting · movement paused','in-use':'Character active in another session',unauthorized:'Session expired'};
  function touch(e:PointerEvent<HTMLButtonElement>,direction:Direction){if(blocked||!readyRef.current||(networkEnabled&&connectionRef.current!=='online')||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();stage.current?.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,direction);sync(true);}
  function release(e:PointerEvent<HTMLButtonElement>){if(pointers.current.delete(e.pointerId))sync();}
- return <div className="ugwSurface" data-world="sanctuary" data-combat-mode={combatEnabled}>
+ return <div className="ugwSurface" data-world={worldZone(snapshot?.self??position.current)} data-combat-mode={combatEnabled} data-interactive-mode={interactiveEnabled}>
   <div className="ugwStage" ref={stage} tabIndex={0} role="region" aria-label={locale==='vi'?'Thế giới tương tác':'Interactive world'} onPointerDown={()=>{if(!blocked)stage.current?.focus({preventScroll:true});}}>
-   <div className="ugwCanvas" ref={host} data-scene={status} data-x={frame?.x} data-y={frame?.y} data-camera-x={frame?.cameraX} data-camera-y={frame?.cameraY} data-renderer={frame?.renderer} data-world-connection={networkEnabled?connection:'local'} data-world-peers={connection==='online'?(snapshot?.peers.length??0):0} data-rendered-peers={frame?.peersRendered??0} data-world-tick={snapshot?.tick} data-combat-enabled={combatEnabled&&!!combat} data-selected-target={selected} data-combat-targets={combatEnabled?JSON.stringify(frame?.combatTargets??[]):undefined} data-combat-strikes={frame?.combatStrikes} data-combat-skill-effects={frame?.combatSkillEffects} data-combat-weapon={combat?.weapon} data-combat-hp={combat?.hp} data-combat-ore={combat?.ore} data-combat-result={combat?.result} data-combat-mobs={combat?.mobs.filter(m=>m.hp>0).length} data-authoritative-x={snapshot?.self.x} data-authoritative-y={snapshot?.self.y} data-authoritative-speed={snapshot?Math.hypot(snapshot.self.vx,snapshot.self.vy):undefined}/>
+   <div className="ugwCanvas" ref={host} data-scene={status} data-x={frame?.x} data-y={frame?.y} data-camera-x={frame?.cameraX} data-camera-y={frame?.cameraY} data-renderer={frame?.renderer} data-world-connection={networkEnabled?connection:'local'} data-world-peers={connection==='online'?(snapshot?.peers.length??0):0} data-rendered-peers={frame?.peersRendered??0} data-world-tick={snapshot?.tick} data-combat-enabled={combatEnabled&&!!combat} data-npc-quest={quest?.state} data-selected-target={selected} data-combat-targets={combatEnabled?JSON.stringify(frame?.combatTargets??[]):undefined} data-combat-strikes={frame?.combatStrikes} data-combat-skill-effects={frame?.combatSkillEffects} data-combat-weapon={combat?.weapon} data-combat-hp={combat?.hp} data-combat-ore={combat?.ore} data-combat-result={combat?.result} data-combat-mobs={combat?.mobs.filter(m=>m.hp>0).length} data-authoritative-x={snapshot?.self.x} data-authoritative-y={snapshot?.self.y} data-authoritative-speed={snapshot?Math.hypot(snapshot.self.vx,snapshot.self.vy):undefined}/>
    {status!=='ready'&&<div className="worldOverlay">{status==='loading'?t.loading:t.failed}{status==='failed'&&<button onClick={()=>setGeneration(n=>n+1)}>{t.retry}</button>}</div>}
   </div>
-  <div className="ugwMinimap" aria-label={t.map}><svg viewBox={'0 0 '+WORLD.width+' '+WORLD.height} role="img" aria-label={t.map}><rect width={WORLD.width} height={WORLD.height} fill="#18382f"/><path d="M800 0V1100" stroke="#978a66" strokeWidth="84"/>{landmarks.map(p=><circle key={p.id} cx={p.x} cy={p.y} r="26" fill={p.kind==='gate'?'#9fd6f7':'#e6bf75'}/>)}{networkEnabled&&connection==='online'&&snapshot?.peers.map(p=><circle key={p.id} cx={p.x} cy={p.y} r="20" fill="#a8ddff"/>)}{frame&&<><rect x={frame.cameraX} y={frame.cameraY} width={VIEW.width} height={VIEW.height} stroke="#c7b491" strokeWidth="12" fill="none"/><circle cx={frame.x} cy={frame.y} r="28" fill="#fff7c0" stroke="#182a32" strokeWidth="8"/></>}</svg><span>{frame?.fps||'—'} FPS · {frame?.renderer.toUpperCase()||'—'}</span></div>
-  {!blocked&&nearby&&<button className="ugwInteract" onClick={interact}><kbd>E</kbd> {t.interact} · {nearby[locale]}</button>}
+  <div className="ugwMinimap" aria-label={t.map}><svg viewBox={'0 0 '+WORLD.width+' '+WORLD.height} role="img" aria-label={t.map}><rect width={WORLD.width} height={WORLD.height} fill="#18382f"/>{interactiveEnabled&&<><rect x="0" y="900" width={WORLD.width} height={WORLD.height-900} fill="#714d38"/>{combat?.mobs.filter(m=>m.hp>0).map(m=><circle key={m.id} cx={m.x} cy={m.y} r="14" fill="#ef9278"/>)}{combat?.drops.map(d=><rect key={d.id} x={d.x-9} y={d.y-9} width="18" height="18" fill="#f4d483"/>)}</>}<path d="M800 0V1100" stroke="#978a66" strokeWidth="84"/>{landmarks.map(p=><circle key={p.id} cx={p.x} cy={p.y} r="26" fill={p.kind==='gate'?'#9fd6f7':'#e6bf75'}/>)}{networkEnabled&&connection==='online'&&snapshot?.peers.map(p=><circle key={p.id} cx={p.x} cy={p.y} r="20" fill="#a8ddff"/>)}{frame&&<><rect x={frame.cameraX} y={frame.cameraY} width={VIEW.width} height={VIEW.height} stroke="#c7b491" strokeWidth="12" fill="none"/><circle cx={frame.x} cy={frame.y} r="28" fill="#fff7c0" stroke="#182a32" strokeWidth="8"/></>}</svg><span>{frame?.fps||'—'} FPS · {frame?.renderer.toUpperCase()||'—'}</span></div>
+  {!blocked&&nearby&&<button className="ugwInteract" onClick={interact} disabled={npcBusy}><kbd>E</kbd> {t.interact} · {nearby[locale]}</button>}
+  {interactiveEnabled&&npc&&!blocked&&nearby?.id==='warden'&&connection==='online'&&<aside className="ugwNpcDialogue" aria-label={locale==='vi'?'Đối thoại người giữ nhiệm vụ':'Quest warden dialogue'}>
+   <header><strong>{locale==='vi'?'Người giữ nhiệm vụ':'Quest warden'}</strong><button onClick={()=>{setNpc(false);stage.current?.focus();}} aria-label="Close NPC">×</button></header>
+   <p>{locale==='vi'?'Thu thập một quặng mới ở vùng hoang dã rồi quay lại gặp ta.':'Collect one new ore in the wilds and return to me.'}</p>
+   <small>{locale==='vi'?'Nhiệm vụ thử nghiệm · không thưởng tài sản':'Trial quest · no account rewards'}</small>
+   <p role="status">{locale==='vi'?({available:'Có thể nhận',active:'Đang thực hiện',ready:'Có thể hoàn thành',completed:'Đã hoàn thành'} as const)[quest?.state??'available']:quest?.state} · {quest?.amount??0}/1</p>
+   {quest?.state==='available'&&<button disabled={npcBusy} onClick={()=>void requestInteraction('warden','accept')}>{locale==='vi'?'Nhận nhiệm vụ':'Accept quest'}</button>}
+   {quest?.state==='ready'&&<button disabled={npcBusy} onClick={()=>void requestInteraction('warden','turn-in')}>{locale==='vi'?'Hoàn thành':'Turn in'}</button>}
+   {quest?.state==='active'&&<button disabled={npcBusy} onClick={()=>void requestInteraction('warden','open')}>{locale==='vi'?'Kiểm tra tiến độ':'Check progress'}</button>}
+   <button onClick={()=>{setNpc(false);clear();callback.current('journal');}}>{locale==='vi'?'Sổ nhiệm vụ chính thức':'Official quest journal'}</button>
+  </aside>}
+  {interactiveEnabled&&npcError&&<div className="ugwNpcNotice" role="status">{locale==='vi'?({OUT_OF_RANGE:'Đến gần NPC hơn',BLOCKED_PATH:'Đường tương tác bị chắn',WORLD_UNAVAILABLE:'Kết nối chưa sẵn sàng',WORLD_EXPIRED:'Phiên đã hết hạn',TRY_LATER:'Thử lại sau',QUEST_NOT_READY:'Chưa đủ quặng mới',QUEST_ALREADY_STARTED:'Đã nhận nhiệm vụ',DEFEATED:'Nhân vật đã gục'} as Record<string,string>)[npcError]??'Không thể tương tác':npcError}</div>}
   {combatEnabled&&combat&&<>
    <div className="ugwCombatHud" aria-label={locale==='vi'?'Trạng thái chiến đấu':'Combat status'}>
     <small>{(snapshot?.self.y??0)>=900?(locale==='vi'?'Hoang dã · PvE':'Wilds · PvE'):(locale==='vi'?'Vùng an toàn':'Safe zone')} · {combat.weapon}</small>
