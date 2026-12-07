@@ -1,12 +1,13 @@
 import {WORLD,canStand,move,type Point,type Direction,type HeroClass} from './exploration.ts';
 import {createCombat,damage,trainingEnemies,weaponProfiles,type EnemyId,type WeaponId} from './combat.ts';
 import {baseWorldLoadout,type WorldLoadout} from './world-loadout.ts';
+import type {TrialQuest} from './world-interaction.ts';
 export type OpenAction={kind:'attack'|'skill'|'pickup';target:string};
 export type Fighter=Point&{id:string;kind:HeroClass;loadout?:WorldLoadout};
 export type Mob=Point&{id:string;kind:EnemyId;hp:number;maxHp:number;state:'idle'|'chase'|'windup'|'dead'};
 export type Drop=Point&{id:string;item:'ore';quantity:number};
 export type CombatEvent={id:number;kind:'attack'|'skill'|'hit'|'kill'|'pickup'|'respawn';actor:string;target:string;amount:number;x:number;y:number;weapon?:WeaponId};
-export type CombatView={epoch:string;selfId:string;weapon:WeaponId;hp:number;maxHp:number;mana:number;maxMana:number;attackMs:number;skillMs:number;deadMs:number;ore:number;mobs:Mob[];drops:Drop[];events:CombatEvent[];result:string};
+export type CombatView={epoch:string;selfId:string;weapon:WeaponId;hp:number;maxHp:number;mana:number;maxMana:number;attackMs:number;skillMs:number;deadMs:number;ore:number;mobs:Mob[];drops:Drop[];events:CombatEvent[];result:string;fieldQuest?:TrialQuest};
 const home=[{x:510,y:965,kind:'training_slime'},{x:670,y:980,kind:'training_slime'},{x:920,y:980,kind:'training_wolf'},{x:1060,y:965,kind:'training_wolf'},{x:1250,y:960,kind:'training_sentinel'}] as const;
 const RANGE=650,SAFE_Y=900,LEASH=240,DROP_TTL=30000,MAX_DROPS=40,MAX_ORE=10000;
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
