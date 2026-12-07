@@ -100,7 +100,8 @@ test('UGW03 shared wilds: actual mouse and skill actions, cooperative damage and
    const p=i%2?b:page,get=i%2?viewB:viewA;
    await expect.poll(()=>get()?.attackMs??9999,{timeout:5000}).toBe(0);
    const skill=i<2;
-   const result=await action(p,get,skill?'skill':'attack',()=>p.keyboard.press(skill?'2':'1'));
+   const invoke=()=>action(p,get,skill?'skill':'attack',()=>p.keyboard.press(skill?'2':'1'));
+   const result=skill?(await Promise.all([invoke(),expect.poll(async()=>Number(await surface(p).getAttribute('data-combat-skill-effects')),{timeout:6000,intervals:[50,100]}).toBeGreaterThan(0)]))[0]:await invoke();
    expect(result.target).toBe(target.id);expect(['HIT','KILLED']).toContain(result.combat.result);
    if(skill){expect(result.combat.events.some(e=>e.kind==='skill'&&e.actor===result.combat.selfId&&e.target===target.id&&e.weapon===result.combat.weapon)).toBe(true);skillConfirmed=true;}
    if(result.combat.result==='KILLED')break;
