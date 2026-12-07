@@ -54,7 +54,7 @@ class GenesisScene extends Phaser.Scene{
  private readonly fpsSample=new VisibleFps();
  private readonly decorationBudget=new AdaptiveDecorations();
  private wasVisible=true;
- private peers=new Map<string,{hero:ReturnType<typeof createHero>;label:Phaser.GameObjects.Text;position:Point;gait:number;blend:number}>();
+ private peers=new Map<string,{hero:ReturnType<typeof createHero>;label:Phaser.GameObjects.Text;position:Point;gait:number;blend:number;striking:boolean}>();
  private foes=new Map<string,{sprite:Phaser.GameObjects.Image;hp:Phaser.GameObjects.Rectangle;track:Phaser.GameObjects.Rectangle;label:Phaser.GameObjects.Text}>();
  private loot=new Map<string,Phaser.GameObjects.Text>();
  private combatEffects:{view:Phaser.GameObjects.Text;until:number}[]=[];
@@ -67,6 +67,10 @@ class GenesisScene extends Phaser.Scene{
  preload(){preloadSceneArtwork(this,this.options.kind);if(this.options.sharedWorld)for(const kind of ['berserker','ranger','elementalist'] as const){if(kind===this.options.kind)continue;this.load.image(heroTextureKey(kind),heroArtwork[kind]);const w=classWeapon[kind];this.load.image(weaponTextureKey(w),weaponArtwork[w]);}if(this.options.combatEnabled)for(const kind of Object.keys(opponentArtwork) as EnemyId[])this.load.image(opponentTextureKey(kind),opponentArtwork[kind]);if(!this.options.usePainted)preloadDirectionalAtlas(this,this.options.kind,explorationActions,this.options.settings.reduced);}
  create(){
   drawTerrain(this);
+  if(this.options.combatEnabled){
+   this.add.rectangle(WORLD.width/2,900,WORLD.width,2,0xca8858,.65).setDepth(1);
+   this.add.text(WORLD.width/2,905,'WILDS · PvE',{fontSize:'12px',color:'#ebc5a4',stroke:'#14221d',strokeThickness:3}).setOrigin(.5,0).setDepth(2);
+  }
   this.beacon=createTrialBeacon(this,this.options.settings);
   const animateEnvironment=!this.options.settings.reduced&&this.options.settings.quality==='high';
   for(const o of obstacles){
@@ -221,7 +225,7 @@ class GenesisScene extends Phaser.Scene{
    if(Math.abs(m.x-v.sprite.x)>1)v.sprite.setFlipX(m.x<v.sprite.x);
    v.sprite.setPosition(x,y).setDepth(y).setTint(m.state==='windup'?0xffa76d:0xffffff);
    const top=y-v.sprite.displayHeight-7;
-   v.track.setPosition(x,top).setDepth(y+1);v.hp.setPosition(x-25,top).setSize(50*m.hp/m.maxHp,4).setDepth(y+2);
+   v.track.setPosition(x,top).setDepth(y+1);v.hp.setPosition(x-25,top).setScale(m.hp/m.maxHp,1).setDepth(y+2);
    v.label.setPosition(x,top-4).setDepth(y+3).setText(m.state==='windup'?'!':m.kind==='training_slime'?'Slime':m.kind==='training_wolf'?'Wolf':'Sentinel');
   }
   const drops=c?.drops??[],dropIds=new Set(drops.map(d=>d.id));
@@ -262,7 +266,7 @@ class GenesisScene extends Phaser.Scene{
    if(!v){
     const hero=createHero(this,p.kind);
     const label=this.add.text(p.x,p.y-114,p.name,{fontSize:'12px',color:'#d8f1ff',stroke:'#10212a',strokeThickness:3}).setOrigin(.5,1);
-    v={hero,label,position:{x:p.x,y:p.y},gait:0,blend:0};this.peers.set(p.id,v);
+    v={hero,label,position:{x:p.x,y:p.y},gait:0,blend:0,striking:false};this.peers.set(p.id,v);
    }
    const dx=p.x-v.position.x,dy=p.y-v.position.y,travel=Math.hypot(dx,dy);
    const actualSpeed=delta>0?travel*1000/delta:0;
@@ -275,9 +279,10 @@ class GenesisScene extends Phaser.Scene{
    v.blend=smoothMotion(v.blend,moving?Math.min(1,actualSpeed/WORLD.speed):0,delta,65);
    const heading=moving?{x:dx/travel,y:dy/travel}:Math.hypot(p.vx,p.vy)>1?{x:p.vx/Math.hypot(p.vx,p.vy),y:p.vy/Math.hypot(p.vx,p.vy)}:{x:0,y:1};
    const effort=Phaser.Math.Clamp((actualSpeed-WORLD.speed)/(WORLD.runSpeed-WORLD.speed),0,1);
-   if(moving||v.blend>.005||travel>=60)v.hero.rig?.walk(v.gait,this.options.settings.reduced?0:v.blend,effort,heading.x*v.hero.body.scaleX,heading.y,1,{root:p,dt:delta,enabled:!this.options.settings.reduced});
-   if(moving||v.blend>.005||travel>=60)v.hero.setStride(walkPose(p.kind,v.gait,v.blend,time,this.options.settings.reduced).stride);
-   this.applyStrike(p.id,v.hero,p.kind,p,time);
+   const striking=this.strikes.has(p.id),refresh=moving||v.blend>.005||travel>=60||striking||v.striking;
+   if(refresh)v.hero.rig?.walk(v.gait,this.options.settings.reduced?0:v.blend,effort,heading.x*v.hero.body.scaleX,heading.y,1,{root:p,dt:delta,enabled:!this.options.settings.reduced});
+   if(refresh)v.hero.setStride(walkPose(p.kind,v.gait,v.blend,time,this.options.settings.reduced).stride);
+   this.applyStrike(p.id,v.hero,p.kind,p,time);v.striking=striking;
    v.position={x:p.x,y:p.y};
   }
  }
