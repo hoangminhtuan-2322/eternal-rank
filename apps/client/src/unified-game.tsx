@@ -50,7 +50,7 @@ export function UnifiedGame(){
   {!avatar?<div className="ugwLoginBackdrop"><h1>{project.name}</h1></div>:zone==='sanctuary'?<>
    <UnifiedWorldSurface key={avatar.id} locale={locale} kind={kind} settings={settings} position={position} blocked={panel!==null} onInteract={setPanel}/>
    <div className="ugwIdentity"><img src={heroArtwork[kind]} alt=""/><div><strong>{avatar.name}</strong><span>{t.level} {avatar.level} · {avatar.gold} Gold</span><small>{avatar.exp} EXP</small></div></div>
-   <div className="ugwZoneLabel"><span className="ugwSanctuaryName">{t.sanctuary}</span><span className="ugwWildsName">{locale==='vi'?'Vùng Hoang Dã':'The Wilds'}</span></div>
+   <div className="ugwZoneLabel"><span className="ugwSanctuaryName">{t.sanctuary}</span><span className="ugwWildsName">{locale==='vi'?'Vùng Hoang Dã':'The Wilds'}</span><span className="ugwDungeonName">{locale==='vi'?'Hang Rêu Cổ':'Moss Cavern'}</span></div>
    <nav className="ugwMenu" aria-label={locale==='vi'?'HUD trong game':'In-game HUD'}>{menu.map(id=><button key={id} type="button" onClick={()=>setPanel(id)}>{t[id]}</button>)}</nav>
   </>:<Suspense fallback={<div className="worldOverlay">{t.loading}</div>}><Battle key={avatar.id} initialMode={battleMode} locale={locale} refresh={refresh} onReward={sync} onExit={()=>setZone('sanctuary')}/></Suspense>}
   <div className="ugwSystem"><span role="status"><i className={'dot '+status}/>{m[status]}</span><button onClick={()=>setAttempt(n=>n+1)} aria-label={m.retry}>↻</button><button onClick={()=>void fullscreen()}>{t.fullscreen}</button></div>
