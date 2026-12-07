@@ -56,7 +56,7 @@ class GenesisScene extends Phaser.Scene{
  private readonly decorationBudget=new AdaptiveDecorations();
  private wasVisible=true;
  private peers=new Map<string,{hero:ReturnType<typeof createHero>;label:Phaser.GameObjects.Text;position:Point;gait:number;blend:number;striking:boolean}>();
- private foes=new Map<string,{sprite:Phaser.GameObjects.Image;hp:Phaser.GameObjects.Rectangle;track:Phaser.GameObjects.Rectangle;label:Phaser.GameObjects.Text;ring:Phaser.GameObjects.Ellipse;shadow:Phaser.GameObjects.Ellipse;base:number;gait:number;state:CombatView['mobs'][number]['state'];stateAt:number;hitAt:number;lastHp:number}>();
+ private foes=new Map<string,{sprite:Phaser.GameObjects.Image;hp:Phaser.GameObjects.Rectangle;track:Phaser.GameObjects.Rectangle;label:Phaser.GameObjects.Text;ring:Phaser.GameObjects.Ellipse;shadow:Phaser.GameObjects.Ellipse;hazard?:Phaser.GameObjects.Ellipse;base:number;gait:number;state:CombatView['mobs'][number]['state'];stateAt:number;hitAt:number;lastHp:number}>();
  private loot=new Map<string,Phaser.GameObjects.Text>();
  private combatEffects:{view:Phaser.GameObjects.Text;until:number}[]=[];
  private lastCombatEvent=0;
@@ -214,12 +214,12 @@ class GenesisScene extends Phaser.Scene{
  private updateCombat(c:CombatView|undefined,delta:number,time:number){
   const camera=this.cameraPosition,selected=this.options.selectedTarget?.();
   const mobs=c?.mobs.filter(m=>withinCombatView(m,camera,115)&&(m.hp>0||this.foes.has(m.id)))??[],ids=new Set(mobs.map(m=>m.id));
-  for(const [id,v] of this.foes)if(!ids.has(id)){v.sprite.destroy();v.hp.destroy();v.track.destroy();v.label.destroy();v.ring.destroy();v.shadow.destroy();this.foes.delete(id);}
+  for(const [id,v] of this.foes)if(!ids.has(id)){v.sprite.destroy();v.hp.destroy();v.track.destroy();v.label.destroy();v.ring.destroy();v.shadow.destroy();v.hazard?.destroy();this.foes.delete(id);}
   for(const m of mobs){
    let v=this.foes.get(m.id);
    if(!v){
     const sprite=this.add.image(m.x,m.y,opponentTextureKey(m.kind)).setOrigin(.5,1).setInteractive({useHandCursor:true});
-    const base=(m.kind==='training_sentinel'?100:68)/Math.max(1,sprite.height);
+    const base=(m.boss?132:m.kind==='training_sentinel'?100:68)/Math.max(1,sprite.height);
     sprite.setScale(base);
     sprite.on('pointerdown',(pointer:Phaser.Input.Pointer)=>{if(pointer.leftButtonDown())this.options.combatAction?.({kind:'attack',target:m.id});});
     const shadow=this.add.ellipse(m.x,m.y,46,15,0x0a1218,.45);
@@ -242,11 +242,13 @@ class GenesisScene extends Phaser.Scene{
    if(v.sprite.tintTopLeft!==tint)v.sprite.setTint(tint);
    v.shadow.setPosition(x,y+2).setDepth(y-2).setAlpha(.45*pose.alpha).setVisible(m.hp>0);
    v.ring.setPosition(x,y).setDepth(y-1).setVisible(m.hp>0&&selected===m.id);
+   if(m.hazard){if(!v.hazard)v.hazard=this.add.ellipse(m.hazard.x,m.hazard.y,m.hazard.radius*2,m.hazard.radius*2,0xf0523e,.18).setStrokeStyle(2,0xff9d76,.95).setDepth(-1);v.hazard.setPosition(m.hazard.x,m.hazard.y).setDisplaySize(m.hazard.radius*2,m.hazard.radius*2).setVisible(true);}
+   else if(v.hazard)v.hazard.setVisible(false);
    const top=y-v.sprite.displayHeight-7;
    v.track.setPosition(x,top).setDepth(y+1).setVisible(m.hp>0);
    v.hp.setPosition(x-25,top).setScale(m.hp/m.maxHp,1).setDepth(y+2).setVisible(m.hp>0);
-   const name=m.kind==='training_slime'?'Slime':m.kind==='training_wolf'?'Wolf':'Sentinel';
-   const title=m.state==='windup'?'! '+name:name;
+   const name=m.boss?'Moss King · P'+m.phase:m.kind==='training_slime'?'Slime':m.kind==='training_wolf'?'Wolf':'Sentinel';
+   const title=m.hazard?'! '+name+' · '+(m.hazard.remainingMs/1000).toFixed(1)+'s':m.state==='windup'?'! '+name:name;
    v.label.setPosition(x,top-4).setDepth(y+3).setVisible(m.hp>0);
    if(v.label.text!==title)v.label.setText(title);
   }
@@ -275,7 +277,7 @@ class GenesisScene extends Phaser.Scene{
    }
    if(!['attack','skill','hit','kill','pickup'].includes(e.kind)||!withinCombatView(e,camera,60))continue;
    if(this.combatEffects.length>=24)this.combatEffects.shift()?.view.destroy();
-   const view=this.add.text(e.x,e.y-90,e.kind==='pickup'?'+ Ore':e.kind==='kill'?'✦':String(e.amount),{fontSize:e.kind==='skill'?'23px':'16px',fontStyle:'bold',color:e.kind==='hit'?'#ff7979':'#ffd788',stroke:'#1a1411',strokeThickness:4}).setOrigin(.5).setDepth(e.y+5);
+   const view=this.add.text(e.x+(e.id%2?32:-32),e.y-48-(e.id%3)*12,e.kind==='pickup'?'+ Ore':e.kind==='kill'?'✦':String(e.amount),{fontSize:e.kind==='skill'?'23px':'16px',fontStyle:'bold',color:e.kind==='hit'?'#ff7979':'#ffd788',stroke:'#1a1411',strokeThickness:4}).setOrigin(.5).setDepth(e.y+5);
    this.combatEffects.push({view,until:time+650});
    if(e.kind==='skill'&&!this.options.settings.reduced){if(this.impacts.length>=12)this.impacts.shift()?.view.destroy();const color=e.weapon==='staff'||e.weapon==='spellblade'?0x90c9ff:e.weapon==='bow'||e.weapon==='crossbow'?0xb6f0a5:0xffd298;const ring=this.add.ellipse(e.x,e.y,34,18,color,.15).setStrokeStyle(2,color,.9).setDepth(e.y+1);this.impacts.push({view:ring,start:time,until:time+350});}
   }
