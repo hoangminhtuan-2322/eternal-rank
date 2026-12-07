@@ -37,6 +37,7 @@ export class WorldBuffer{
 function validCombat(v:unknown):v is CombatView{
  if(!v||typeof v!=='object')return false;
  const c=v as CombatView;
+ if(typeof c.epoch!=='string'||!c.epoch||c.epoch.length>64||typeof c.selfId!=='string'||!c.selfId||c.selfId.length>64)return false;
  if(![c.hp,c.maxHp,c.mana,c.maxMana,c.attackMs,c.skillMs,c.deadMs,c.ore].every(n=>Number.isSafeInteger(n)&&n>=0)||c.maxHp<1||c.maxMana<1||c.hp>c.maxHp||c.mana>c.maxMana||c.ore>10000||typeof c.result!=='string'||c.result.length>64)return false;
  return Array.isArray(c.mobs)&&c.mobs.length<=5&&c.mobs.every(m=>m&&typeof m.id==='string'&&isEnemy(m.kind)&&canStand(m)&&Number.isInteger(m.hp)&&Number.isInteger(m.maxHp)&&m.hp>=0&&m.maxHp>0&&m.hp<=m.maxHp&&['idle','chase','windup','dead'].includes(m.state))&&Array.isArray(c.drops)&&c.drops.length<=40&&c.drops.every(d=>d&&typeof d.id==='string'&&d.item==='ore'&&d.quantity===1&&canStand(d))&&Array.isArray(c.events)&&c.events.length<=16&&c.events.every(e=>e&&Number.isSafeInteger(e.id)&&['attack','skill','hit','kill','pickup','respawn'].includes(e.kind)&&typeof e.actor==='string'&&typeof e.target==='string'&&Number.isSafeInteger(e.amount)&&e.amount>=0&&canStand(e));
 }
@@ -65,7 +66,7 @@ export function connectWorld(options:{combat?:(v:CombatView|undefined)=>void;inp
     if(r.status===409&&r.value?.error==='WORLD_IN_USE'){report('in-use');delay=1800;return;}
     if(r.status!==200)throw Error('JOIN');
     const joined=r.value as WorldJoin;if(typeof joined.lease!=='string'||!valid(joined.snapshot))throw Error('INVALID_JOIN');
-    lease=joined.lease;seq=joined.snapshot.ack;base=0;buffer.push(joined.snapshot,performance.now(),true);prediction.confirm(joined.snapshot.self,performance.now(),true);receiveCombat(joined.combat);options.snapshot(joined.snapshot);
+    lease=joined.lease;seq=joined.snapshot.ack;base=0;buffer.push(joined.snapshot,performance.now(),true);prediction.confirm(joined.snapshot.self,performance.now(),true);if(joined.combat&&joined.combat.selfId!==joined.snapshot.self.id)throw Error('COMBAT_IDENTITY');receiveCombat(joined.combat);options.snapshot(joined.snapshot);
    }else{
     const mask=maskFromDirections(combat?.hp===0?new Set<Direction>():options.input());
     const action=pending&&pending.until>=performance.now()?pending.action:undefined;pending=undefined;
@@ -76,6 +77,7 @@ export function connectWorld(options:{combat?:(v:CombatView|undefined)=>void;inp
     const envelope=r.value&&!Array.isArray(r.value)&&typeof r.value==='object'&&Object.hasOwn(r.value,'world');
     const snapshot=decodeWorldPacket(envelope?r.value.world:r.value,base?buffer.latest():undefined);
     if(!snapshot||snapshot.ack!==seq){base=0;throw Error('INVALID_WIRE');}
+    if(envelope&&(!validCombat(r.value.combat)||r.value.combat.selfId!==snapshot.self.id)){base=0;throw Error('COMBAT_IDENTITY');}
     receiveCombat(envelope?r.value.combat:undefined);
     const now=performance.now();buffer.push(snapshot,now);prediction.confirm(snapshot.self,now,!connected||combat?.hp===0);base=snapshot.ack;options.snapshot(snapshot);
    }
