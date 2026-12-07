@@ -1,5 +1,6 @@
 import {maskFromDirections,type WorldSnapshot,type WorldPlayer,type WorldJoin} from '../../../packages/game-core/src/world-sync.ts';
-import {unpackWorldSnapshot} from '../../../packages/game-core/src/world-wire.ts';
+import {decodeWorldPacket} from '../../../packages/game-core/src/world-delta.ts';
+import {LocalPrediction} from './world-prediction.ts';
 import {canStand,type Direction,type Point} from '../../../packages/game-core/src/exploration.ts';
 export type WorldConnection='connecting'|'online'|'reconnecting'|'in-use'|'unauthorized';
 const api=(import.meta.env?.VITE_API_URL||'http://localhost:3001').replace(/\/$/,'')+'/api/world';
@@ -32,7 +33,9 @@ export class WorldBuffer{
  }
 }
 export function connectWorld(options:{input:()=>ReadonlySet<Direction>;running:()=>boolean;status:(s:WorldConnection)=>void;clearInput:()=>void;snapshot:(s:WorldSnapshot)=>void}){
- const buffer=new WorldBuffer(),client=crypto.randomUUID();
+ const buffer=new WorldBuffer(),prediction=new LocalPrediction(),client=crypto.randomUUID();
+ let connected=false,base=0;
+ function report(s:WorldConnection){connected=s==='online';if(!connected)prediction.stop();options.status(s);}
  let alive=true,lease='',seq=0,timer=0,controller:AbortController|undefined,failures=0,terminal=false;
  const post=async(path:string,body:object)=>{
   const c=new AbortController();controller=c;
@@ -44,26 +47,28 @@ export function connectWorld(options:{input:()=>ReadonlySet<Direction>;running:(
   if(!alive||terminal)return;
   let delay=200;
   try{
-   if(document.hidden||navigator.onLine===false){options.clearInput();options.status('reconnecting');delay=1000;return;}
+   if(document.hidden||navigator.onLine===false){options.clearInput();report('reconnecting');delay=1000;return;}
    if(!lease){
     const r=await post('/join',{client});if(!alive)return;
-    if(r.status===401){options.status('unauthorized');terminal=true;return;}
-    if(r.status===409&&r.value?.error==='WORLD_IN_USE'){options.status('in-use');delay=1800;return;}
+    if(r.status===401){report('unauthorized');terminal=true;return;}
+    if(r.status===409&&r.value?.error==='WORLD_IN_USE'){report('in-use');delay=1800;return;}
     if(r.status!==200)throw Error('JOIN');
     const joined=r.value as WorldJoin;if(typeof joined.lease!=='string'||!valid(joined.snapshot))throw Error('INVALID_JOIN');
-    lease=joined.lease;seq=joined.snapshot.ack;buffer.push(joined.snapshot,performance.now(),true);options.snapshot(joined.snapshot);
+    lease=joined.lease;seq=joined.snapshot.ack;base=0;buffer.push(joined.snapshot,performance.now(),true);prediction.confirm(joined.snapshot.self,performance.now(),true);options.snapshot(joined.snapshot);
    }else{
     const mask=maskFromDirections(options.input());
-    const r=await post('/input',{lease,seq:++seq,mask,run:options.running()});if(!alive)return;
-    if(r.status===401){options.clearInput();options.status('unauthorized');terminal=true;return;}
-    if(r.status===404||r.value?.error==='STALE_INPUT'){lease='';options.clearInput();options.status('reconnecting');delay=500;return;}
+    const r=await post('/input',{lease,seq:++seq,mask,run:options.running(),base});if(!alive)return;
+    if(r.status===401){options.clearInput();report('unauthorized');terminal=true;return;}
+    if(r.status===404||r.value?.error==='STALE_INPUT'){lease='';base=0;options.clearInput();report('reconnecting');delay=500;return;}
     if(r.status!==200)throw Error('SYNC');
-    const snapshot=unpackWorldSnapshot(r.value);if(!snapshot)throw Error('INVALID_WIRE');buffer.push(snapshot,performance.now());options.snapshot(snapshot);
+    const snapshot=decodeWorldPacket(r.value,base?buffer.latest():undefined);
+    if(!snapshot||snapshot.ack!==seq){base=0;throw Error('INVALID_WIRE');}
+    const now=performance.now();buffer.push(snapshot,now);prediction.confirm(snapshot.self,now,!connected);base=snapshot.ack;options.snapshot(snapshot);
    }
-   failures=0;options.status('online');
-  }catch{if(alive){options.clearInput();options.status('reconnecting');delay=Math.min(2000,250*2**Math.min(++failures,3));}}
+   failures=0;report('online');
+  }catch{if(alive){options.clearInput();report('reconnecting');delay=Math.min(2000,250*2**Math.min(++failures,3));}}
   finally{if(alive&&!terminal)timer=window.setTimeout(poll,delay);}
  }
- options.status('connecting');void poll();
- return {buffer,dispose(){alive=false;clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();}};
+ report('connecting');void poll();
+ return {buffer,sample(now:number){const view=buffer.sample(now);if(!view)return;const self=prediction.sample(now,options.input(),options.running(),connected&&!document.hidden&&navigator.onLine!==false);return {self:self??view.self,peers:connected?view.peers:[]};},dispose(){alive=false;clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();prediction.clear();}};
 }
