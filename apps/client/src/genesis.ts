@@ -19,7 +19,7 @@ import {walkPose} from './character-motion.ts';
 import {GAIT_LENGTH} from './hero-kinematics.ts';
 import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {createTrialBeacon} from './trial-beacon.ts';
-export type Telemetry={combatTargets?:{id:string;x:number;y:number}[];combatStrikes?:number;combatSkillEffects?:number;peersRendered?:number;x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
+export type Telemetry={bossHazards?:number;combatTargets?:{id:string;x:number;y:number}[];combatStrikes?:number;combatSkillEffects?:number;peersRendered?:number;x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
 export type WorldOptions={sharedWorld?:()=>{self:Point;peers:WorldPlayer[];combat?:CombatView}|undefined;combatEnabled?:boolean;interactiveEnabled?:boolean;selectedTarget?:()=>string;combatAction?:(action:OpenAction)=>void;usePainted?:boolean;landmarks?:readonly (Point&{label:string;kind:'npc'|'gate'})[];position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
 class GenesisScene extends Phaser.Scene{
@@ -470,7 +470,7 @@ class GenesisScene extends Phaser.Scene{
   if(previousAtmosphere!==this.appliedAtmosphere||visibilityChanged||moving!==this.reportedMoving||((visible||moving)&&time-this.lastReport>=160)){
    this.reportedMoving=moving;
    this.lastReport=time;const camera=this.cameras.main;
-   this.options.onFrame({...(this.options.combatEnabled?{combatTargets:[...this.foes].filter(([,v])=>v.lastHp>0).map(([id,v])=>({id,x:v.sprite.x-camera.scrollX,y:v.sprite.y-v.sprite.displayHeight*.5-camera.scrollY})),combatStrikes:this.strikes.size,combatSkillEffects:this.impacts.length}:{}),peersRendered:this.peers.size,x:Math.round(next.x*10)/10,y:Math.round(next.y*10)/10,cameraX:Math.round(camera.scrollX),cameraY:Math.round(camera.scrollY),fps:measuredFps,moving,particles:this.motes.length,renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas',rain:this.rain,lighting:this.appliedAtmosphere.light,weather:this.appliedAtmosphere.weather});
+   this.options.onFrame({...(this.options.combatEnabled?{combatTargets:[...this.foes].filter(([,v])=>v.lastHp>0).map(([id,v])=>({id,x:v.sprite.x-camera.scrollX,y:v.sprite.y-v.sprite.displayHeight*.5-camera.scrollY})),combatStrikes:this.strikes.size,combatSkillEffects:this.impacts.length,bossHazards:[...this.foes.values()].filter(v=>v.hazard?.visible&&v.lastHp>0).length}:{}),peersRendered:this.peers.size,x:Math.round(next.x*10)/10,y:Math.round(next.y*10)/10,cameraX:Math.round(camera.scrollX),cameraY:Math.round(camera.scrollY),fps:measuredFps,moving,particles:this.motes.length,renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas',rain:this.rain,lighting:this.appliedAtmosphere.light,weather:this.appliedAtmosphere.weather});
   }
  }
 }
