@@ -142,11 +142,21 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   const joined=await (await renewed).json();expect(joined.lease).not.toBe(retired);expect(joined.combat.epoch).toBe(epoch);expect(joined.combat.dungeon.room).toBe(3);expect(joined.combat.fieldQuest.state).toBe('completed');
   await expect(surface(page)).toHaveAttribute('data-world-connection','online');
   const boss='d3-moss';await walk(page,800,970);
+  await attack(page,va,boss);await attack(b,vb,boss);
+  await expect.poll(()=>Math.max(va()?.attackMs??9999,va()?.skillMs??9999)).toBe(0);
+  await stage(page).focus();const [skill]=await Promise.all([page.waitForResponse(r=>r.ok()&&r.url().endsWith('/api/world/input')&&r.request().postDataJSON()?.action?.kind==='skill',{timeout:8000}),page.keyboard.press('2'),expect.poll(async()=>Number(await surface(page).getAttribute('data-combat-skill-effects')),{timeout:6000,intervals:[50,100]}).toBeGreaterThan(0)]);
+  const cast=await va.read(skill);expect(cast?.events.some(e=>e.kind==='skill'&&e.actor===cast.selfId&&e.target===boss)).toBe(true);
   for(let i=0;i<12&&va()?.mobs.find(m=>m.id===boss)?.hp;i++)await attack(i%2?b:page,i%2?vb:va,boss);
   await expect(surface(page)).toHaveAttribute('data-dungeon-status','cleared',{timeout:8000});await expect(surface(b)).toHaveAttribute('data-dungeon-status','cleared',{timeout:8000});
   for(const p of [page,b]){await safeHud(p);await expect(root(p).locator('canvas')).toHaveCount(1);await expect(surface(p)).toHaveAttribute('data-combat-ore','0');}
   expect(await assets(ids)).toEqual(before);
-  console.log('UGW042_BROWSER '+JSON.stringify({packetsA:va.counts(),packetsB:vb.counts(),fpsA:Number(await surface(page).getAttribute('data-fps')),fpsB:Number(await surface(b).getAttribute('data-fps')),conservation:true}));
+  const frameSamples=async(p:Page)=>p.evaluate(()=>new Promise<{count:number;p50:number|null;p95:number|null}>(resolve=>{
+   const samples:number[]=[];let previous=0,done=false;
+   const finish=()=>{if(done)return;done=true;const a=samples.sort((x,y)=>x-y);resolve({count:a.length,p50:a[Math.floor(a.length*.5)]??null,p95:a[Math.floor(a.length*.95)]??null});};
+   const tick=(t:number)=>{if(done)return;if(previous)samples.push(t-previous);previous=t;if(samples.length>=90)finish();else requestAnimationFrame(tick);};requestAnimationFrame(tick);setTimeout(finish,5000);
+  }));
+  const cadence=await Promise.all([frameSamples(page),frameSamples(b)]);
+  console.log('UGW042_BROWSER '+JSON.stringify({browserRaf:cadence,packetsA:va.counts(),packetsB:vb.counts(),fpsA:Number(await surface(page).getAttribute('data-fps')),fpsB:Number(await surface(b).getAttribute('data-fps')),conservation:true}));
   await page.screenshot({path:info.outputPath('dungeon-cleared.png')});
  }finally{await context.close();}
 });
