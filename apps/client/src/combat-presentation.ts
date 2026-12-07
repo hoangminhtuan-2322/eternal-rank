@@ -60,3 +60,29 @@ export function combatCameraStep(current:Point,target:Point,dt:number,reduced:bo
  const distance=Math.hypot(target.x-current.x,target.y-current.y),weight=1-Math.exp(-clamp(dt,0,100)/(distance>80?45:70));
  return {x:Math.abs(target.x-current.x)<.7?current.x:current.x+(target.x-current.x)*weight,y:Math.abs(target.y-current.y)<.7?current.y:current.y+(target.y-current.y)*weight};
 }
+
+const smooth01=(v:number)=>{const t=clamp(v,0,1);return t*t*(3-2*t);};
+/** Distance-driven gait and smoothly blended windup/recovery; the feet remain at the render anchor. */
+export function advancedMobPose(kind:Mob['kind'],state:Mob['state'],gait:number,blend:number,age:number,hitAge:number,reduced:boolean,boss=false){
+ if(reduced)return {sx:1,sy:1,angle:0,alpha:1};
+ const slime=kind==='training_slime',stride=slime?32:kind==='training_wolf'?48:64;
+ const wave=Math.sin(gait/stride*2*Math.PI),effort=clamp(blend,0,1);
+ const charge=state==='windup'?smooth01(age/(boss?900:220)):0;
+ const recoil=hitAge>=0&&hitAge<260?Math.sin(Math.PI*hitAge/260):0;
+ const dying=state==='dead'?smooth01(age/440):0;
+ return {sx:1+wave*effort*(slime?.075:.022)+charge*.06+recoil*.035,sy:1-wave*effort*(slime?.09:.034)-charge*.085-recoil*.045,angle:slime?0:wave*effort*.025-charge*.018+recoil*.015,alpha:1-dying};
+}
+export function overlapOpacity(distance:number,reduced:boolean){
+ if(reduced)return distance<24?.65:1;
+ return .5+.5*smooth01((distance-12)/42);
+}
+/** Match weapon anticipation, release and recovery to the existing hand rig. */
+export function advancedStrikeAngle(weapon:string,age:number,skill:boolean,vertical:number,reduced:boolean){
+ if(reduced||age<0||age>=430)return .38;
+ const ranged=weapon==='bow'||weapon==='crossbow'||weapon==='staff',heavy=weapon==='greatsword'||weapon==='staff';
+ const prep=ranged?88:heavy?70:48,release=ranged?120:heavy?172:137;
+ const aim=clamp(vertical,-1,1)*.65,back=ranged?aim+.12:.38+(skill?.78:.58),follow=ranged?aim-.07:.38-(skill?1.34:1.08);
+ if(age<prep)return .38+(back-.38)*smooth01(age/prep);
+ if(age<release)return back+(follow-back)*smooth01((age-prep)/(release-prep));
+ return follow+(.38-follow)*smooth01((age-release)/(430-release));
+}
