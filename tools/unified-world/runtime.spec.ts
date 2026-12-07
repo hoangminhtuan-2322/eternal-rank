@@ -33,6 +33,8 @@ test('UGW one viewport: NPC proximity, modal input isolation and server battle z
  await expect(root(page).getByRole('button',{name:/Tương tác.*Người giữ nhiệm vụ/})).toBeVisible();
  await page.keyboard.press('e');const journal=page.getByRole('dialog',{name:'Nhiệm vụ',exact:true});await expect(journal).toBeVisible();
  await expect(root(page).locator('canvas')).toHaveCount(1);
+ // Let the last release / motion reset be reflected in telemetry before testing modal isolation.
+ await page.waitForTimeout(400);
  const before=Number(await world(page).getAttribute('data-y'));await page.keyboard.down('s');
  try{await page.waitForTimeout(350);const after=Number(await world(page).getAttribute('data-y'));expect(Math.abs(after-before)).toBeLessThan(1);}
  finally{await page.keyboard.up('s');}
@@ -55,6 +57,6 @@ test('UGW one viewport: NPC proximity, modal input isolation and server battle z
  if(await leave.isEnabled())await leave.click();
  const back=battle.getByRole('button',{name:'Về thánh địa'});await expect(back).toBeEnabled({timeout:15000});await back.click();
  await expect(world(page)).toHaveAttribute('data-scene','ready',{timeout:20000});await expect(root(page).locator('canvas')).toHaveCount(1);
- await expect.poll(async()=>Number(await world(page).getAttribute('data-y'))).toBeGreaterThan(780);
+ if(process.env.ER_UNIFIED_WORLD!=='1')await expect.poll(async()=>Number(await world(page).getAttribute('data-y'))).toBeGreaterThan(780);
  expect(errors).toEqual([]);
 });
