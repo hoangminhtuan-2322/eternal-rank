@@ -41,8 +41,9 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
  let pending:{action:OpenAction;until:number}|undefined;
  let interactionController:AbortController|undefined;
  let pollIdle:Promise<void>=Promise.resolve();
+ let portalSync=false;
  function checkCombat(v:unknown,id:string):CombatView|undefined{if(options.expectCombat!==undefined&&options.expectCombat!==(v!==undefined))throw Error('COMBAT_FLAG_MISMATCH');if(v===undefined)return;if(!validCombat(v)||v.selfId!==id||(options.expectInteractive!==undefined&&options.expectInteractive!==!!v.fieldQuest))throw Error('INVALID_COMBAT');return v;}
- function receiveCombat(v:CombatView|undefined){combat=v;options.combat?.(v);}
+ function receiveCombat(v:CombatView|undefined){combat=v;portalSync=false;options.combat?.(v);}
  const available=()=>!document.hidden&&navigator.onLine!==false;
  function report(s:WorldConnection){connected=s==='online';if(!connected){interactionController?.abort();prediction.stop();pending=undefined;options.combat?.(undefined);}options.status(s);}
  let alive=true,lease='',seq=0,timer=0,controller:AbortController|undefined,failures=0,terminal=false;
@@ -69,9 +70,9 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
     buffer.push(joined.snapshot,now,true);prediction.confirm(joined.snapshot.self,now,true);
     lease=joined.lease;seq=joined.snapshot.ack;base=0;receiveCombat(accepted);options.snapshot(joined.snapshot);
    }else{
-    const mask=maskFromDirections(combat?.hp===0?new Set<Direction>():options.input());
-    const action=pending&&pending.until>=performance.now()?pending.action:undefined;pending=undefined;
-    const r=await post('/input',{lease,seq:++seq,mask,run:combat?.hp!==0&&options.running(),base,...(action?{action}:{})});if(!alive)return;
+    const mask=maskFromDirections(portalSync||combat?.hp===0?new Set<Direction>():options.input());
+    const action=!portalSync&&pending&&pending.until>=performance.now()?pending.action:undefined;pending=undefined;
+    const r=await post('/input',{lease,seq:++seq,mask,run:!portalSync&&combat?.hp!==0&&options.running(),base,...(action?{action}:{})});if(!alive)return;
     if(r.status===401){options.clearInput();report('unauthorized');terminal=true;return;}
     if(r.status===404||r.value?.error==='STALE_INPUT'){lease='';base=0;options.clearInput();report('reconnecting');delay=500;return;}
     if(r.status!==200)throw Error('SYNC');
@@ -94,13 +95,14 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
  window.addEventListener('offline',suspend);document.addEventListener('visibilitychange',suspend);
  report('connecting');void poll();
  return {buffer,async interact(input:InteractionInput):Promise<{ok:true;value:InteractionView}|{ok:false;error:string}>{
-  if(!alive||!connected||!available()||!combat?.hp||!lease||interactionController)return {ok:false,error:'WORLD_UNAVAILABLE'};
+  if(!alive||!connected||!available()||!combat?.hp||!lease||interactionController||portalSync)return {ok:false,error:'WORLD_UNAVAILABLE'};
   const currentLease=lease,c=new AbortController();interactionController=c;pending=undefined;options.clearInput();
   const timeout=window.setTimeout(()=>c.abort(),2500);
   try{
    // Do not overlap a movement/action exchange with a portal or merchant transaction.
    await pollIdle;
    if(!alive||!connected||!available()||lease!==currentLease||c.signal.aborted)return {ok:false,error:'WORLD_UNAVAILABLE'};
+   if(input.verb==='enter-dungeon'||input.verb==='exit-dungeon')portalSync=true;
    const response=await fetch(api+'/interact',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease:currentLease,...input}),signal:c.signal});const v=await response.json();
    if(!alive||!connected||lease!==currentLease||c.signal.aborted)return {ok:false,error:'WORLD_UNAVAILABLE'};
    if(!response.ok)return {ok:false,error:typeof v.error==='string'?v.error:'INTERACTION_FAILED'};
@@ -108,5 +110,5 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
    if(!l||v.landmark!==l.id||v.window!==l.window||!validTrialQuest(q)||(options.expectInteractive&& !['surface','dungeon'].includes(v.region))||(input.verb==='enter-dungeon'&&v.region!=='dungeon')||(input.verb==='exit-dungeon'&&v.region!=='surface'))return {ok:false,error:'INVALID_INTERACTION'};
    return {ok:true,value:v as InteractionView};
   }catch{return {ok:false,error:'WORLD_UNAVAILABLE'};}finally{clearTimeout(timeout);if(interactionController===c)interactionController=undefined;}
- },action(action:OpenAction){if(!connected||!available()||!combat||!combat.hp||pending||interactionController)return false;pending={action,until:performance.now()+400};return true;},cancelAction(){pending=undefined;},sample(now:number){const view=buffer.sample(now);if(!view)return;const self=prediction.sample(now,options.input(),options.running(),connected&&available()&&combat?.hp!==0);return {self:self??view.self,peers:connected&&available()?view.peers:[],combat:connected&&available()?combat:undefined};},dispose(){alive=false;interactionController?.abort();window.removeEventListener('offline',suspend);document.removeEventListener('visibilitychange',suspend);clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();prediction.clear();}};
+ },action(action:OpenAction){if(!connected||!available()||!combat||!combat.hp||pending||interactionController||portalSync)return false;pending={action,until:performance.now()+400};return true;},cancelAction(){pending=undefined;},sample(now:number){const view=buffer.sample(now);if(!view)return;const self=prediction.sample(now,options.input(),options.running(),connected&&available()&&!portalSync&&combat?.hp!==0);return {self:self??view.self,peers:connected&&available()?view.peers:[],combat:connected&&available()?combat:undefined};},dispose(){alive=false;interactionController?.abort();window.removeEventListener('offline',suspend);document.removeEventListener('visibilitychange',suspend);clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();prediction.clear();}};
 }
