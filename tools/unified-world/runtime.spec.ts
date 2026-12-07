@@ -1,0 +1,60 @@
+import {test,expect,type Page} from '@playwright/test';
+import {createBrowserActor,openBrowserFixtureDb,useBrowserActor} from '../../tests/browser/actor-fixture.ts';
+const root=(page:Page)=>page.locator('[data-unified-world=true]');
+const stage=(page:Page)=>page.getByRole('region',{name:'Thế giới tương tác',exact:true});
+const world=(page:Page)=>stage(page).locator('[data-scene]');
+async function openWorld(page:Page){
+ const db=openBrowserFixtureDb();
+ try{await useBrowserActor(page,await createBrowserActor(db,'browser_ugw','UGW Keeper','berserker'));}finally{await db.end();}
+ await page.addInitScript(()=>localStorage.setItem('er.graphics.v1',JSON.stringify({fps:30,quality:'low',reduced:false})));
+ await page.goto('/');
+ await expect(world(page)).toHaveAttribute('data-scene','ready',{timeout:20000});
+ await expect(root(page).locator('canvas')).toHaveCount(1);
+}
+async function travelY(page:Page,key:'w'|'s',goal:number){
+ await stage(page).focus();
+ await page.keyboard.down(key);
+ try{await expect.poll(async()=>Number(await world(page).getAttribute('data-y')),{timeout:7000})[key==='w'?'toBeLessThan':'toBeGreaterThan'](goal);}
+ finally{await page.keyboard.up(key);}
+}
+test('UGW login gate has no world canvas and no legacy scrolling page',async({page})=>{
+ await page.goto('/');
+ await expect(page.getByRole('dialog',{name:'Tài khoản'})).toBeVisible();
+ await expect(root(page).locator('canvas')).toHaveCount(0);
+ await expect(root(page).locator('.gameGroup')).toHaveCount(0);
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollHeight<=window.innerHeight+1)).toBe(true);
+});
+test('UGW one viewport: NPC proximity, modal input isolation and server battle zone',async({page},info)=>{
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ await openWorld(page);
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollHeight<=window.innerHeight+1)).toBe(true);
+ await stage(page).focus();await page.keyboard.press('e');await expect(page.getByRole('dialog')).toHaveCount(0);
+ await travelY(page,'w',560);
+ await expect(root(page).getByRole('button',{name:/Tương tác.*Người giữ nhiệm vụ/})).toBeVisible();
+ await page.keyboard.press('e');const journal=page.getByRole('dialog',{name:'Nhiệm vụ',exact:true});await expect(journal).toBeVisible();
+ await expect(root(page).locator('canvas')).toHaveCount(1);
+ const before=Number(await world(page).getAttribute('data-y'));await page.keyboard.down('s');
+ try{await page.waitForTimeout(350);const after=Number(await world(page).getAttribute('data-y'));expect(Math.abs(after-before)).toBeLessThan(1);}
+ finally{await page.keyboard.up('s');}
+ await page.keyboard.press('Escape');await expect(journal).not.toBeVisible();
+ await page.screenshot({path:info.outputPath('sanctuary-hud.png')});
+ await travelY(page,'s',805);
+ await expect(root(page).getByRole('button',{name:/Tương tác.*Cổng săn quái/})).toBeVisible();
+ await page.keyboard.press('e');const gate=page.getByRole('dialog',{name:'Cổng phiêu lưu',exact:true});await expect(gate).toBeVisible();
+ await gate.getByRole('button',{name:'Đi vào vùng săn quái / phó bản'}).click();
+ const battle=root(page).getByRole('region',{name:'Vùng chiến đấu',exact:true});
+ await expect(battle).toBeVisible();await expect(stage(page)).toHaveCount(0);
+ const start=battle.getByRole('button',{name:'Vào bản đồ chiến đấu'});await expect(start).toBeEnabled({timeout:15000});
+ const started=page.waitForResponse(r=>r.url().endsWith('/api/progression/battle/start')&&r.request().method()==='POST');
+ await start.click();expect((await started).status()).toBeLessThan(300);
+ await expect(battle.getByTestId('spatial-canvas')).toHaveAttribute('data-ready','ready',{timeout:20000});
+ await expect(root(page).locator('canvas')).toHaveCount(1);
+ await expect(battle.getByRole('button',{name:'Về thánh địa'})).toBeDisabled();
+ await page.screenshot({path:info.outputPath('combat-hud.png')});
+ const leave=battle.getByRole('button',{name:'Thoát trận bản đồ'});
+ if(await leave.isEnabled())await leave.click();
+ const back=battle.getByRole('button',{name:'Về thánh địa'});await expect(back).toBeEnabled({timeout:15000});await back.click();
+ await expect(world(page)).toHaveAttribute('data-scene','ready',{timeout:20000});await expect(root(page).locator('canvas')).toHaveCount(1);
+ await expect.poll(async()=>Number(await world(page).getAttribute('data-y'))).toBeGreaterThan(780);
+ expect(errors).toEqual([]);
+});
