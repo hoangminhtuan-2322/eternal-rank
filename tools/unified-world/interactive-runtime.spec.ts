@@ -136,7 +136,13 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   }
   await walk(page,790,1000,22);await walk(b,820,1000,22);
   await expect.poll(()=>va()?.mobs.some(m=>m.boss&&m.hazard)??false,{timeout:10000}).toBe(true);
-  await expect.poll(async()=>{const h=va()?.mobs.find(m=>m.boss)?.hazard,p=await attrs(page);return !!h&&h.remainingMs>1200&&Math.hypot(p.x-h.x,p.y-h.y)<h.radius-8;},{timeout:15000,intervals:[50,100,200]}).toBe(true);
+  await expect.poll(async()=>{const h=va()?.mobs.find(m=>m.boss)?.hazard,p=await attrs(page);return !!h&&h.remainingMs>1200&&Math.hypot(p.x-h.x,p.y-h.y)<h.radius-8&&Number(await surface(page).getAttribute('data-boss-hazards'))>0;},{timeout:15000,intervals:[50,100,200]}).toBe(true);
+  const frameSamples=async(p:Page)=>p.evaluate(()=>new Promise<{count:number;p50:number|null;p95:number|null}>(resolve=>{
+   const samples:number[]=[];let previous=0,done=false;
+   const finish=()=>{if(done)return;done=true;const a=samples.sort((x,y)=>x-y);resolve({count:a.length,p50:a[Math.floor(a.length*.5)]??null,p95:a[Math.floor(a.length*.95)]??null});};
+   const tick=(t:number)=>{if(done)return;if(previous)samples.push(t-previous);previous=t;if(samples.length>=90)finish();else requestAnimationFrame(tick);};requestAnimationFrame(tick);setTimeout(finish,5000);
+  }));
+  const combatCadence=Promise.all([frameSamples(page),frameSamples(b)]);
   const warning=va()!.mobs.find(m=>m.boss&&m.hazard)!.hazard!,at=await attrs(page);
   expect(Math.hypot(at.x-warning.x,at.y-warning.y)).toBeLessThan(warning.radius);
   const beforeDodge=va()!.hp;const otherBefore=vb()!.hp,otherAt=await attrs(b);
@@ -150,6 +156,10 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   expect((await attrs(page)).y).toBeGreaterThanOrEqual(900);
   await expect.poll(()=>vb()?.hp??9999,{timeout:3000}).toBeLessThan(otherBefore);
   await b.screenshot({path:info.outputPath('second-player-boss.png')});
+  const cadence=await combatCadence;
+  expect(cadence.every(c=>c.count>0&&c.p50!==null&&c.p95!==null)).toBe(true);
+  const combatFps=[Number(await surface(page).getAttribute('data-fps')),Number(await surface(b).getAttribute('data-fps'))];
+  expect(combatFps.every(n=>Number.isFinite(n)&&n>0)).toBe(true);
   const epoch=va()!.epoch,retired=leaseA;const renewed=page.waitForResponse(r=>r.ok()&&r.url().endsWith('/api/world/join'),{timeout:15000});
   expect((await page.request.post(api+'/leave',{headers:{origin},data:{lease:retired}})).status()).toBe(200);
   const joined=await (await renewed).json();expect(joined.lease).not.toBe(retired);expect(joined.combat.epoch).toBe(epoch);expect(joined.combat.dungeon.room).toBe(3);expect(joined.combat.fieldQuest.state).toBe('completed');
@@ -169,12 +179,6 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   await expect(surface(page)).toHaveAttribute('data-combat-ore','1');
   await expect(surface(page)).toHaveAttribute('data-npc-quest','completed');
   expect(await assets(ids)).toEqual(before);
-  const frameSamples=async(p:Page)=>p.evaluate(()=>new Promise<{count:number;p50:number|null;p95:number|null}>(resolve=>{
-   const samples:number[]=[];let previous=0,done=false;
-   const finish=()=>{if(done)return;done=true;const a=samples.sort((x,y)=>x-y);resolve({count:a.length,p50:a[Math.floor(a.length*.5)]??null,p95:a[Math.floor(a.length*.95)]??null});};
-   const tick=(t:number)=>{if(done)return;if(previous)samples.push(t-previous);previous=t;if(samples.length>=90)finish();else requestAnimationFrame(tick);};requestAnimationFrame(tick);setTimeout(finish,5000);
-  }));
-  const cadence=await Promise.all([frameSamples(page),frameSamples(b)]);
-  console.log('UGW042_BROWSER '+JSON.stringify({browserRaf:cadence,packetsA:va.counts(),packetsB:vb.counts(),fpsA:Number(await surface(page).getAttribute('data-fps')),fpsB:Number(await surface(b).getAttribute('data-fps')),conservation:true}));
+  console.log('UGW042_BROWSER '+JSON.stringify({browserRaf:cadence,packetsA:va.counts(),packetsB:vb.counts(),combatFps,conservation:true}));
  }finally{await context.close();}
 });
