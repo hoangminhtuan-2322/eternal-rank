@@ -1,7 +1,7 @@
 import {maskFromDirections,type WorldSnapshot,type WorldPlayer,type WorldJoin} from '../../../packages/game-core/src/world-sync.ts';
 import {canStand,type Direction,type Point} from '../../../packages/game-core/src/exploration.ts';
 export type WorldConnection='connecting'|'online'|'reconnecting'|'in-use'|'unauthorized';
-const api=(import.meta.env.VITE_API_URL||'http://localhost:3001').replace(/\/$/,'')+'/api/world';
+const api=(import.meta.env?.VITE_API_URL||'http://localhost:3001').replace(/\/$/,'')+'/api/world';
 const validPlayer=(v:WorldPlayer)=>v&&typeof v.id==='string'&&typeof v.name==='string'&&['berserker','ranger','elementalist'].includes(v.kind)&&canStand(v)&&Number.isFinite(v.vx)&&Number.isFinite(v.vy);
 function valid(v:WorldSnapshot):boolean{return !!v&&Number.isSafeInteger(v.tick)&&v.tick>=0&&Number.isSafeInteger(v.ack)&&v.ack>=0&&validPlayer(v.self)&&Array.isArray(v.peers)&&v.peers.length<=49&&v.peers.every(validPlayer)&&Number.isInteger(v.online)&&v.online>=1&&v.online<=50;}
 export class WorldBuffer{
