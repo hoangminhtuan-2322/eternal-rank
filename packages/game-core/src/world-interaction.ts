@@ -1,4 +1,4 @@
-import {canStand,type Point} from './exploration.ts';
+import {WORLD,canStand,type Point} from './exploration.ts';
 export type WorldWindow='account'|'character'|'journal'|'inventory'|'market'|'rank'|'pvp'|'season'|'settings'|'travel';
 export type Landmark=Point&{id:string;kind:'npc'|'gate';vi:string;en:string;window:WorldWindow};
 export const landmarks:readonly Landmark[]=[
@@ -52,3 +52,10 @@ export function transitionTrial(state:TrialState|undefined,ore:number,verb:Inter
  return {state:{...state!,completed:true}};
 }
 export const worldZone=(p:Point)=>p.y>=900?'wilds':'sanctuary';
+
+// New arrivals only; retained reconnects preserve their actual coordinates.
+const spawnSlots:readonly Point[]=Array.from({length:121},(_,i)=>({x:WORLD.spawn.x+(i%11-5)*32,y:WORLD.spawn.y+(Math.floor(i/11)-5)*32})).filter(p=>canStand(p)&&p.y<900&&landmarks.every(l=>Math.hypot(p.x-l.x,p.y-l.y)>=32)).sort((a,b)=>Math.hypot(a.x-WORLD.spawn.x,a.y-WORLD.spawn.y)-Math.hypot(b.x-WORLD.spawn.x,b.y-WORLD.spawn.y)||a.y-b.y||a.x-b.x);
+export function arrivalSpawn(occupied:readonly Point[]):Point{
+ const free=spawnSlots.find(p=>occupied.every(o=>Math.hypot(o.x-p.x,o.y-p.y)>=28));
+ return {...(free??WORLD.spawn)};
+}
