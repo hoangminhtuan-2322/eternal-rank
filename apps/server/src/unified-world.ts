@@ -1,9 +1,12 @@
 import {randomUUID} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
+import {gzip} from 'node:zlib';
+import {promisify} from 'node:util';
 import type {FastifyInstance,FastifyRequest,FastifyReply} from 'fastify';
 import type {Db} from './db.ts';
 import {fixedWindowLimiter} from './rate-limit.ts';
-import {WorldEngine,parseWorldInput,TICK_MS} from '../../../packages/game-core/src/world-sync.ts';
+import {WorldEngine,parseWorldInput,TICK_MS,type WorldSnapshot} from '../../../packages/game-core/src/world-sync.ts';
+import {packWorldSnapshot} from '../../../packages/game-core/src/world-wire.ts';
 import type {HeroClass} from '../../../packages/game-core/src/exploration.ts';
 const clock=()=>performance.now();
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -16,7 +19,17 @@ export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(re
  if(process.env.ER_UNIFIED_WORLD!=='1'||!db)return;
  const engine=new WorldEngine(clock());
  const limit=fixedWindowLimiter(512,1000,clock);
- let verifying=0;
+ let verifying=0,compressing=0;
+ const compress=promisify(gzip);
+ async function sendSnapshot(req:FastifyRequest,reply:FastifyReply,snapshot:WorldSnapshot){
+  const data=JSON.stringify(packWorldSnapshot(snapshot));
+  const accepted=(req.headers['accept-encoding']||'').split(',').some(part=>{const [name,...params]=part.trim().toLowerCase().split(';');return name==='gzip'&&!params.some(p=>/^\s*q\s*=\s*0(?:\.0*)?\s*$/.test(p));});
+  reply.header('Vary','Origin, Accept-Encoding').type('application/json; charset=utf-8');
+  if(!accepted||data.length<1024||compressing>=4)return reply.send(data);
+  compressing++;
+  try{const bytes=await compress(data,{level:1});return reply.header('Content-Encoding','gzip').send(bytes);}
+  catch{return reply.send(data);}finally{compressing--;}
+ }
  const timer=setInterval(()=>engine.advance(clock()),TICK_MS);timer.unref();
  api.addHook('preClose',async()=>{clearInterval(timer);engine.clear();});
  async function verify(req:FastifyRequest,reply:FastifyReply,work:(owner:string)=>Promise<unknown>){
@@ -47,7 +60,7 @@ export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(re
   if(limit('input:'+session,10))return fail(reply,429,'TRY_LATER');
   const binding=engine.binding(lease,session,clock());
   if(!binding)return fail(reply,404,'WORLD_EXPIRED');
-  const exchange=()=>{const result=engine.exchange(lease,session,input,clock());return result.ok?result.value:fail(reply,statusFor(result.error),result.error);};
+  const exchange=()=>{const result=engine.exchange(lease,session,input,clock());return result.ok?sendSnapshot(req,reply,result.value):fail(reply,statusFor(result.error),result.error);};
   if(clock()-binding.verified<5000)return exchange();
   // Cache identity only for position, never rewards. Revalidate at most 5s after successful auth.
   if(verifying>=3)return fail(reply,429,'TRY_LATER');
@@ -56,6 +69,7 @@ export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(re
    const user=await auth(req);
    if(!user||user.id!==binding.owner){engine.revoke(lease,session,clock());return fail(reply,401,'UNAUTHORIZED');}
    if(!engine.verify(lease,session,user.id,clock()))return fail(reply,404,'WORLD_EXPIRED');
+   // Do not occupy the database admission slot while waiting for compression.
    return exchange();
   }finally{verifying--;}
  });
