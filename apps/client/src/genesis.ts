@@ -238,7 +238,7 @@ class GenesisScene extends Phaser.Scene{
     }
     if(this.textures.exists(key))this.dungeonFloor=this.add.image(0,800,key).setOrigin(0).setDepth(-95);
     this.dungeonSigil=this.add.ellipse(800,986,200,92,0x90b3b6,.08).setStrokeStyle(2,0xb7d4ca,.55).setDepth(-94);
-    this.dungeonRoomLabel=this.add.text(800,915,'',{fontSize:'13px',color:'#d8e5da',stroke:'#20292d',strokeThickness:3}).setOrigin(.5,0).setDepth(2);
+    this.dungeonRoomLabel=this.add.text(800,805,'',{fontSize:'13px',color:'#d8e5da',stroke:'#20292d',strokeThickness:3}).setOrigin(.5,0).setDepth(2);
    }
    this.dungeonFloor?.setVisible(inside);this.dungeonSigil?.setVisible(inside);this.dungeonRoomLabel?.setVisible(inside);
   }
