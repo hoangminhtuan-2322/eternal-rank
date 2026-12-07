@@ -1,10 +1,11 @@
 import {WORLD,canStand,move,type Point,type Direction,type HeroClass} from './exploration.ts';
 import {createCombat,damage,trainingEnemies,weaponProfiles,type EnemyId,type WeaponId} from './combat.ts';
 import {baseWorldLoadout,type WorldLoadout} from './world-loadout.ts';
+import {bosses,dangerContains,phaseFor} from '../../content/src/bosses.ts';
 import type {TrialQuest} from './world-interaction.ts';
 export type OpenAction={kind:'attack'|'skill'|'pickup';target:string};
 export type Fighter=Point&{id:string;kind:HeroClass;loadout?:WorldLoadout};
-export type Mob=Point&{id:string;kind:EnemyId;hp:number;maxHp:number;state:'idle'|'chase'|'windup'|'dead'};
+export type Mob=Point&{id:string;kind:EnemyId;hp:number;maxHp:number;state:'idle'|'chase'|'windup'|'dead';boss?:'moss_king';phase?:1|2|3;hazard?:{x:number;y:number;radius:number;remainingMs:number}};
 export type Drop=Point&{id:string;item:'ore';quantity:number};
 export type CombatEvent={id:number;kind:'attack'|'skill'|'hit'|'kill'|'pickup'|'respawn';actor:string;target:string;amount:number;x:number;y:number;weapon?:WeaponId};
 export type CombatView={epoch:string;selfId:string;weapon:WeaponId;hp:number;maxHp:number;mana:number;maxMana:number;attackMs:number;skillMs:number;deadMs:number;ore:number;mobs:Mob[];drops:Drop[];events:CombatEvent[];result:string;fieldQuest?:TrialQuest};
@@ -23,7 +24,8 @@ export function parseOpenAction(value:unknown):OpenAction|undefined{
  return {kind:v.kind as OpenAction['kind'],target:v.target};
 }
 type Vital={loadout:WorldLoadout;hp:number;maxHp:number;mana:number;maxMana:number;attackAt:number;skillAt:number;deadUntil:number;ore:number;result:string;regenAt:number};
-type InternalMob=Mob&{home:Point;steer?:Direction[];readyAt:number;strikeAt:number;target?:string;damage:Map<string,number>};
+const fieldBoss=bosses[0];
+type InternalMob=Mob&{home:Point;bossReadyAt?:number;steer?:Direction[];readyAt:number;strikeAt:number;target?:string;damage:Map<string,number>};
 type InternalDrop=Drop&{owner:string;expires:number};
 /** All combat, mobs and trial loot are process-local; no durable account/economy writes. */
 export class OpenWorldCombat{
@@ -34,7 +36,7 @@ export class OpenWorldCombat{
  private serial=0;
  private dropSerial=0;
  private readonly epoch:string;
- constructor(epoch:string){this.epoch=epoch;}
+ constructor(epoch:string,interactive=false){this.epoch=epoch;if(interactive)this.mobs.push({id:'boss-moss',kind:fieldBoss.enemy,boss:fieldBoss.id,x:330,y:1040,home:{x:330,y:1040},hp:fieldBoss.hp,maxHp:fieldBoss.hp,state:'idle',readyAt:0,strikeAt:0,damage:new Map()});}
  private vital(p:Fighter,now:number){
   let v=this.vitals.get(p.id);
   if(!v){const loadout=p.loadout??baseWorldLoadout(p.kind),c=createCombat(p.kind,loadout.weapon,'training_slime');v={loadout:{...loadout},hp:c.hp+loadout.hp,maxHp:c.maxHp+loadout.hp,mana:c.mana+loadout.mana,maxMana:c.maxMana+loadout.mana,attackAt:0,skillAt:0,deadUntil:0,ore:0,result:'',regenAt:now+1000};this.vitals.set(p.id,v);}
@@ -58,9 +60,10 @@ export class OpenWorldCombat{
   }
   for(const m of this.mobs){
    if(!m.hp){
-    if(now>=m.readyAt){Object.assign(m,m.home);m.hp=m.maxHp;m.state='idle';m.damage.clear();m.target=undefined;m.strikeAt=0;}
+    if(now>=m.readyAt){Object.assign(m,m.home);m.hp=m.maxHp;m.state='idle';m.damage.clear();m.target=undefined;m.strikeAt=0;m.bossReadyAt=undefined;}
     continue;
    }
+   if(m.boss){this.tickFieldBoss(m,players,respawned,now,dt);continue;}
    const eligible=(p:Fighter)=>!respawned.has(p.id)&&hostile(p)&&this.alive(p,now)&&dist(p,m.home)<=LEASH&&dist(p,m)<=190;
    let target=m.target?active.get(m.target):undefined;
    if(!target||!eligible(target)){m.target=undefined;m.strikeAt=0;m.state='idle';target=players.filter(eligible).sort((a,b)=>dist(a,m)-dist(b,m)||a.id.localeCompare(b.id))[0];}
@@ -82,6 +85,24 @@ export class OpenWorldCombat{
     }
    }else{m.state='chase';m.strikeAt=0;this.walk(m,target,dt);}
   }
+ }
+ private tickFieldBoss(m:InternalMob,players:Fighter[],respawned:ReadonlySet<string>,now:number,dt:number){
+  const phase=phaseFor(m.hp,m.maxHp),radius=fieldBoss.radius+(phase-1)*9;
+  const eligible=(p:Fighter)=>!respawned.has(p.id)&&hostile(p)&&this.alive(p,now)&&dist(p,m.home)<=LEASH&&dist(p,m)<=190;
+  if(m.state==='windup'){
+   if(now<m.strikeAt)return;
+   for(const p of players)if(eligible(p)&&dangerContains(fieldBoss.pattern,p.x,p.y,m.x,m.y,radius)&&clearLine(m,p)){
+    const v=this.vital(p,now);
+    const amount=Math.min(v.hp,damage(fieldBoss.power+(phase-1)*3,trainingEnemies[m.kind].damage,(p.kind==='berserker'?8:p.kind==='ranger'?4:3)+v.loadout.armor,(p.kind==='berserker'?3:p.kind==='ranger'?5:9)+v.loadout.resist));
+    v.hp-=amount;this.event('hit',m.id,p.id,amount,p,now);if(!v.hp){v.deadUntil=now+4000;v.result='DEFEATED';}
+   }
+   m.state='idle';m.strikeAt=0;m.bossReadyAt=now+fieldBoss.interval-(phase-1)*400;return;
+  }
+  const target=players.filter(eligible).sort((a,b)=>dist(a,m)-dist(b,m)||a.id.localeCompare(b.id))[0];
+  if(!target){m.state='idle';m.strikeAt=0;if(dist(m,m.home)>4)this.walk(m,m.home,dt);else{m.hp=m.maxHp;m.damage.clear();m.bossReadyAt=undefined;}return;}
+  if(dist(m,target)<=radius&&clearLine(m,target)){
+   m.state='idle';if(now>=(m.bossReadyAt??0)){m.state='windup';m.strikeAt=now+fieldBoss.windup-(phase-1)*150;}
+  }else{m.state='chase';this.walk(m,target,dt);}
  }
  private walk(m:InternalMob,target:Point,dt:number){
   // Bounded look-ahead steering: evaluate eight legal headings, prefer progress and prior heading.
@@ -118,11 +139,11 @@ export class OpenWorldCombat{
   if(now<v.attackAt||skill&&now<v.skillAt)return finish('COOLDOWN');
   if(skill&&v.mana<w.manaCost)return finish('NO_MANA');
   v.attackAt=now+550;if(skill){v.skillAt=now+1000*w.cooldown;v.mana-=w.manaCost;}
-  const e=trainingEnemies[m.kind],amount=Math.min(m.hp,damage((skill?w.skillPower:w.power)+v.loadout.attack+(skill?v.loadout.skill:0),w.damage,e.armor,e.resist));
+  const e=m.boss?fieldBoss:trainingEnemies[m.kind],amount=Math.min(m.hp,damage((skill?w.skillPower:w.power)+v.loadout.attack+(skill?v.loadout.skill:0),w.damage,e.armor,e.resist));
   m.hp-=amount;m.damage.set(p.id,(m.damage.get(p.id)??0)+amount);
   this.event(action.kind,p.id,m.id,amount,m,now,v.loadout.weapon);
   if(!m.hp){
-   m.state='dead';m.readyAt=now+8000;m.strikeAt=0;
+   m.state='dead';m.readyAt=now+(m.boss?20000:8000);m.strikeAt=0;
    const winner=[...m.damage].filter(([id])=>eligibleIds.has(id)).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]?.[0];
    if(winner&&this.drops.size<MAX_DROPS){const id=this.epoch+'-'+(++this.dropSerial);this.drops.set(id,{id,owner:winner,item:'ore',quantity:1,x:m.x,y:m.y,expires:now+DROP_TTL});}
    this.event('kill',p.id,m.id,amount,m,now);return finish('KILLED');
@@ -132,7 +153,7 @@ export class OpenWorldCombat{
  view(p:Fighter,now:number):CombatView{
   const v=this.vital(p,now);
   return {epoch:this.epoch,selfId:p.id,weapon:v.loadout.weapon,hp:v.hp,maxHp:v.maxHp,mana:v.mana,maxMana:v.maxMana,attackMs:Math.max(0,Math.ceil(v.attackAt-now)),skillMs:Math.max(0,Math.ceil(v.skillAt-now)),deadMs:Math.max(0,Math.ceil(v.deadUntil-now)),ore:v.ore,result:v.result,
-   mobs:this.mobs.filter(m=>dist(p,m)<=RANGE).map(({id,kind,x,y,hp,maxHp,state})=>({id,kind,x,y,hp,maxHp,state})),
+   mobs:this.mobs.filter(m=>dist(p,m)<=RANGE).map(({id,kind,x,y,hp,maxHp,state,boss,strikeAt})=>({id,kind,x,y,hp,maxHp,state,...(boss?{boss,phase:phaseFor(hp,maxHp) as 1|2|3,...(state==='windup'?{hazard:{x,y,radius:fieldBoss.radius+(phaseFor(hp,maxHp)-1)*9,remainingMs:Math.max(0,Math.ceil(strikeAt-now))}}:{})}:{})})),
    drops:[...this.drops.values()].filter(d=>d.owner===p.id&&dist(p,d)<=RANGE).map(({id,item,quantity,x,y})=>({id,item,quantity,x,y})),
    events:this.events.filter(e=>dist(e,p)<=RANGE).slice(-16).map(({at,...e})=>e)};
  }
