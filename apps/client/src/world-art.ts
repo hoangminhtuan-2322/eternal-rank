@@ -3,7 +3,7 @@ import {obstacles,type HeroClass} from '../../../packages/game-core/src/explorat
 import type {WeaponId} from '../../../packages/game-core/src/combat.ts';
 import {sanctuaryTexture} from './terrain-art.ts';
 import {classWeapon,heroGrip,heroTextureKey,propTextureKey,weaponDisplay,weaponTextureKey} from './scene-materials.ts';
-import {weaponStrikeAngle} from './combat-presentation.ts';
+import {weaponStrikeAngle,advancedStrikeAngle} from './combat-presentation.ts';
 import {classMotion} from './character-motion.ts';
 import {createPaintedRig} from './hero-rig.ts';
 const ink=0x142333;
@@ -273,7 +273,7 @@ export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true,detail=f
     body.add(weapon);
    }
   }
-  return {root,body,shadow,crest,rig,setWeapon:(id:WeaponId)=>{if(!held||heldId===id||!scene.textures.exists(weaponTextureKey(id)))return;heldId=id;const display=weaponDisplay[id];held.setTexture(weaponTextureKey(id)).setOrigin(.5,display.grip).setScale(display.height/held.height);},setStrike:(age:number,skill:boolean,vertical:number,reduced:boolean)=>{if(!held)return;const hand=rig?.grip();if(hand)held.setPosition(hand.x,hand.y);held.setRotation(weaponStrikeAngle(heldId,age,skill,vertical,reduced));},setStride:(stride:number)=>{
+  return {root,body,shadow,crest,rig,setWeapon:(id:WeaponId)=>{if(!held||heldId===id||!scene.textures.exists(weaponTextureKey(id)))return;heldId=id;const display=weaponDisplay[id];held.setTexture(weaponTextureKey(id)).setOrigin(.5,display.grip).setScale(display.height/held.height);},setStrike:(age:number,skill:boolean,vertical:number,reduced:boolean,advanced=false)=>{if(!held)return;const hand=rig?.grip();if(hand)held.setPosition(hand.x,hand.y);held.setRotation((advanced?advancedStrikeAngle:weaponStrikeAngle)(heldId,age,skill,vertical,reduced));},setStride:(stride:number)=>{
    if(art)art.rotation=stride*.2;
    if(held){
     const hand=rig?.grip();
@@ -294,5 +294,5 @@ export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true,detail=f
  const left=leg(-8),right=leg(8);
  const art=scene.add.image(0,0,heroTexture(scene,kind,armed)).setOrigin(.5,112/128);
  body.add([left,right,art]);
- return {root,body,shadow,crest,rig:undefined,setWeapon:(_id:WeaponId)=>{},setStrike:(_age:number,_skill:boolean,_vertical:number,_reduced:boolean)=>{},setStride:(stride:number)=>{left.rotation=stride;right.rotation=-stride;}};
+ return {root,body,shadow,crest,rig:undefined,setWeapon:(_id:WeaponId)=>{},setStrike:(_age:number,_skill:boolean,_vertical:number,_reduced:boolean,_advanced=false)=>{},setStride:(stride:number)=>{left.rotation=stride;right.rotation=-stride;}};
 }
