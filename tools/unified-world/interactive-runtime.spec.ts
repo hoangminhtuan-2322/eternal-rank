@@ -44,13 +44,23 @@ async function walk(p:Page,x:number,y:number,tolerance=34){
   const at=await attrs(p);if(Math.hypot(x-at.x,y-at.y)<=tolerance)return;
   const horizontal=Math.abs(x-at.x)>Math.abs(y-at.y),key=horizontal?(x>at.x?'d':'a'):(y>at.y?'s':'w'),goal=horizontal?x:y;
   await stage(p).focus();await p.keyboard.down(key);
-  try{await expect.poll(async()=>Math.abs((horizontal?(await attrs(p)).x:(await attrs(p)).y)-goal),{timeout:10000,intervals:[50,100,200]}).toBeLessThan(24);}
+  const sign=key==='d'||key==='s'?1:-1;
+  try{await expect.poll(async()=>sign*(goal-(horizontal?(await attrs(p)).x:(await attrs(p)).y)),{timeout:10000,intervals:[50,100,200]}).toBeLessThanOrEqual(18);}
   finally{await p.keyboard.up(key);}
+  await expect.poll(async()=>Number(await surface(p).getAttribute('data-authoritative-speed')),{timeout:4000}).toBeLessThan(5);
  }
  const at=await attrs(p);expect(Math.hypot(at.x-x,at.y-y)).toBeLessThanOrEqual(tolerance);
 }
+async function interactUi(p:Page,verb:string,invoke:()=>Promise<void>){
+ for(let attempt=0;attempt<3;attempt++){
+  const [r]=await Promise.all([p.waitForResponse(r=>r.url().endsWith('/api/world/interact')&&r.request().postDataJSON()?.verb===verb,{timeout:8000}),invoke()]);
+  if(r.status()===429&&attempt<2){await p.waitForTimeout(1100);continue;}
+  expect(r.status(),'NPC '+verb).toBe(200);return r.json();
+ }
+ throw Error('Interaction rate limit did not recover');
+}
 async function npc(p:Page,x:number,y:number){
- await walk(p,x,y);await stage(p).focus();await p.keyboard.press('e');
+ await walk(p,x,y);await stage(p).focus();await interactUi(p,'open',()=>p.keyboard.press('e'));
 }
 async function enter(p:Page,username:string,name:string,weapon:'bow'|'crossbow'){
  const db=openBrowserFixtureDb();let id='';
@@ -106,29 +116,31 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   await npc(page,670,650);await page.getByRole('button',{name:'Túi đồ & trang bị',exact:true}).click();
   const alternate=page.getByTestId('gear-row').filter({hasText:'Nỏ'});await alternate.getByRole('button',{name:'Trang bị',exact:true}).click();await expect(alternate.getByRole('button',{name:'Tháo',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Túi đồ & Shop · Close',exact:true}).click();
-  await npc(page,670,650);await page.getByRole('button',{name:'Đồng bộ trang bị',exact:true}).click();
+  await npc(page,670,650);await interactUi(page,'refresh-loadout',()=>page.getByRole('button',{name:'Đồng bộ trang bị',exact:true}).click());
   await expect(surface(page)).toHaveAttribute('data-combat-weapon','crossbow');await page.getByRole('button',{name:'Close merchant'}).click();
   const before=await assets(ids);
-  await npc(page,800,505);await page.getByRole('button',{name:'Nhận nhiệm vụ',exact:true}).click();await expect(surface(page)).toHaveAttribute('data-npc-quest','active');await page.getByRole('button',{name:'Close NPC'}).click();
+  await npc(page,800,505);await interactUi(page,'accept',()=>page.getByRole('button',{name:'Nhận nhiệm vụ',exact:true}).click());await expect(surface(page)).toHaveAttribute('data-npc-quest','active');await page.getByRole('button',{name:'Close NPC'}).click();
   await walk(page,800,930);await expect.poll(()=>va()?.mobs.some(m=>m.hp>0&&m.state==='windup')??false,{timeout:8000}).toBe(true);
   const target=va()!.mobs.find(m=>m.hp>0&&m.state==='windup')!.id;
   for(let i=0;i<8&&va()?.mobs.find(m=>m.id===target)?.hp;i++)await attack(page,va,target);
   await expect.poll(()=>va()?.drops.length??0).toBeGreaterThan(0);const drop=va()!.drops[0];await walk(page,drop.x,drop.y,40);await stage(page).focus();await page.keyboard.press('f');await expect(surface(page)).toHaveAttribute('data-npc-quest','ready');
-  await walk(page,800,650);await npc(page,800,505);await page.getByRole('button',{name:'Hoàn thành',exact:true}).click();await expect(surface(page)).toHaveAttribute('data-npc-quest','completed');await page.getByRole('button',{name:'Close NPC'}).click();
-  await npc(page,800,850);await page.getByRole('button',{name:'Vào phó bản chung'}).click();await expect(region(page)).toHaveAttribute('data-world','dungeon');await expect(surface(page)).toHaveAttribute('data-world-peers','0');expect(vb()?.dungeon).toBeUndefined();
-  await npc(b,800,850);await b.getByRole('button',{name:'Vào phó bản chung'}).click();await expect(region(b)).toHaveAttribute('data-world','dungeon');await expect(surface(page)).toHaveAttribute('data-world-peers','1');await expect.poll(()=>va()?.epoch===vb()?.epoch).toBe(true);
-  await Promise.all([walk(page,790,960),walk(b,820,960)]);
+  await walk(page,800,650);await npc(page,800,505);await interactUi(page,'turn-in',()=>page.getByRole('button',{name:'Hoàn thành',exact:true}).click());await expect(surface(page)).toHaveAttribute('data-npc-quest','completed');await page.getByRole('button',{name:'Close NPC'}).click();
+  await npc(page,800,850);await interactUi(page,'enter-dungeon',()=>page.getByRole('button',{name:'Vào phó bản chung'}).click());await expect(region(page)).toHaveAttribute('data-world','dungeon');await expect(surface(page)).toHaveAttribute('data-world-peers','0');expect(vb()?.dungeon).toBeUndefined();
+  await npc(b,800,850);await interactUi(b,'enter-dungeon',()=>b.getByRole('button',{name:'Vào phó bản chung'}).click());await expect(region(b)).toHaveAttribute('data-world','dungeon');await expect(surface(page)).toHaveAttribute('data-world-peers','1');await expect.poll(()=>va()?.epoch===vb()?.epoch).toBe(true);
+  await walk(page,790,960);await walk(b,820,960);
   for(const room of [1,2]){
    await expect(surface(page)).toHaveAttribute('data-dungeon-room',String(room));await expect(surface(b)).toHaveAttribute('data-dungeon-room',String(room));
    const mobs=va()!.mobs.filter(m=>m.hp>0).map(m=>m.id);expect(mobs.length).toBe(2);
    for(const id of mobs){for(let i=0;i<10&&va()?.mobs.find(m=>m.id===id)?.hp;i++)await attack(i%2?b:page,i%2?vb:va,id);}
    await expect(surface(page)).toHaveAttribute('data-dungeon-room',String(room+1),{timeout:10000});
   }
+  await walk(page,790,1000,22);await walk(b,820,1000,22);
   await expect.poll(()=>va()?.mobs.some(m=>m.boss&&m.hazard)??false,{timeout:10000}).toBe(true);
-  await expect.poll(()=>{const h=va()?.mobs.find(m=>m.boss)?.hazard;return !!h&&h.remainingMs>1200;},{timeout:12000}).toBe(true);
+  await expect.poll(async()=>{const h=va()?.mobs.find(m=>m.boss)?.hazard,p=await attrs(page);return !!h&&h.remainingMs>1200&&Math.hypot(p.x-h.x,p.y-h.y)<h.radius-8;},{timeout:15000,intervals:[50,100,200]}).toBe(true);
   const warning=va()!.mobs.find(m=>m.boss&&m.hazard)!.hazard!,at=await attrs(page);
   expect(Math.hypot(at.x-warning.x,at.y-warning.y)).toBeLessThan(warning.radius);
-  const beforeDodge=va()!.hp;
+  const beforeDodge=va()!.hp;const otherBefore=vb()!.hp,otherAt=await attrs(b);
+  expect(Math.hypot(otherAt.x-warning.x,otherAt.y-warning.y)).toBeLessThan(warning.radius);
   // Escape laterally inside the hostile area, not by crossing into the sanctuary.
   const escapeX=warning.x+(at.x>=warning.x?1:-1)*(warning.radius+55);
   await stage(page).focus();await page.keyboard.down(escapeX>at.x?'d':'a');
@@ -136,11 +148,13 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   await page.screenshot({path:info.outputPath('boss-dodge.png')});
   await expect.poll(()=>!va()?.mobs.find(m=>m.boss)?.hazard,{timeout:6000}).toBe(true);expect(va()!.hp).toBe(beforeDodge);
   expect((await attrs(page)).y).toBeGreaterThanOrEqual(900);
+  await expect.poll(()=>vb()?.hp??9999,{timeout:3000}).toBeLessThan(otherBefore);
   await b.screenshot({path:info.outputPath('second-player-boss.png')});
   const epoch=va()!.epoch,retired=leaseA;const renewed=page.waitForResponse(r=>r.ok()&&r.url().endsWith('/api/world/join'),{timeout:15000});
   expect((await page.request.post(api+'/leave',{headers:{origin},data:{lease:retired}})).status()).toBe(200);
   const joined=await (await renewed).json();expect(joined.lease).not.toBe(retired);expect(joined.combat.epoch).toBe(epoch);expect(joined.combat.dungeon.room).toBe(3);expect(joined.combat.fieldQuest.state).toBe('completed');
   await expect(surface(page)).toHaveAttribute('data-world-connection','online');
+  expect((await page.request.post(api+'/interact',{headers:{origin},data:{lease:retired,landmark:'gate',verb:'open'}})).status()).toBe(404);
   const boss='d3-moss';await walk(page,800,970);
   await attack(page,va,boss);await attack(b,vb,boss);
   await expect.poll(()=>Math.max(va()?.attackMs??9999,va()?.skillMs??9999)).toBe(0);
@@ -149,6 +163,11 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   for(let i=0;i<12&&va()?.mobs.find(m=>m.id===boss)?.hp;i++)await attack(i%2?b:page,i%2?vb:va,boss);
   await expect(surface(page)).toHaveAttribute('data-dungeon-status','cleared',{timeout:8000});await expect(surface(b)).toHaveAttribute('data-dungeon-status','cleared',{timeout:8000});
   for(const p of [page,b]){await safeHud(p);await expect(root(p).locator('canvas')).toHaveCount(1);await expect(surface(p)).toHaveAttribute('data-combat-ore','0');}
+  await page.screenshot({path:info.outputPath('dungeon-cleared.png')});
+  await b.screenshot({path:info.outputPath('second-player-cleared.png')});
+  for(const p of [page,b]){await npc(p,800,850);await interactUi(p,'exit-dungeon',()=>p.getByRole('button',{name:'Rời phó bản chung'}).click());await expect(region(p)).toHaveAttribute('data-world','sanctuary');}
+  await expect(surface(page)).toHaveAttribute('data-combat-ore','1');
+  await expect(surface(page)).toHaveAttribute('data-npc-quest','completed');
   expect(await assets(ids)).toEqual(before);
   const frameSamples=async(p:Page)=>p.evaluate(()=>new Promise<{count:number;p50:number|null;p95:number|null}>(resolve=>{
    const samples:number[]=[];let previous=0,done=false;
@@ -157,6 +176,5 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   }));
   const cadence=await Promise.all([frameSamples(page),frameSamples(b)]);
   console.log('UGW042_BROWSER '+JSON.stringify({browserRaf:cadence,packetsA:va.counts(),packetsB:vb.counts(),fpsA:Number(await surface(page).getAttribute('data-fps')),fpsB:Number(await surface(b).getAttribute('data-fps')),conservation:true}));
-  await page.screenshot({path:info.outputPath('dungeon-cleared.png')});
  }finally{await context.close();}
 });
