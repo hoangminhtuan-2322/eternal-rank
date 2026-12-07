@@ -75,8 +75,13 @@ test('UGW03 shared wilds: actual mouse and skill actions, cooperative damage and
   await intoWilds(page);await intoWilds(b);
   let tabActions=0;const countAction=(req:import('@playwright/test').Request)=>{if(req.url().endsWith('/api/world/input')&&req.postDataJSON()?.action)tabActions++;};
   page.on('request',countAction);
-  try{await stage(page).focus();const before=viewA.counts().full+viewA.counts().deltas;await page.keyboard.press('Tab');
+  try{await stage(page).focus();const before=viewA.counts().full+viewA.counts().deltas;
+   const previous=await surface(page).getAttribute('data-selected-target');
+   const visible=JSON.parse(await surface(page).getAttribute('data-combat-targets')||'[]') as {id:string;x:number;y:number}[];
+   const eligible=visible.filter(t=>t.x>=20&&t.x<=VIEW.width-20&&t.y>=20&&t.y<=VIEW.height-20);
+   await page.keyboard.press('Tab');
    await expect.poll(async()=>await surface(page).getAttribute('data-selected-target')).not.toBe('');
+   if(previous&&eligible.length>1)await expect.poll(async()=>await surface(page).getAttribute('data-selected-target')).not.toBe(previous);
    await expect.poll(()=>viewA.counts().full+viewA.counts().deltas).toBeGreaterThan(before+1);expect(tabActions).toBe(0);
   }finally{page.off('request',countAction);}
   await expect.poll(()=>viewA()?.mobs.some(m=>m.hp>0&&m.state==='windup')??false,{timeout:8000}).toBe(true);
