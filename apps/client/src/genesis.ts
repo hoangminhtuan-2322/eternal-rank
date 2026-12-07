@@ -93,6 +93,7 @@ class GenesisScene extends Phaser.Scene{
    this.add.text(p.x,p.y-88,p.label,{fontSize:'12px',fontFamily:'system-ui',color:'#f8dfa8',backgroundColor:'#17242b',padding:{x:5,y:3}}).setOrigin(.5,1).setDepth(p.y+1);
   }
   this.hero=createHero(this,this.options.kind);
+  if(this.options.combatEnabled)this.hero.shadow.setStrokeStyle(1.5,0xade5ef,.85);
   if(!this.options.usePainted)this.directional=createDirectionalView(this,this.hero);
   this.paintedDirectional=!!this.options.usePainted||paintedDirectionalEnabled();
   if(animateEnvironment){
@@ -307,7 +308,7 @@ class GenesisScene extends Phaser.Scene{
    const dx=p.x-v.position.x,dy=p.y-v.position.y,travel=Math.hypot(dx,dy);
    const actualSpeed=delta>0?travel*1000/delta:0;
    v.hero.root.setPosition(p.x,p.y).setDepth(p.y);
-   v.label.setPosition(p.x,p.y-114-peerLabelLane(this.position,p,visible)).setDepth(p.y+2);
+   v.label.setPosition(p.x,p.y-114-(this.options.combatEnabled?peerLabelLane(this.position,p,visible):0)).setDepth(p.y+2);
    v.hero.root.setAlpha(this.options.combatEnabled&&Math.hypot(p.x-this.position.x,p.y-this.position.y)<30?.72:1);
    const moving=travel>.01&&travel<60;
    if(travel>=60)v.hero.rig?.resetContacts();
