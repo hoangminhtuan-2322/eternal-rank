@@ -25,7 +25,7 @@ export function parseOpenAction(value:unknown):OpenAction|undefined{
 }
 type Vital={loadout:WorldLoadout;hp:number;maxHp:number;mana:number;maxMana:number;attackAt:number;skillAt:number;deadUntil:number;ore:number;result:string;regenAt:number};
 const fieldBoss=bosses[0];
-type InternalMob=Mob&{home:Point;bossReadyAt?:number;steer?:Direction[];readyAt:number;strikeAt:number;target?:string;damage:Map<string,number>};
+type InternalMob=Mob&{home:Point;bossReadyAt?:number;castPhase?:number;steer?:Direction[];readyAt:number;strikeAt:number;target?:string;damage:Map<string,number>};
 type InternalDrop=Drop&{owner:string;expires:number};
 /** All combat, mobs and trial loot are process-local; no durable account/economy writes. */
 export class OpenWorldCombat{
@@ -60,7 +60,7 @@ export class OpenWorldCombat{
   }
   for(const m of this.mobs){
    if(!m.hp){
-    if(now>=m.readyAt){Object.assign(m,m.home);m.hp=m.maxHp;m.state='idle';m.damage.clear();m.target=undefined;m.strikeAt=0;m.bossReadyAt=undefined;}
+    if(now>=m.readyAt){Object.assign(m,m.home);m.hp=m.maxHp;m.state='idle';m.damage.clear();m.target=undefined;m.strikeAt=0;m.bossReadyAt=undefined;m.castPhase=undefined;}
     continue;
    }
    if(m.boss){this.tickFieldBoss(m,players,respawned,now,dt);continue;}
@@ -91,17 +91,18 @@ export class OpenWorldCombat{
   const eligible=(p:Fighter)=>!respawned.has(p.id)&&hostile(p)&&this.alive(p,now)&&dist(p,m.home)<=LEASH&&dist(p,m)<=190;
   if(m.state==='windup'){
    if(now<m.strikeAt)return;
-   for(const p of players)if(eligible(p)&&dangerContains(fieldBoss.pattern,p.x,p.y,m.x,m.y,radius)&&clearLine(m,p)){
+   const castPhase=m.castPhase??phase,castRadius=fieldBoss.radius+(castPhase-1)*9;
+   for(const p of players)if(eligible(p)&&dangerContains(fieldBoss.pattern,p.x,p.y,m.x,m.y,castRadius)&&clearLine(m,p)){
     const v=this.vital(p,now);
-    const amount=Math.min(v.hp,damage(fieldBoss.power+(phase-1)*3,trainingEnemies[m.kind].damage,(p.kind==='berserker'?8:p.kind==='ranger'?4:3)+v.loadout.armor,(p.kind==='berserker'?3:p.kind==='ranger'?5:9)+v.loadout.resist));
+    const amount=Math.min(v.hp,damage(fieldBoss.power+(castPhase-1)*3,trainingEnemies[m.kind].damage,(p.kind==='berserker'?8:p.kind==='ranger'?4:3)+v.loadout.armor,(p.kind==='berserker'?3:p.kind==='ranger'?5:9)+v.loadout.resist));
     v.hp-=amount;this.event('hit',m.id,p.id,amount,p,now);if(!v.hp){v.deadUntil=now+4000;v.result='DEFEATED';}
    }
-   m.state='idle';m.strikeAt=0;m.bossReadyAt=now+fieldBoss.interval-(phase-1)*400;return;
+   m.state='idle';m.strikeAt=0;m.castPhase=undefined;m.bossReadyAt=now+fieldBoss.interval-(castPhase-1)*400;return;
   }
   const target=players.filter(eligible).sort((a,b)=>dist(a,m)-dist(b,m)||a.id.localeCompare(b.id))[0];
   if(!target){m.state='idle';m.strikeAt=0;if(dist(m,m.home)>4)this.walk(m,m.home,dt);else{m.hp=m.maxHp;m.damage.clear();m.bossReadyAt=undefined;}return;}
   if(dist(m,target)<=radius&&clearLine(m,target)){
-   m.state='idle';if(now>=(m.bossReadyAt??0)){m.state='windup';m.strikeAt=now+fieldBoss.windup-(phase-1)*150;}
+   m.state='idle';if(now>=(m.bossReadyAt??0)){m.state='windup';m.castPhase=phase;m.strikeAt=now+fieldBoss.windup-(phase-1)*150;}
   }else{m.state='chase';this.walk(m,target,dt);}
  }
  private walk(m:InternalMob,target:Point,dt:number){
@@ -112,8 +113,8 @@ export class OpenWorldCombat{
   const neighbors=this.mobs.filter(other=>other!==m&&other.hp>0&&dist(m,other)<90);
   for(const dirs of choices){
    const set=new Set(dirs);let probe:Point=m;
-   for(let i=0;i<4;i++){const next=move(probe,set,50*.45);if(!hostile(next)||dist(next,m.home)>LEASH||!canStand(next))break;probe=next;}
-   const next=move(m,set,dt*.45);
+   for(let i=0;i<4;i++){const next=move(probe,set,50*(m.boss?fieldBoss.speed/WORLD.speed:.45));if(!hostile(next)||dist(next,m.home)>LEASH||!canStand(next))break;probe=next;}
+   const next=move(m,set,dt*(m.boss?fieldBoss.speed/WORLD.speed:.45));
    if(!hostile(next)||dist(next,m.home)>LEASH||!canStand(next)||dist(next,m)<.01)continue;
    const score=dist(probe,target)+crowdCost(probe,neighbors)+(!clearLine(probe,target)?8:0)+(m.steer?.join(',')===dirs.join(',')?-3:0);
    if(score<cost){cost=score;best=next;bestDir=dirs;}
@@ -153,7 +154,7 @@ export class OpenWorldCombat{
  view(p:Fighter,now:number):CombatView{
   const v=this.vital(p,now);
   return {epoch:this.epoch,selfId:p.id,weapon:v.loadout.weapon,hp:v.hp,maxHp:v.maxHp,mana:v.mana,maxMana:v.maxMana,attackMs:Math.max(0,Math.ceil(v.attackAt-now)),skillMs:Math.max(0,Math.ceil(v.skillAt-now)),deadMs:Math.max(0,Math.ceil(v.deadUntil-now)),ore:v.ore,result:v.result,
-   mobs:this.mobs.filter(m=>dist(p,m)<=RANGE).map(({id,kind,x,y,hp,maxHp,state,boss,strikeAt})=>({id,kind,x,y,hp,maxHp,state,...(boss?{boss,phase:phaseFor(hp,maxHp) as 1|2|3,...(state==='windup'?{hazard:{x,y,radius:fieldBoss.radius+(phaseFor(hp,maxHp)-1)*9,remainingMs:Math.max(0,Math.ceil(strikeAt-now))}}:{})}:{})})),
+   mobs:this.mobs.filter(m=>dist(p,m)<=RANGE).map(({id,kind,x,y,hp,maxHp,state,boss,strikeAt,castPhase})=>({id,kind,x,y,hp,maxHp,state,...(boss?{boss,phase:phaseFor(hp,maxHp) as 1|2|3,...(state==='windup'?{hazard:{x,y,radius:fieldBoss.radius+((castPhase??phaseFor(hp,maxHp))-1)*9,remainingMs:Math.max(0,Math.ceil(strikeAt-now))}}:{})}:{})})),
    drops:[...this.drops.values()].filter(d=>d.owner===p.id&&dist(p,d)<=RANGE).map(({id,item,quantity,x,y})=>({id,item,quantity,x,y})),
    events:this.events.filter(e=>dist(e,p)<=RANGE).slice(-16).map(({at,...e})=>e)};
  }
