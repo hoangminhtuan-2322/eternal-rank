@@ -13,7 +13,9 @@ export class WorldBuffer{
  push(snapshot:WorldSnapshot,now:number,reset=false){
   if(!valid(snapshot))throw Error('INVALID_WORLD_SNAPSHOT');
   if(!reset&&this.current&&(snapshot.tick<this.current.tick||snapshot.ack<this.current.ack))throw Error('STALE_WORLD_SNAPSHOT');
-  this.previous=reset?undefined:this.current;this.current=snapshot;
+  const rendered=reset?undefined:this.sample(now);
+  this.previous=!reset&&this.current&&rendered?{...this.current,self:{...this.current.self,...rendered.self},peers:rendered.peers}:undefined;
+  this.current=snapshot;
   this.interval=Math.max(100,Math.min(500,now-this.arrived));this.arrived=now;
  }
  clear(){this.previous=undefined;this.current=undefined;}
