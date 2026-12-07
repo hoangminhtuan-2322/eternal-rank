@@ -1,5 +1,6 @@
 import {WORLD,stepWalk,type Direction,type Point,type HeroClass} from './exploration.ts';
 import {OpenWorldCombat,parseOpenAction,type OpenAction,type CombatView} from './open-world-combat.ts';
+import {interactionError,landmarks,parseInteraction,transitionTrial,trialQuest,type TrialState,type InteractionView,type InteractionError} from './world-interaction.ts';
 import type {WorldLoadout} from './world-loadout.ts';
 export const WORLD_CAP=50,TICK_MS=50,INPUT_TTL=650,PRESENCE_TTL=5000,RESUME_TTL=30000,INTEREST_RADIUS=650;
 export type WorldInput={seq:number;mask:number;run:boolean};
@@ -15,7 +16,7 @@ export function parseWorldInput(value:unknown):WorldInput|undefined{
  return {seq:v.seq,mask:v.mask,run:v.run};
 }
 type Identity={owner:string;id:string;name:string;kind:HeroClass;loadout?:WorldLoadout};
-type Entry={identity:Identity;session:string;client:string;lease:string;position:Point;velocity:Point;input:WorldInput;seen:number;inputAt:number;verified:number;present:boolean;baseline?:WorldSnapshot;combatBaseline?:CombatView};
+type Entry={identity:Identity;session:string;client:string;lease:string;position:Point;velocity:Point;input:WorldInput;seen:number;inputAt:number;verified:number;present:boolean;baseline?:WorldSnapshot;combatBaseline?:CombatView;trial?:TrialState};
 type Result<T>={ok:true;value:T}|{ok:false;error:'WORLD_FULL'|'WORLD_IN_USE'|'WORLD_EXPIRED'|'STALE_INPUT'};
 export class WorldEngine{
  private readonly actors=new Map<string,Entry>();
@@ -68,7 +69,7 @@ export class WorldEngine{
   }
   if(!prior&&this.actors.size>=WORLD_CAP)return {ok:false,error:'WORLD_FULL'};
   const position=prior?.identity.id===identity.id?{...prior.position}:{...WORLD.spawn};
-  const e:Entry={identity:{...identity,loadout:prior?.identity.id===identity.id?prior.identity.loadout??identity.loadout:identity.loadout},session,client,lease,position,velocity:{x:0,y:0},input:{seq:0,mask:0,run:false},seen:now,inputAt:now,verified:now,present:true};
+  const e:Entry={identity:{...identity,loadout:prior?.identity.id===identity.id?prior.identity.loadout??identity.loadout:identity.loadout},session,client,lease,position,velocity:{x:0,y:0},input:{seq:0,mask:0,run:false},seen:now,inputAt:now,verified:now,present:true,trial:prior?.identity.id===identity.id?prior.trial:undefined};
   this.actors.set(identity.owner,e);
   return {ok:true,value:{lease,snapshot:this.snapshot(e,now)}};
  }
@@ -93,6 +94,14 @@ export class WorldEngine{
   e.input={...input};e.inputAt=now;e.seen=now;
   if(action&&this.combat&&parseOpenAction(action))this.combat.act({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},action,now,new Set([...this.actors.values()].filter(e=>this.live(e,now)).map(e=>e.identity.id)));
   const value=this.snapshot(e,now);e.baseline=value;e.combatBaseline=this.combat?.view({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},now);return {ok:true,value};
+ }
+ interact(lease:string,session:string,owner:string,request:unknown,now:number):{ok:true;value:InteractionView}|{ok:false;error:InteractionError|'WORLD_EXPIRED'}{
+  const b=this.binding(lease,session,now);if(!b||b.owner!==owner)return {ok:false,error:'WORLD_EXPIRED'};
+  const input=parseInteraction(request);if(!input||!this.combat)return {ok:false,error:'INVALID_INTERACTION'};
+  const e=this.actors.get(owner)!,v=this.combat.view({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},now);
+  const error=interactionError(e.position,v.hp>0,input.landmark);if(error)return {ok:false,error};
+  const next=transitionTrial(e.trial,v.ore,input.verb);if(next.error)return {ok:false,error:next.error};
+  e.trial=next.state;return {ok:true,value:{landmark:input.landmark,window:landmarks.find(l=>l.id===input.landmark)!.window,quest:trialQuest(e.trial,v.ore)}};
  }
  leave(lease:string,session:string,now:number){
   const binding=this.binding(lease,session,now);if(!binding)return false;
