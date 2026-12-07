@@ -23,9 +23,11 @@ export class WorldEngine{
  private last:number;
  private ticks=0;
  private readonly combat?:OpenWorldCombat;
- constructor(now=0,combatEpoch?:string){this.last=now;if(combatEpoch)this.combat=new OpenWorldCombat(combatEpoch);}
+ private readonly interactive:boolean;
+ constructor(now=0,combatEpoch?:string,interactive=false){this.last=now;this.interactive=interactive;if(combatEpoch)this.combat=new OpenWorldCombat(combatEpoch);}
+ private viewCombat(e:Entry,now:number){const v=this.combat?.view({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},now);return v&&this.interactive?{...v,fieldQuest:trialQuest(e.trial,v.ore)}:v;}
  private activeFighters(now:number){return [...this.actors.values()].filter(e=>this.live(e,now)||!!this.combat&&e.position.y>=900&&now-e.seen<PRESENCE_TTL).map(e=>({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout}));}
- combatView(lease:string,session:string,now:number):CombatView|undefined{const b=this.binding(lease,session,now);const e=b&&this.actors.get(b.owner);return e&&this.combat?.view({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},now);}
+ combatView(lease:string,session:string,now:number):CombatView|undefined{const b=this.binding(lease,session,now);const e=b&&this.actors.get(b.owner);return e&&this.viewCombat(e,now);}
  get size(){return this.actors.size;}
  private live(e:Entry,now:number){return e.present&&now-e.seen<PRESENCE_TTL;}
  private stop(e:Entry){e.input={seq:e.input.seq,mask:0,run:false};e.velocity={x:0,y:0};}
@@ -93,11 +95,11 @@ export class WorldEngine{
   if(!parseWorldInput(input)||input.seq<=e.input.seq||input.seq-e.input.seq>64)return {ok:false,error:'STALE_INPUT'};
   e.input={...input};e.inputAt=now;e.seen=now;
   if(action&&this.combat&&parseOpenAction(action))this.combat.act({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},action,now,new Set([...this.actors.values()].filter(e=>this.live(e,now)).map(e=>e.identity.id)));
-  const value=this.snapshot(e,now);e.baseline=value;e.combatBaseline=this.combat?.view({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},now);return {ok:true,value};
+  const value=this.snapshot(e,now);e.baseline=value;e.combatBaseline=this.viewCombat(e,now);return {ok:true,value};
  }
  interact(lease:string,session:string,owner:string,request:unknown,now:number):{ok:true;value:InteractionView}|{ok:false;error:InteractionError|'WORLD_EXPIRED'}{
   const b=this.binding(lease,session,now);if(!b||b.owner!==owner)return {ok:false,error:'WORLD_EXPIRED'};
-  const input=parseInteraction(request);if(!input||!this.combat)return {ok:false,error:'INVALID_INTERACTION'};
+  const input=parseInteraction(request);if(!input||!this.combat||!this.interactive)return {ok:false,error:'INVALID_INTERACTION'};
   const e=this.actors.get(owner)!,v=this.combat.view({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},now);
   const error=interactionError(e.position,v.hp>0,input.landmark);if(error)return {ok:false,error};
   const next=transitionTrial(e.trial,v.ore,input.verb);if(next.error)return {ok:false,error:next.error};
