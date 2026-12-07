@@ -1,0 +1,147 @@
+# PROPOSAL ONLY — not active. Requires explicit user approval before integration and run.
+# Add the exact UGW03 marker predicate to check's exclusion, retaining all existing guards.
+# Insert below jobs; do not modify existing UGW01/02, V9 or portable jobs.
+  ugw-combat-runtime:
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/feature/unified-game-world' && contains(github.event.head_commit.message, '[ugw-combat-runtime-approved]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: er_ci_owner
+          POSTGRES_PASSWORD: ephemeral-owner-only
+          POSTGRES_DB: eternal_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U er_ci_owner -d eternal_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      ER_TEST_OWNER_URL: postgresql://er_ci_owner:ephemeral-owner-only@127.0.0.1:5432/eternal_test
+      ER_BROWSER_DB: '1'
+      DATABASE_URL: postgresql://er_ci_login:ephemeral-ci-only-password@127.0.0.1:5432/eternal_browser
+      ER_UNIFIED_WORLD: '1'
+      VITE_ER_UNIFIED_WORLD: '1'
+      ER_OPEN_WORLD_COMBAT: '1'
+      VITE_ER_OPEN_WORLD_COMBAT: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Preflight exact UGW03 browser discovery
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          npx --no-install playwright test --config=playwright.ugw-combat.config.ts --list --reporter=json > /tmp/ugw-combat-list.json
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const report=JSON.parse(fs.readFileSync('/tmp/ugw-combat-list.json','utf8'));
+          const specs=[];
+          const visit=suite=>{for(const spec of suite.specs??[])for(const test of spec.tests??[])specs.push(spec.title);for(const child of suite.suites??[])visit(child);};
+          for(const suite of report.suites??[])visit(suite);
+          const expected=['UGW03 shared wilds: actual mouse and skill actions, cooperative damage and exclusive loot'];
+          if(specs.length!==1||expected.some(t=>specs.filter(s=>s===t).length!==1))throw Error('Wrong UGW test selection');
+          console.log('UGW03_PREFLIGHT: exactly 1 test');
+          NODE
+      - name: Assert disposable database and feature flags
+        run: |
+          node --input-type=module <<'NODE'
+          const expected={
+            ER_TEST_OWNER_URL:['er_ci_owner','/eternal_test'],
+            DATABASE_URL:['er_ci_login','/eternal_browser']
+          };
+          for(const [key,[user,path]] of Object.entries(expected)){
+            const u=new URL(process.env[key]??'');
+            if(u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||u.port!=='5432'||u.username!==user||u.pathname!==path||u.search||u.hash)throw Error('Non-disposable database URL');
+          }
+          if(process.env.ER_BROWSER_DB!=='1'||process.env.ER_UNIFIED_WORLD!=='1'||process.env.VITE_ER_UNIFIED_WORLD!=='1'||process.env.ER_OPEN_WORLD_COMBAT!=='1'||process.env.VITE_ER_OPEN_WORLD_COMBAT!=='1')throw Error('Missing isolated acceptance flags');
+          NODE
+      - name: Prepare isolated browser database
+        run: |
+          node --input-type=module -e 'import pg from "pg"; const p=new pg.Pool({connectionString:process.env.ER_TEST_OWNER_URL});await p.query("CREATE DATABASE eternal_browser");await p.end()'
+          DATABASE_OWNER_URL=postgresql://er_ci_owner:ephemeral-owner-only@127.0.0.1:5432/eternal_browser npm run db:migrate
+          node --input-type=module <<'NODE'
+          import pg from 'pg';
+          const owner=new URL(process.env.ER_TEST_OWNER_URL);
+          const runtime=new URL(process.env.DATABASE_URL);
+          if(owner.hostname!=='127.0.0.1'||owner.port!=='5432'||owner.pathname!=='/eternal_test'||owner.username!=='er_ci_owner'||runtime.hostname!=='127.0.0.1'||runtime.port!=='5432'||runtime.pathname!=='/eternal_browser'||runtime.username!=='er_ci_login')throw Error('Disposable database required');
+          const p=new pg.Pool({connectionString:owner.toString()});
+          try{await p.query("CREATE ROLE er_ci_login LOGIN PASSWORD 'ephemeral-ci-only-password' IN ROLE eternal_app");}finally{await p.end();}
+          NODE
+          printf '%s\n' 'browser-test-password-123' | DATABASE_OWNER_URL=postgresql://er_ci_owner:ephemeral-owner-only@127.0.0.1:5432/eternal_browser BOOTSTRAP_USERNAME=browser_admin npm run db:bootstrap
+          node --input-type=module <<'NODE'
+          import pg from 'pg';
+          const p=new pg.Pool({connectionString:process.env.DATABASE_URL});
+          try{const {rows}=await p.query("SELECT current_user AS role, current_database() AS db, pg_has_role(current_user,'eternal_app','MEMBER') AS member");if(rows[0].role!=='er_ci_login'||rows[0].db!=='eternal_browser'||!rows[0].member)throw Error('Wrong disposable runtime identity');}finally{await p.end();}
+          NODE
+      - name: Prepare Chromium
+        timeout-minutes: 2
+        run: |
+          for browser in google-chrome-stable google-chrome chromium chromium-browser; do
+            if command -v "$browser" >/dev/null; then
+              path="$(command -v "$browser")"
+              "$path" --version
+              echo "ER_CHROMIUM_PATH=$path" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          npx playwright install --only-shell chromium
+      - name: Prepare video encoder
+        timeout-minutes: 2
+        run: npx --no-install playwright install ffmpeg
+      - name: Build unified Web client and server
+        timeout-minutes: 3
+        run: npm run build
+      - name: UGW03 shared combat runtime acceptance
+        id: ugw_combat_runtime
+        timeout-minutes: 3
+        run: npx --no-install playwright test --config=playwright.ugw-combat.config.ts
+      - name: Collect bounded visual evidence
+        if: always()
+        shell: bash
+        env:
+          RUNTIME_OUTCOME: ${{ steps.ugw_combat_runtime.outcome }}
+        run: |
+          mkdir -p /tmp/ugw-combat-evidence
+          total=0
+          count=0
+          if [ -d test-results/ugw-combat ]; then
+            while IFS= read -r -d '' source; do
+              bytes=$(stat -c %s "$source")
+              if [ "$count" -ge 16 ] || [ "$((total+bytes))" -gt 25165824 ]; then continue; fi
+              count=$((count+1))
+              cp -- "$source" "/tmp/ugw-combat-evidence/${count}-$(basename "$source")"
+              total=$((total+bytes))
+            done < <(find test-results/ugw-combat -type f -name '*.png' -print0 | sort -z)
+            while IFS= read -r -d '' source; do
+              bytes=$(stat -c %s "$source")
+              if [ "$count" -ge 16 ] || [ "$((total+bytes))" -gt 25165824 ]; then continue; fi
+              count=$((count+1))
+              cp -- "$source" "/tmp/ugw-combat-evidence/${count}-$(basename "$source")"
+              total=$((total+bytes))
+            done < <(find test-results/ugw-combat -type f -name '*.webm' -print0 | sort -z)
+          fi
+          echo "UGW03 evidence: $count files, $total bytes"
+          if [ "$RUNTIME_OUTCOME" = success ]; then
+            test "$(find /tmp/ugw-combat-evidence -type f -name '*.webm' -size +0c | wc -l)" -ge 2
+            test "$(find /tmp/ugw-combat-evidence -type f -name '*-shared-wilds-loot.png' -size +0c | wc -l)" -eq 1
+            test "$(find /tmp/ugw-combat-evidence -type f -name '*-second-player-world.png' -size +0c | wc -l)" -eq 1
+          fi
+      - name: Upload bounded screenshots and video only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: EXTERNAL-RANK-UGW03-Combat-Evidence
+          path: /tmp/ugw-combat-evidence/
+          retention-days: 1
+          if-no-files-found: ignore
