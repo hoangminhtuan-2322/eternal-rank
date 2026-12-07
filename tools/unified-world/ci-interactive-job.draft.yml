@@ -115,6 +115,7 @@
         timeout-minutes: 4
         run: npx --no-install playwright test --config=playwright.ugw-interactive.config.ts
       - name: Collect bounded visual evidence
+        id: ugw_interactive_evidence
         if: always()
         timeout-minutes: 2
         shell: bash
@@ -170,8 +171,9 @@
             exit 1
           fi
           echo "UGW04 evidence payload: $size bytes (24 MiB archive cap with reserved overhead)"
+          echo 'safe=true' >> "$GITHUB_OUTPUT"
       - name: Upload bounded screenshots and video only
-        if: always()
+        if: always() && steps.ugw_interactive_evidence.outputs.safe == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: EXTERNAL-RANK-UGW04-Interactive-Evidence
