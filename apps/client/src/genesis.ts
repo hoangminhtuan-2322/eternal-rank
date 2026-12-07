@@ -3,8 +3,10 @@ import {stableFacing} from './foot-placement.ts';
 import {PacedGame} from './paced-game.ts';
 import {WORLD,VIEW,obstacles,move,stepWalk,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
-import {heroTextureKey,preloadSceneArtwork,heroArtwork,classWeapon,weaponArtwork,weaponTextureKey} from './scene-materials.ts';
+import {heroTextureKey,preloadSceneArtwork,heroArtwork,classWeapon,weaponArtwork,weaponTextureKey,opponentArtwork,opponentTextureKey} from './scene-materials.ts';
 import {preloadDirectionalAtlas,createDirectionalView,explorationActions,paintedDirectionalEnabled} from './directional-view.ts';
+import type {CombatView,OpenAction} from '../../../packages/game-core/src/open-world-combat.ts';
+import type {EnemyId} from '../../../packages/game-core/src/combat.ts';
 import type {WorldPlayer} from '../../../packages/game-core/src/world-sync.ts';
 import {smoothMotion} from './visual-motion.ts';
 import {lightingProfile} from './environment-light.ts';
@@ -18,7 +20,7 @@ import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {createTrialBeacon} from './trial-beacon.ts';
 export type Telemetry={peersRendered?:number;x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
-export type WorldOptions={sharedWorld?:()=>{self:Point;peers:WorldPlayer[]}|undefined;usePainted?:boolean;landmarks?:readonly (Point&{label:string;kind:'npc'|'gate'})[];position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
+export type WorldOptions={sharedWorld?:()=>{self:Point;peers:WorldPlayer[];combat?:CombatView}|undefined;combatEnabled?:boolean;combatAction?:(action:OpenAction)=>void;usePainted?:boolean;landmarks?:readonly (Point&{label:string;kind:'npc'|'gate'})[];position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
 class GenesisScene extends Phaser.Scene{
  private beacon!:ReturnType<typeof createTrialBeacon>;
  private hero!:ReturnType<typeof createHero>;
@@ -53,10 +55,14 @@ class GenesisScene extends Phaser.Scene{
  private readonly decorationBudget=new AdaptiveDecorations();
  private wasVisible=true;
  private peers=new Map<string,{hero:ReturnType<typeof createHero>;label:Phaser.GameObjects.Text;position:Point;gait:number;blend:number}>();
+ private foes=new Map<string,{sprite:Phaser.GameObjects.Image;hp:Phaser.GameObjects.Rectangle;track:Phaser.GameObjects.Rectangle;label:Phaser.GameObjects.Text}>();
+ private loot=new Map<string,Phaser.GameObjects.Text>();
+ private combatEffects:{view:Phaser.GameObjects.Text;until:number}[]=[];
+ private lastCombatEvent=0;
  private firstRenderPending=true;
  private reportedMoving=false;
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
- preload(){preloadSceneArtwork(this,this.options.kind);if(this.options.sharedWorld)for(const kind of ['berserker','ranger','elementalist'] as const){if(kind===this.options.kind)continue;this.load.image(heroTextureKey(kind),heroArtwork[kind]);const w=classWeapon[kind];this.load.image(weaponTextureKey(w),weaponArtwork[w]);}if(!this.options.usePainted)preloadDirectionalAtlas(this,this.options.kind,explorationActions,this.options.settings.reduced);}
+ preload(){preloadSceneArtwork(this,this.options.kind);if(this.options.sharedWorld)for(const kind of ['berserker','ranger','elementalist'] as const){if(kind===this.options.kind)continue;this.load.image(heroTextureKey(kind),heroArtwork[kind]);const w=classWeapon[kind];this.load.image(weaponTextureKey(w),weaponArtwork[w]);}if(this.options.combatEnabled)for(const kind of Object.keys(opponentArtwork) as EnemyId[])this.load.image(opponentTextureKey(kind),opponentArtwork[kind]);if(!this.options.usePainted)preloadDirectionalAtlas(this,this.options.kind,explorationActions,this.options.settings.reduced);}
  create(){
   drawTerrain(this);
   this.beacon=createTrialBeacon(this,this.options.settings);
@@ -195,6 +201,44 @@ class GenesisScene extends Phaser.Scene{
    if(inView(light.x,light.y,sx,sy,width,height,160))light.setAlpha(reflectionPulse(this.reflectionBase,i,this.atmosphereTime));
   }
  }
+ private updateCombat(c:CombatView|undefined,delta:number,time:number){
+  const mobs=c?.mobs.filter(m=>m.hp>0)??[],ids=new Set(mobs.map(m=>m.id));
+  for(const [id,v] of this.foes)if(!ids.has(id)){v.sprite.destroy();v.hp.destroy();v.track.destroy();v.label.destroy();this.foes.delete(id);}
+  for(const m of mobs){
+   let v=this.foes.get(m.id);
+   if(!v){
+    const sprite=this.add.image(m.x,m.y,opponentTextureKey(m.kind)).setOrigin(.5,1).setInteractive({useHandCursor:true});
+    sprite.setScale((m.kind==='training_sentinel'?100:68)/Math.max(1,sprite.height));
+    sprite.on('pointerdown',(pointer:Phaser.Input.Pointer)=>{if(pointer.leftButtonDown())this.options.combatAction?.({kind:'attack',target:m.id});});
+    const track=this.add.rectangle(m.x,m.y-76,50,5,0x211b1b);
+    const hp=this.add.rectangle(m.x-25,m.y-76,50,4,0xc74d42).setOrigin(0,.5);
+    const label=this.add.text(m.x,m.y-88,'',{fontSize:'11px',color:'#ffdbba',stroke:'#201717',strokeThickness:3}).setOrigin(.5,1);
+    v={sprite,hp,track,label};this.foes.set(m.id,v);
+   }
+   const x=smoothMotion(v.sprite.x,m.x,delta,75),y=smoothMotion(v.sprite.y,m.y,delta,75);
+   if(Math.abs(m.x-v.sprite.x)>1)v.sprite.setFlipX(m.x<v.sprite.x);
+   v.sprite.setPosition(x,y).setDepth(y).setTint(m.state==='windup'?0xffa76d:0xffffff);
+   const top=y-v.sprite.displayHeight-7;
+   v.track.setPosition(x,top).setDepth(y+1);v.hp.setPosition(x-25,top).setSize(50*m.hp/m.maxHp,4).setDepth(y+2);
+   v.label.setPosition(x,top-4).setDepth(y+3).setText(m.state==='windup'?'!':m.kind==='training_slime'?'Slime':m.kind==='training_wolf'?'Wolf':'Sentinel');
+  }
+  const drops=c?.drops??[],dropIds=new Set(drops.map(d=>d.id));
+  for(const [id,v] of this.loot)if(!dropIds.has(id)){v.destroy();this.loot.delete(id);}
+  for(const d of drops)if(!this.loot.has(d.id)){
+   const v=this.add.text(d.x,d.y-12,'◆ Ore',{fontSize:'14px',color:'#ffd788',stroke:'#282019',strokeThickness:4}).setOrigin(.5,1).setDepth(d.y+1).setInteractive({useHandCursor:true});
+   v.on('pointerdown',(p:Phaser.Input.Pointer)=>{if(p.leftButtonDown())this.options.combatAction?.({kind:'pickup',target:d.id});});this.loot.set(d.id,v);
+  }
+  if(!c){for(const e of this.combatEffects)e.view.destroy();this.combatEffects=[];return;}
+  for(const e of c.events){
+   if(e.id<=this.lastCombatEvent)continue;this.lastCombatEvent=e.id;
+   if(!['attack','skill','hit','kill','pickup'].includes(e.kind))continue;
+   if(this.combatEffects.length>=24)this.combatEffects.shift()?.view.destroy();
+   const view=this.add.text(e.x,e.y-90,e.kind==='pickup'?'+ Ore':e.kind==='kill'?'✦':String(e.amount),{fontSize:e.kind==='skill'?'23px':'16px',fontStyle:'bold',color:e.kind==='hit'?'#ff7979':'#ffd788',stroke:'#1a1411',strokeThickness:4}).setOrigin(.5).setDepth(e.y+5);
+   this.combatEffects.push({view,until:time+650});
+  }
+  this.combatEffects=this.combatEffects.filter(e=>{if(time>=e.until){e.view.destroy();return false;}e.view.y-=delta*.045;e.view.alpha=Math.min(1,(e.until-time)/200);return true;});
+  this.hero.body.setAlpha(c.hp===0?.45:1);
+ }
  private updatePeers(players:WorldPlayer[],delta:number,time:number){
   const camera=this.cameras.main;
   // Only instantiate rigs near the visible view. The server already filters by interest radius.
@@ -250,6 +294,7 @@ class GenesisScene extends Phaser.Scene{
   }
   this.cameras.main.setScroll(camera.x,camera.y);
   if(this.options.sharedWorld)this.updatePeers(shared?.peers??[],delta,time);
+  if(this.options.combatEnabled)this.updateCombat(shared?.combat,delta,time);
   this.lantern?.setPosition(next.x,next.y+1);
   const visible=this.options.decorationsVisible?.()!==false;
   // Avoid software/GPU rendering of the offscreen Sanctuary. Keep simulation and mobile input alive.
