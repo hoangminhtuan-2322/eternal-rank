@@ -5,7 +5,7 @@ export type OpenAction={kind:'attack'|'skill'|'pickup';target:string};
 export type Fighter=Point&{id:string;kind:HeroClass;loadout?:WorldLoadout};
 export type Mob=Point&{id:string;kind:EnemyId;hp:number;maxHp:number;state:'idle'|'chase'|'windup'|'dead'};
 export type Drop=Point&{id:string;item:'ore';quantity:number};
-export type CombatEvent={id:number;kind:'attack'|'skill'|'hit'|'kill'|'pickup'|'respawn';actor:string;target:string;amount:number;x:number;y:number};
+export type CombatEvent={id:number;kind:'attack'|'skill'|'hit'|'kill'|'pickup'|'respawn';actor:string;target:string;amount:number;x:number;y:number;weapon?:WeaponId};
 export type CombatView={epoch:string;selfId:string;weapon:WeaponId;hp:number;maxHp:number;mana:number;maxMana:number;attackMs:number;skillMs:number;deadMs:number;ore:number;mobs:Mob[];drops:Drop[];events:CombatEvent[];result:string};
 const home=[{x:510,y:965,kind:'training_slime'},{x:670,y:980,kind:'training_slime'},{x:920,y:980,kind:'training_wolf'},{x:1060,y:965,kind:'training_wolf'},{x:1250,y:960,kind:'training_sentinel'}] as const;
 const RANGE=650,SAFE_Y=900,LEASH=240,DROP_TTL=30000,MAX_DROPS=40,MAX_ORE=10000;
@@ -38,8 +38,8 @@ export class OpenWorldCombat{
   if(!v){const loadout=p.loadout??baseWorldLoadout(p.kind),c=createCombat(p.kind,loadout.weapon,'training_slime');v={loadout:{...loadout},hp:c.hp+loadout.hp,maxHp:c.maxHp+loadout.hp,mana:c.mana+loadout.mana,maxMana:c.maxMana+loadout.mana,attackAt:0,skillAt:0,deadUntil:0,ore:0,result:'',regenAt:now+1000};this.vitals.set(p.id,v);}
   return v;
  }
- private event(kind:CombatEvent['kind'],actor:string,target:string,amount:number,p:Point,now:number){
-  this.events.push({id:++this.serial,kind,actor,target,amount,x:p.x,y:p.y,at:now});if(this.events.length>64)this.events.shift();
+ private event(kind:CombatEvent['kind'],actor:string,target:string,amount:number,p:Point,now:number,weapon?:WeaponId){
+  this.events.push({id:++this.serial,kind,actor,target,amount,x:p.x,y:p.y,at:now,...(weapon?{weapon}:{})});if(this.events.length>64)this.events.shift();
  }
  alive(p:Fighter,now:number){return this.vital(p,now).hp>0;}
  /** Reset only expired actor records; a reconnect retains HP, cooldown and trial pouch. */
@@ -117,7 +117,7 @@ export class OpenWorldCombat{
   v.attackAt=now+550;if(skill){v.skillAt=now+1000*w.cooldown;v.mana-=w.manaCost;}
   const e=trainingEnemies[m.kind],amount=Math.min(m.hp,damage((skill?w.skillPower:w.power)+v.loadout.attack+(skill?v.loadout.skill:0),w.damage,e.armor,e.resist));
   m.hp-=amount;m.damage.set(p.id,(m.damage.get(p.id)??0)+amount);
-  this.event(action.kind,p.id,m.id,amount,m,now);
+  this.event(action.kind,p.id,m.id,amount,m,now,v.loadout.weapon);
   if(!m.hp){
    m.state='dead';m.readyAt=now+8000;m.strikeAt=0;
    const winner=[...m.damage].filter(([id])=>eligibleIds.has(id)).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]?.[0];
