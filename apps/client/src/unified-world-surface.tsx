@@ -51,7 +51,7 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
   return()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',clear);document.removeEventListener('visibilitychange',hidden);clear();};
  },[]);
  useEffect(()=>{if(!networkEnabled)return;
-  const client=connectWorld({combat:value=>{combatRef.current=value;setCombat(value);if(value?.hp===0)clear();},input:()=>locked.current||!readyRef.current?new Set<Direction>():input.current,running:()=>!locked.current&&readyRef.current&&shifts.current.size>0,clearInput:clear,status:value=>{connectionRef.current=value;setConnection(value);},snapshot:value=>{authoritative.current=value;setSnapshot(value);}});
+  const client=connectWorld({expectCombat:combatEnabled,combat:value=>{combatRef.current=value;setCombat(value);if(value?.hp===0)clear();},input:()=>locked.current||!readyRef.current?new Set<Direction>():input.current,running:()=>!locked.current&&readyRef.current&&shifts.current.size>0,clearInput:clear,status:value=>{connectionRef.current=value;setConnection(value);},snapshot:value=>{authoritative.current=value;setSnapshot(value);}});
   transport.current=client;return()=>{transport.current=null;client.dispose();};
  },[networkEnabled]);
  useEffect(()=>{if(blocked){clear();return;}const id=requestAnimationFrame(()=>stage.current?.focus({preventScroll:true}));return()=>cancelAnimationFrame(id);},[blocked]);
