@@ -51,6 +51,7 @@ export class OpenWorldCombat{
  private event(kind:CombatEvent['kind'],actor:string,target:string,amount:number,p:Point,now:number,weapon?:WeaponId){
   this.events.push({id:++this.serial,kind,actor,target,amount,x:p.x,y:p.y,at:now,...(weapon?{weapon}:{})});if(this.events.length>64)this.events.shift();
  }
+ ore(p:Fighter,now:number){return this.vital(p,now).ore;}
  alive(p:Fighter,now:number){return this.vital(p,now).hp>0;}
  /** Reset only expired actor records; a reconnect retains HP, cooldown and trial pouch. */
  retain(ids:ReadonlySet<string>){for(const id of this.vitals.keys())if(!ids.has(id))this.vitals.delete(id);for(const [id,d] of this.drops)if(!ids.has(d.owner))this.drops.delete(id);for(const m of this.mobs)for(const id of m.damage.keys())if(!ids.has(id))m.damage.delete(id);}
