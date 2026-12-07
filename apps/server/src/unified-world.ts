@@ -98,7 +98,8 @@ export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(re
   if(!engine.binding(lease,session,clock()))return fail(reply,404,'WORLD_EXPIRED');
   // Unlike movement, NPC interactions require fresh authentication. No durable grants.
   return verify(req,reply,async owner=>{
-   const result=engine.interact(lease,session,owner,input,clock());
+   const fresh=input.verb==='refresh-loadout'?await readWorldCharacter(db,owner):undefined;
+   const result=engine.interact(lease,session,owner,input,clock(),fresh);
    return result.ok?result.value:fail(reply,result.error==='WORLD_EXPIRED'?404:409,result.error);
   });
  });
