@@ -2,13 +2,14 @@ import {WORLD,canStand,move,type Point,type Direction,type HeroClass} from './ex
 import {createCombat,damage,trainingEnemies,weaponProfiles,type EnemyId,type WeaponId} from './combat.ts';
 import {baseWorldLoadout,type WorldLoadout} from './world-loadout.ts';
 import {bosses,dangerContains,phaseFor} from '../../content/src/bosses.ts';
+import {dungeonSpawns,DUNGEON_GATE,ROOM_DELAY,type DungeonRoom,type DungeonView} from './shared-dungeon.ts';
 import type {TrialQuest} from './world-interaction.ts';
 export type OpenAction={kind:'attack'|'skill'|'pickup';target:string};
 export type Fighter=Point&{id:string;kind:HeroClass;loadout?:WorldLoadout};
 export type Mob=Point&{id:string;kind:EnemyId;hp:number;maxHp:number;state:'idle'|'chase'|'windup'|'dead';boss?:'moss_king';phase?:1|2|3;hazard?:{x:number;y:number;radius:number;remainingMs:number}};
 export type Drop=Point&{id:string;item:'ore';quantity:number};
 export type CombatEvent={id:number;kind:'attack'|'skill'|'hit'|'kill'|'pickup'|'respawn';actor:string;target:string;amount:number;x:number;y:number;weapon?:WeaponId};
-export type CombatView={epoch:string;selfId:string;weapon:WeaponId;hp:number;maxHp:number;mana:number;maxMana:number;attackMs:number;skillMs:number;deadMs:number;ore:number;mobs:Mob[];drops:Drop[];events:CombatEvent[];result:string;fieldQuest?:TrialQuest};
+export type CombatView={epoch:string;selfId:string;weapon:WeaponId;hp:number;maxHp:number;mana:number;maxMana:number;attackMs:number;skillMs:number;deadMs:number;ore:number;mobs:Mob[];drops:Drop[];events:CombatEvent[];result:string;fieldQuest?:TrialQuest;dungeon?:DungeonView};
 const home=[{x:510,y:965,kind:'training_slime'},{x:670,y:980,kind:'training_slime'},{x:920,y:980,kind:'training_wolf'},{x:1060,y:965,kind:'training_wolf'},{x:1250,y:960,kind:'training_sentinel'}] as const;
 const RANGE=650,SAFE_Y=900,LEASH=240,DROP_TTL=30000,MAX_DROPS=40,MAX_ORE=10000;
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -36,7 +37,12 @@ export class OpenWorldCombat{
  private serial=0;
  private dropSerial=0;
  private readonly epoch:string;
- constructor(epoch:string,interactive=false){this.epoch=epoch;if(interactive)this.mobs.push({id:'boss-moss',kind:fieldBoss.enemy,boss:fieldBoss.id,x:330,y:1040,home:{x:330,y:1040},hp:fieldBoss.hp,maxHp:fieldBoss.hp,state:'idle',readyAt:0,strikeAt:0,damage:new Map()});}
+ private room:DungeonRoom=1;
+ private roomStatus:DungeonView['status']='fighting';
+ private nextRoomAt=0;
+ constructor(epoch:string,interactive=false,private readonly dungeon=false){this.epoch=epoch;if(dungeon){this.loadRoom(1);return;}if(interactive)this.mobs.push({id:'boss-moss',kind:fieldBoss.enemy,boss:fieldBoss.id,x:330,y:1040,home:{x:330,y:1040},hp:fieldBoss.hp,maxHp:fieldBoss.hp,state:'idle',readyAt:0,strikeAt:0,damage:new Map()});}
+ private loadRoom(room:DungeonRoom){this.room=room;this.roomStatus='fighting';this.nextRoomAt=0;this.mobs=dungeonSpawns(room).map(h=>({...h,home:{x:h.x,y:h.y},hp:h.boss?fieldBoss.hp:trainingEnemies[h.kind].hp,maxHp:h.boss?fieldBoss.hp:trainingEnemies[h.kind].hp,state:'idle',readyAt:0,strikeAt:0,damage:new Map()}));}
+ dungeonView(now:number):DungeonView|undefined{return this.dungeon?{room:this.room,status:this.roomStatus,remainingMs:this.roomStatus==='intermission'?Math.max(0,Math.min(ROOM_DELAY,Math.ceil(this.nextRoomAt-now))):0}:undefined;}
  private vital(p:Fighter,now:number){
   let v=this.vitals.get(p.id);
   if(!v){const loadout=p.loadout??baseWorldLoadout(p.kind),c=createCombat(p.kind,loadout.weapon,'training_slime');v={loadout:{...loadout},hp:c.hp+loadout.hp,maxHp:c.maxHp+loadout.hp,mana:c.mana+loadout.mana,maxMana:c.maxMana+loadout.mana,attackAt:0,skillAt:0,deadUntil:0,ore:0,result:'',regenAt:now+1000};this.vitals.set(p.id,v);}
@@ -55,11 +61,13 @@ export class OpenWorldCombat{
   this.events=this.events.filter(e=>now-e.at<=1000);
   for(const p of players){
    const v=this.vital(p,now);
-   if(!v.hp&&now>=v.deadUntil){respawned.add(p.id);respawn(p.id);v.hp=v.maxHp;v.mana=v.maxMana;v.regenAt=now+1000;v.result='RESPAWN';this.event('respawn',p.id,p.id,0,WORLD.spawn,now);}
+   if(!v.hp&&now>=v.deadUntil){respawned.add(p.id);respawn(p.id);v.hp=v.maxHp;v.mana=v.maxMana;v.regenAt=now+1000;v.result='RESPAWN';this.event('respawn',p.id,p.id,0,this.dungeon?DUNGEON_GATE:WORLD.spawn,now);}
    else if(v.hp&&now>=v.regenAt){v.regenAt=now+1000;v.mana=Math.min(v.maxMana,v.mana+2);if(!hostile(p))v.hp=Math.min(v.maxHp,v.hp+6);}
   }
+  if(this.dungeon&&this.roomStatus==='intermission'&&now>=this.nextRoomAt)this.loadRoom((this.room+1) as DungeonRoom);
   for(const m of this.mobs){
    if(!m.hp){
+    if(this.dungeon)continue;
     if(now>=m.readyAt){Object.assign(m,m.home);m.hp=m.maxHp;m.state='idle';m.damage.clear();m.target=undefined;m.strikeAt=0;m.bossReadyAt=undefined;m.castPhase=undefined;}
     continue;
    }
@@ -146,14 +154,16 @@ export class OpenWorldCombat{
   if(!m.hp){
    m.state='dead';m.readyAt=now+(m.boss?20000:8000);m.strikeAt=0;
    const winner=[...m.damage].filter(([id])=>eligibleIds.has(id)).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]?.[0];
-   if(winner&&this.drops.size<MAX_DROPS){const id=this.epoch+'-'+(++this.dropSerial);this.drops.set(id,{id,owner:winner,item:'ore',quantity:1,x:m.x,y:m.y,expires:now+DROP_TTL});}
-   this.event('kill',p.id,m.id,amount,m,now);return finish('KILLED');
+   if(!this.dungeon&&winner&&this.drops.size<MAX_DROPS){const id=this.epoch+'-'+(++this.dropSerial);this.drops.set(id,{id,owner:winner,item:'ore',quantity:1,x:m.x,y:m.y,expires:now+DROP_TTL});}
+   this.event('kill',p.id,m.id,amount,m,now);
+   if(this.dungeon&&this.mobs.every(m=>!m.hp)){this.roomStatus=this.room===3?'cleared':'intermission';this.nextRoomAt=now+ROOM_DELAY;}
+   return finish('KILLED');
   }
   return finish('HIT');
  }
  view(p:Fighter,now:number):CombatView{
   const v=this.vital(p,now);
-  return {epoch:this.epoch,selfId:p.id,weapon:v.loadout.weapon,hp:v.hp,maxHp:v.maxHp,mana:v.mana,maxMana:v.maxMana,attackMs:Math.max(0,Math.ceil(v.attackAt-now)),skillMs:Math.max(0,Math.ceil(v.skillAt-now)),deadMs:Math.max(0,Math.ceil(v.deadUntil-now)),ore:v.ore,result:v.result,
+  return {epoch:this.epoch,selfId:p.id,weapon:v.loadout.weapon,hp:v.hp,maxHp:v.maxHp,mana:v.mana,maxMana:v.maxMana,attackMs:Math.max(0,Math.ceil(v.attackAt-now)),skillMs:Math.max(0,Math.ceil(v.skillAt-now)),deadMs:Math.max(0,Math.ceil(v.deadUntil-now)),ore:v.ore,result:v.result,...(this.dungeon?{dungeon:this.dungeonView(now)}:{}),
    mobs:this.mobs.filter(m=>dist(p,m)<=RANGE).map(({id,kind,x,y,hp,maxHp,state,boss,strikeAt,castPhase})=>({id,kind,x,y,hp,maxHp,state,...(boss?{boss,phase:phaseFor(hp,maxHp) as 1|2|3,...(state==='windup'?{hazard:{x,y,radius:fieldBoss.radius+((castPhase??phaseFor(hp,maxHp))-1)*9,remainingMs:Math.max(0,Math.ceil(strikeAt-now))}}:{})}:{})})),
    drops:[...this.drops.values()].filter(d=>d.owner===p.id&&dist(p,d)<=RANGE).map(({id,item,quantity,x,y})=>({id,item,quantity,x,y})),
    events:this.events.filter(e=>dist(e,p)<=RANGE).slice(-16).map(({at,...e})=>e)};
