@@ -7,6 +7,7 @@ import type {Db} from './db.ts';
 import {fixedWindowLimiter} from './rate-limit.ts';
 import {WorldEngine,parseWorldInput,TICK_MS,type WorldSnapshot} from '../../../packages/game-core/src/world-sync.ts';
 import {encodeWorldPacket} from '../../../packages/game-core/src/world-delta.ts';
+import {parseOpenAction,type CombatView} from '../../../packages/game-core/src/open-world-combat.ts';
 import type {HeroClass} from '../../../packages/game-core/src/exploration.ts';
 const clock=()=>performance.now();
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -17,13 +18,15 @@ const statusFor=(error:string)=>error==='WORLD_FULL'?503:error==='WORLD_EXPIRED'
 /** Opt-in, process-local world. No durable mutation and no gameplay reward authority. */
 export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(req:FastifyRequest)=>Promise<{id:string}|null>,sessionHash:(req:FastifyRequest)=>string|null){
  if(process.env.ER_UNIFIED_WORLD!=='1'||!db)return;
- const engine=new WorldEngine(clock());
+ const combatEnabled=process.env.ER_OPEN_WORLD_COMBAT==='1';
+ const engine=new WorldEngine(clock(),combatEnabled?randomUUID():undefined);
  const limit=fixedWindowLimiter(512,1000,clock);
  const admission=fixedWindowLimiter(1,1000,clock);
  let verifying=0,compressing=0;
  const compress=promisify(gzip);
- async function sendSnapshot(req:FastifyRequest,reply:FastifyReply,snapshot:WorldSnapshot,baseline:WorldSnapshot|undefined,requestedBase:number){
-  const data=JSON.stringify(encodeWorldPacket(snapshot,baseline,requestedBase));
+ async function sendSnapshot(req:FastifyRequest,reply:FastifyReply,snapshot:WorldSnapshot,baseline:WorldSnapshot|undefined,requestedBase:number,combat?:CombatView){
+  const world=encodeWorldPacket(snapshot,baseline,requestedBase);
+  const data=JSON.stringify(combat?{world,combat}:world);
   const accepted=(req.headers['accept-encoding']||'').split(',').some(part=>{const [name,...params]=part.trim().toLowerCase().split(';');return name==='gzip'&&!params.some(p=>/^\s*q\s*=\s*0(?:\.0*)?\s*$/.test(p));});
   reply.header('Vary','Origin, Accept-Encoding').type('application/json; charset=utf-8');
   if(!accepted||data.length<1024||compressing>=4)return reply.send(Buffer.from(data));
@@ -52,21 +55,22 @@ export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(re
    const row=(await db.query('SELECT id,name,class_id FROM er.characters WHERE owner_id=$1',[owner])).rows[0];
    if(!row||!['berserker','ranger','elementalist'].includes(row.class_id))return fail(reply,409,'CHARACTER_REQUIRED');
    const result=engine.join({owner,id:row.id,name:row.name,kind:row.class_id as HeroClass},session,client,randomUUID(),clock());
-   return result.ok?result.value:fail(reply,statusFor(result.error),result.error);
+   return result.ok?{...result.value,...(combatEnabled?{combat:engine.combatView(result.value.lease,session,clock())}:{})}:fail(reply,statusFor(result.error),result.error);
   });
  });
  api.post('/world/input',async(req,reply)=>{
   const session=sessionHash(req),b=body(req);
   if(!session)return fail(reply,401,'UNAUTHORIZED');
-  if(!exact(b,['lease','seq','mask','run','base'])||!uuid(b.lease)||typeof b.base!=='number'||!Number.isSafeInteger(b.base)||b.base<0)return fail(reply,400,'INVALID_INPUT');
+  if(!(exact(b,['lease','seq','mask','run','base'])||(combatEnabled&&exact(b,['lease','seq','mask','run','base','action'])))||!uuid(b.lease)||typeof b.base!=='number'||!Number.isSafeInteger(b.base)||b.base<0)return fail(reply,400,'INVALID_INPUT');
   const lease=b.lease,input=parseWorldInput({seq:b.seq,mask:b.mask,run:b.run});
-  if(!input)return fail(reply,400,'INVALID_INPUT');
+  const action=Object.hasOwn(b,'action')?parseOpenAction(b.action):undefined;
+  if(!input||(Object.hasOwn(b,'action')&&!action))return fail(reply,400,'INVALID_INPUT');
   if(admission('world',600))return fail(reply,429,'TRY_LATER');
   const binding=engine.binding(lease,session,clock());
   if(!binding)return fail(reply,404,'WORLD_EXPIRED');
   if(limit('input:'+session,10))return fail(reply,429,'TRY_LATER');
   const requestedBase=b.base;
-  const exchange=()=>{const now=clock(),baseline=engine.baseline(lease,session,now);const result=engine.exchange(lease,session,input,now);return result.ok?sendSnapshot(req,reply,result.value,baseline,requestedBase):fail(reply,statusFor(result.error),result.error);};
+  const exchange=()=>{const now=clock(),baseline=engine.baseline(lease,session,now);const result=engine.exchange(lease,session,input,now,action);return result.ok?sendSnapshot(req,reply,result.value,baseline,requestedBase,combatEnabled?engine.combatView(lease,session,now):undefined):fail(reply,statusFor(result.error),result.error);};
   if(clock()-binding.verified<5000)return exchange();
   // Cache identity only for position, never rewards. Revalidate at most 5s after successful auth.
   if(verifying>=3)return fail(reply,429,'TRY_LATER');
