@@ -21,7 +21,7 @@ export function parseOpenAction(value:unknown):OpenAction|undefined{
  return {kind:v.kind as OpenAction['kind'],target:v.target};
 }
 type Vital={loadout:WorldLoadout;hp:number;maxHp:number;mana:number;maxMana:number;attackAt:number;skillAt:number;deadUntil:number;ore:number;result:string;regenAt:number};
-type InternalMob=Mob&{home:Point;readyAt:number;strikeAt:number;target?:string;damage:Map<string,number>};
+type InternalMob=Mob&{home:Point;steer?:Direction[];readyAt:number;strikeAt:number;target?:string;damage:Map<string,number>};
 type InternalDrop=Drop&{owner:string;expires:number};
 /** All combat, mobs and trial loot are process-local; no durable account/economy writes. */
 export class OpenWorldCombat{
@@ -82,11 +82,19 @@ export class OpenWorldCombat{
   }
  }
  private walk(m:InternalMob,target:Point,dt:number){
-  const dirs=new Set<Direction>();
-  if(Math.abs(target.x-m.x)>4)dirs.add(target.x>m.x?'right':'left');
-  if(Math.abs(target.y-m.y)>4)dirs.add(target.y>m.y?'down':'up');
-  const next=move(m,dirs,dt*.45);
-  if(hostile(next)&&dist(next,m.home)<=LEASH)Object.assign(m,next);
+  // Bounded look-ahead steering: evaluate eight legal headings, prefer progress and prior heading.
+  if(dist(m,target)<=4)return;
+  const choices:Direction[][]=[['up'],['up','right'],['right'],['down','right'],['down'],['down','left'],['left'],['up','left']];
+  let best:Point|undefined,bestDir:Direction[]|undefined,cost=Infinity;
+  for(const dirs of choices){
+   const set=new Set(dirs);let probe:Point=m;
+   for(let i=0;i<4;i++){const next=move(probe,set,50*.45);if(!hostile(next)||dist(next,m.home)>LEASH||!canStand(next))break;probe=next;}
+   const next=move(m,set,dt*.45);
+   if(!hostile(next)||dist(next,m.home)>LEASH||!canStand(next)||dist(next,m)<.01)continue;
+   const score=dist(probe,target)+(!clearLine(probe,target)?8:0)+(m.steer?.join(',')===dirs.join(',')?-3:0);
+   if(score<cost){cost=score;best=next;bestDir=dirs;}
+  }
+  if(best){Object.assign(m,best);m.steer=bestDir;}
  }
  act(p:Fighter,action:OpenAction,now:number,eligibleIds:ReadonlySet<string>){
   const v=this.vital(p,now),finish=(result:string)=>{v.result=result;return result;};
