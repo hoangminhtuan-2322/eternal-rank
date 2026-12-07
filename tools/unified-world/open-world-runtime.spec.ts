@@ -35,12 +35,12 @@ function observe(p:Page){
  const get=()=>{if(error)throw error;return latest;};
  return Object.assign(get,{read,counts:()=>({full,deltas})});
 }
-async function enter(p:Page,username:string,name:string){
+async function enter(p:Page,username:string,name:string,weapon:'crossbow'|'bow'){
  const db=openBrowserFixtureDb();try{
   const actor=await createBrowserActor(db,username,name,'ranger');
   await db.query("INSERT INTO er.progression(character_id) VALUES($1) ON CONFLICT DO NOTHING",[actor.id]);
   await db.query("INSERT INTO er.inventory_gear(character_id,item_id,slot,equipped) VALUES($1,'armor_0','armor',true)",[actor.id]);
-  await db.query("INSERT INTO er.inventory_gear(character_id,item_id,slot,equipped) VALUES($1,'bow_0','weapon',true)",[actor.id]);
+  await db.query("INSERT INTO er.inventory_gear(character_id,item_id,slot,equipped) VALUES($1,$2,'weapon',true)",[actor.id,weapon+'_0']);
   await useBrowserActor(p,actor);
  }finally{await db.end();}
  await p.addInitScript(()=>localStorage.setItem('er.graphics.v1',JSON.stringify({fps:30,quality:'low',reduced:false})));
@@ -56,19 +56,18 @@ async function intoWilds(p:Page){
  finally{await p.keyboard.up('s');}
 }
 async function action(p:Page,probe:ReturnType<typeof observe>,kind:string,invoke:()=>Promise<void>){
- const response=p.waitForResponse(r=>r.url().endsWith('/api/world/input')&&r.request().postDataJSON()?.action?.kind===kind,{timeout:8000});
- await invoke();const r=await response;expect(r.status()).toBe(200);
- const combat=await probe.read(r);if(!combat)throw Error('Missing combat response');return {target:r.request().postDataJSON().action.target,combat};
+ const [r]=await Promise.all([p.waitForResponse(r=>r.url().endsWith('/api/world/input')&&r.request().postDataJSON()?.action?.kind===kind,{timeout:8000}),invoke()]);expect(r.status()).toBe(200);
+ const combat=await probe.read(r);if(!combat)throw Error('Missing combat response');return {target:r.request().postDataJSON().action.target,combat,input:r.request().postDataJSON() as Record<string,unknown>};
 }
 test('UGW03 shared wilds: actual mouse and skill actions, cooperative damage and exclusive loot',async({page,browser},info)=>{
  test.skip(process.env.ER_OPEN_WORLD_COMBAT!=='1'||process.env.ER_UNIFIED_WORLD!=='1','Requires explicitly enabled isolated combat world');
  const context=await browser.newContext({baseURL:'http://localhost:5173',viewport:{width:1280,height:800},recordVideo:{dir:info.outputPath('second-player'),size:{width:960,height:600}}});
  try{
   const b=await context.newPage(),viewA=observe(page),viewB=observe(b);
-  await enter(page,'browser_ugw03_a','Hunter A');await enter(b,'browser_ugw03_b','Hunter B');
+  await enter(page,'browser_ugw03_a','Hunter A','crossbow');await enter(b,'browser_ugw03_b','Hunter B','bow');
   await expect(surface(page)).toHaveAttribute('data-world-peers','1',{timeout:15000});
   await expect.poll(()=>!!viewA()&&!!viewB()).toBe(true);
-  for(const get of [viewA,viewB]){expect(get()!.weapon).toBe('bow');expect(get()!.maxHp).toBe(112);}
+  expect(viewA()!.weapon).toBe('crossbow');expect(viewB()!.weapon).toBe('bow');for(const get of [viewA,viewB])expect(get()!.maxHp).toBe(112);
   const safe=await action(page,viewA,'attack',()=>page.keyboard.press('1'));expect(safe.combat.result).toBe('SAFE_ZONE');
   await intoWilds(page);await intoWilds(b);
   await expect.poll(()=>viewA()?.mobs.some(m=>m.hp>0&&m.state==='windup')??false,{timeout:8000}).toBe(true);
@@ -76,15 +75,25 @@ test('UGW03 shared wilds: actual mouse and skill actions, cooperative damage and
   const target=viewA()!.mobs.filter(m=>m.hp>0&&m.state==='windup').sort((a,b)=>a.id.localeCompare(b.id))[0];
   expect(target).toBeTruthy();
   async function click(p:Page,get:()=>CombatView|undefined){
-   const m=get()?.mobs.find(m=>m.id===target.id&&m.hp>0);if(!m)throw Error('Target missing');
-   const rect=await root(p).locator('canvas').boundingBox();if(!rect)throw Error('Missing canvas');
-   const x=Number(await surface(p).getAttribute('data-camera-x')),y=Number(await surface(p).getAttribute('data-camera-y'));
-   await p.mouse.click(rect.x+(m.x-x)*rect.width/VIEW.width,rect.y+(m.y-y-28)*rect.height/VIEW.height);
+   let point:{x:number;y:number}|undefined;
+   await expect.poll(async()=>{
+    const m=get()?.mobs.find(m=>m.id===target.id&&m.hp>0);if(!m)return false;
+    const rect=await root(p).locator('canvas').boundingBox();if(!rect)return false;
+    const rendered=JSON.parse(await surface(p).getAttribute('data-combat-targets')||'[]') as {id:string;x:number;y:number}[];
+    const sprite=rendered.find(m=>m.id===target.id);if(!sprite)return false;
+    const x=rect.x+sprite.x*rect.width/VIEW.width,y=rect.y+sprite.y*rect.height/VIEW.height;
+    const visible=await p.evaluate(({x,y})=>document.elementFromPoint(x,y)?.tagName==='CANVAS',{x,y});
+    if(visible)point={x,y};return visible;
+   },{timeout:5000}).toBe(true);
+   if(!point)throw Error('No unobstructed rendered target');
+   await p.mouse.click(point.x,point.y);
   }
   const first=await action(page,viewA,'attack',()=>click(page,viewA));expect(first.target).toBe(target.id);expect(first.combat.result).toBe('HIT');
   await expect.poll(()=>viewB()?.mobs.find(m=>m.id===target.id)?.hp,{timeout:8000}).toBeLessThan(target.hp);
   await expect.poll(()=>viewB()?.mobs.find(m=>m.id===target.id)?.hp,{timeout:5000}).toBe(first.combat.mobs.find(m=>m.id===target.id)?.hp);
   const second=await action(b,viewB,'attack',()=>click(b,viewB));expect(second.target).toBe(target.id);expect(['HIT','KILLED']).toContain(second.combat.result);
+  expect(second.combat.result).toBe('HIT');
+  let skillConfirmed=false;
   // Continue attacks via the selected target, using only real HUD/input controls.
   for(let i=0;i<12;i++){
    if(!viewA()?.mobs.find(m=>m.id===target.id)?.hp||!viewB()?.mobs.find(m=>m.id===target.id)?.hp)break;
@@ -92,8 +101,11 @@ test('UGW03 shared wilds: actual mouse and skill actions, cooperative damage and
    await expect.poll(()=>get()?.attackMs??9999,{timeout:5000}).toBe(0);
    const skill=i<2;
    const result=await action(p,get,skill?'skill':'attack',()=>p.keyboard.press(skill?'2':'1'));
-   expect(result.target).toBe(target.id);expect(['HIT','KILLED']).toContain(result.combat.result);if(result.combat.result==='KILLED')break;
+   expect(result.target).toBe(target.id);expect(['HIT','KILLED']).toContain(result.combat.result);
+   if(skill){expect(result.combat.events.some(e=>e.kind==='skill'&&e.actor===result.combat.selfId&&e.target===target.id&&e.weapon===result.combat.weapon)).toBe(true);skillConfirmed=true;}
+   if(result.combat.result==='KILLED')break;
   }
+  expect(skillConfirmed).toBe(true);
   await expect.poll(()=>viewA()?.mobs.find(m=>m.id===target.id)?.hp,{timeout:5000}).toBe(0);
   await expect.poll(()=>((viewA()?.drops.length??0)+(viewB()?.drops.length??0)),{timeout:5000}).toBeGreaterThan(0);
   const owner=viewA()!.drops.length?page:b,get=owner===page?viewA:viewB,other=owner===page?viewB:viewA;
@@ -114,6 +126,22 @@ test('UGW03 shared wilds: actual mouse and skill actions, cooperative damage and
   await expect(surface(owner)).toHaveAttribute('data-combat-ore','1');
   await owner.screenshot({path:info.outputPath('shared-wilds-loot.png')});
   await b.screenshot({path:info.outputPath('second-player-world.png')});
+  // Replay accepted pickup and use the same lease from another account: neither may change rewards.
+  const origin='http://localhost:5173',endpoint='http://localhost:3001/api/world/input';
+  expect((await owner.request.post(endpoint,{headers:{origin},data:collected.input})).status()).toBe(409);
+  const otherPage=owner===page?b:page;
+  expect((await otherPage.request.post(endpoint,{headers:{origin},data:collected.input})).status()).toBe(404);
+  // Retire the current lease through the real endpoint; next input must recover via join.
+  const before=Number(await surface(owner).getAttribute('data-authoritative-y'));
+  const renewed=owner.waitForResponse(r=>r.ok()&&r.url().endsWith('/api/world/join'),{timeout:12000});
+  const [join,left]=await Promise.all([renewed,owner.request.post('http://localhost:3001/api/world/leave',{headers:{origin},data:{lease:collected.input.lease}})]);
+  expect(left.status()).toBe(200);const joined=await join.json();expect(joined.lease).not.toBe(collected.input.lease);expect(joined.combat.ore).toBe(1);expect(joined.combat.weapon).toBe(collected.combat.weapon);
+  expect((await owner.request.post(endpoint,{headers:{origin},data:collected.input})).status()).toBe(404);
+  await expect(surface(owner)).toHaveAttribute('data-world-connection','online',{timeout:10000});
+  await expect(surface(owner)).toHaveAttribute('data-combat-ore','1');
+  // No trial ore must be credited to persistent inventory.
+  const db=openBrowserFixtureDb();try{const row=(await db.query('SELECT COALESCE(sum(quantity),0) AS total FROM er.inventory_materials WHERE character_id=$1 AND item_id=$2',[joined.combat.selfId,'ore'])).rows[0];expect(Number(row.total)).toBe(0);}finally{await db.end();}
+  console.log('UGW03_RECONNECT '+JSON.stringify({retainedOre:joined.combat.ore,weapon:joined.combat.weapon,priorY:before,resumedY:joined.snapshot.self.y}));
   expect(viewA.counts().deltas+viewB.counts().deltas).toBeGreaterThan(0);expect(viewA.counts().full+viewB.counts().full).toBeGreaterThan(0);
   console.log('UGW03_BROWSER_PACKETS '+JSON.stringify({a:viewA.counts(),b:viewB.counts()}));
  }finally{await context.close();}
