@@ -104,14 +104,18 @@ export class WorldEngine{
   if(action&&this.combat&&parseOpenAction(action))this.combatFor(e)?.act(this.fighter(e),action,now,new Set([...this.actors.values()].filter(p=>p.region===e.region&&this.live(p,now)).map(p=>p.identity.id)));
   const value=this.snapshot(e,now);e.baseline=value;e.combatBaseline=this.viewCombat(e,now);return {ok:true,value};
  }
- interact(lease:string,session:string,owner:string,request:unknown,now:number):{ok:true;value:InteractionView}|{ok:false;error:InteractionError|'WORLD_EXPIRED'}{
+ interact(lease:string,session:string,owner:string,request:unknown,now:number,fresh?:Identity):{ok:true;value:InteractionView}|{ok:false;error:InteractionError|'WORLD_EXPIRED'}{
   const b=this.binding(lease,session,now);if(!b||b.owner!==owner)return {ok:false,error:'WORLD_EXPIRED'};
   const input=parseInteraction(request);if(!input||!this.combat||!this.interactive)return {ok:false,error:'INVALID_INTERACTION'};
   const e=this.actors.get(owner)!,p=this.fighter(e),c=this.combatFor(e)!;
   if(e.region==='dungeon'&&input.landmark!=='gate')return {ok:false,error:'WRONG_REGION'};
   const error=interactionError(e.position,c.alive(p,now),input.landmark);if(error)return {ok:false,error};
   const ore=this.combat.ore(p,now);
-  if(input.verb==='enter-dungeon'){
+  if((input.verb==='enter-dungeon'||input.verb==='exit-dungeon')&&e.position.y>=900)return {ok:false,error:'OUT_OF_RANGE'};
+  if(input.verb==='refresh-loadout'){
+   if(e.region!=='surface'||!fresh||fresh.owner!==owner||fresh.id!==e.identity.id||fresh.kind!==e.identity.kind||!fresh.loadout)return {ok:false,error:'LOADOUT_UNAVAILABLE'};
+   this.combat.refreshLoadout(p,fresh.loadout);this.dungeon?.refreshLoadout(p,fresh.loadout);e.identity={...e.identity,loadout:{...fresh.loadout}};
+  }else if(input.verb==='enter-dungeon'){
    if(e.region!=='surface')return {ok:false,error:'WRONG_REGION'};
    if(this.dungeon?.dungeonView(now)?.status==='cleared')return {ok:false,error:'DUNGEON_CLOSED'};
    if(!this.dungeon)this.dungeon=new OpenWorldCombat(this.epoch+'-d'+(++this.dungeonSerial),false,true);
