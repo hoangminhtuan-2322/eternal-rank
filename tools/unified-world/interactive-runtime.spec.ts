@@ -1,0 +1,146 @@
+import {test,expect,type Page} from '@playwright/test';
+import {createBrowserActor,openBrowserFixtureDb,useBrowserActor} from '../../tests/browser/actor-fixture.ts';
+import {decodeCombat} from '../../packages/game-core/src/combat-delta.ts';
+import type {CombatView} from '../../packages/game-core/src/open-world-combat.ts';
+import {VIEW} from '../../packages/game-core/src/exploration.ts';
+const root=(p:Page)=>p.locator('[data-unified-world=true]');
+const stage=(p:Page)=>p.getByRole('region',{name:'Thế giới tương tác',exact:true});
+const surface=(p:Page)=>stage(p).locator('[data-scene]');
+function observe(p:Page){
+ let latest:CombatView|undefined,latestSeq=-1,full=0,deltas=0;
+ let chain=Promise.resolve();
+ let error:unknown;
+ const records=new Map<number,CombatView>();
+ const byResponse=new WeakMap<object,Promise<CombatView|undefined>>();
+ const read=(r:import('@playwright/test').Response)=>{
+  const previous=byResponse.get(r);if(previous)return previous;
+  const task=chain.then(async()=>{
+   const data=await r.json();
+   if(r.url().endsWith('/api/world/join')){
+    if(!data.combat)return;
+    records.clear();latestSeq=data.snapshot.ack;latest=data.combat;records.set(latestSeq,latest!);return latest;
+   }
+   const input=r.request().postDataJSON(),seq=input?.seq,base=input?.base;
+   if(!Number.isSafeInteger(seq)||!Number.isSafeInteger(base)||!data.combat)throw Error('Missing combat envelope');
+   const decoded=decodeCombat(data.combat,records.get(base),base,seq);if(!decoded)throw Error('Invalid combat delta');
+   if('changes' in data.combat)deltas++;else full++;
+   records.set(seq,decoded);
+   if(seq>=latestSeq){latestSeq=seq;latest=decoded;}
+   for(const key of records.keys())if(key<latestSeq-32)records.delete(key);
+   return decoded;
+  });
+  byResponse.set(r,task);chain=task.then(()=>undefined,e=>{error=e;});return task;
+ };
+ p.on('response',r=>{if(r.ok()&&/\/api\/world\/(join|input)$/.test(r.url()))void read(r).catch(()=>{});});
+ const get=()=>{if(error)throw error;return latest;};
+ return Object.assign(get,{read,counts:()=>({full,deltas})});
+}
+
+const origin='http://localhost:5173',api='http://localhost:3001/api/world';
+const region=(p:Page)=>p.locator('.ugwSurface');
+const attrs=async(p:Page)=>({x:Number(await surface(p).getAttribute('data-authoritative-x')),y:Number(await surface(p).getAttribute('data-authoritative-y'))});
+async function walk(p:Page,x:number,y:number,tolerance=34){
+ for(let i=0;i<8;i++){
+  const at=await attrs(p);if(Math.hypot(x-at.x,y-at.y)<=tolerance)return;
+  const horizontal=Math.abs(x-at.x)>Math.abs(y-at.y),key=horizontal?(x>at.x?'d':'a'):(y>at.y?'s':'w'),goal=horizontal?x:y;
+  await stage(p).focus();await p.keyboard.down(key);
+  try{await expect.poll(async()=>Math.abs((horizontal?(await attrs(p)).x:(await attrs(p)).y)-goal),{timeout:10000,intervals:[50,100,200]}).toBeLessThan(24);}
+  finally{await p.keyboard.up(key);}
+ }
+ const at=await attrs(p);expect(Math.hypot(at.x-x,at.y-y)).toBeLessThanOrEqual(tolerance);
+}
+async function npc(p:Page,x:number,y:number){
+ await walk(p,x,y);await stage(p).focus();await p.keyboard.press('e');
+}
+async function enter(p:Page,username:string,name:string,weapon:'bow'|'crossbow'){
+ const db=openBrowserFixtureDb();let id='';
+ try{
+  const actor=await createBrowserActor(db,username,name,'ranger');id=actor.id;
+  await db.query('INSERT INTO er.progression(character_id) VALUES($1) ON CONFLICT DO NOTHING',[actor.id]);
+  await db.query("INSERT INTO er.inventory_gear(character_id,item_id,slot,equipped) VALUES($1,'armor_7','armor',true),($1,$2,'weapon',true),($1,$3,'weapon',false)",[actor.id,weapon+'_5',weapon==='bow'?'crossbow_5':'bow_5']);
+  await useBrowserActor(p,actor);
+ }finally{await db.end();}
+ await p.addInitScript(()=>localStorage.setItem('er.graphics.v1',JSON.stringify({fps:60,quality:'low',reduced:false})));
+ await p.goto('/');await expect(surface(p)).toHaveAttribute('data-world-connection','online',{timeout:20000});await expect(surface(p)).toHaveAttribute('data-scene','ready',{timeout:20000});await expect(region(p)).toHaveAttribute('data-interactive-mode','true');await expect(root(p).locator('canvas')).toHaveCount(1);return id;
+}
+async function assets(ids:string[]){
+ const db=openBrowserFixtureDb();try{
+  const snapshot:Record<string,unknown>={};
+  // Closed allowlist, local fixture only. Compare all durable reward-bearing rows, not just the trial pouch.
+  for(const table of ['characters','progression','inventory_gear','inventory_materials','quest_counters','quest_claims','boss_clears','tower_clears','progress_rewards'] as const){
+   const key=table==='characters'?'id':'character_id';
+   snapshot[table]=(await db.query('SELECT to_jsonb(t) AS row FROM er.'+table+' t WHERE '+key+'=ANY($1::uuid[]) ORDER BY to_jsonb(t)::text',[ids])).rows;
+  }return snapshot;
+ }finally{await db.end();}
+}
+async function attack(p:Page,get:ReturnType<typeof observe>,id:string){
+ await expect.poll(()=>get()?.attackMs??9999,{timeout:6000}).toBe(0);
+ let point:{x:number;y:number}|undefined;
+ await expect.poll(async()=>{
+  const bounds=await root(p).locator('canvas').boundingBox();if(!bounds)return false;
+  const drawn=JSON.parse(await surface(p).getAttribute('data-combat-targets')||'[]') as {id:string;x:number;y:number}[];
+  const m=drawn.find(m=>m.id===id);if(!m)return false;
+  const x=bounds.x+m.x*bounds.width/VIEW.width,y=bounds.y+m.y*bounds.height/VIEW.height;
+  if(await p.evaluate(({x,y})=>document.elementFromPoint(x,y)?.tagName==='CANVAS',{x,y})){point={x,y};return true;}return false;
+ },{timeout:5000}).toBe(true);
+ if(!point)throw Error('Real sprite not clickable');
+ const [r]=await Promise.all([p.waitForResponse(r=>r.ok()&&r.url().endsWith('/api/world/input')&&r.request().postDataJSON()?.action?.kind==='attack',{timeout:8000}),p.mouse.click(point.x,point.y)]);
+ expect(r.request().postDataJSON().action.target).toBe(id);const v=await get.read(r);if(!v)throw Error('Missing combat result');expect(['HIT','KILLED']).toContain(v.result);return v;
+}
+async function safeHud(p:Page){
+ const canvas=await root(p).locator('canvas').boundingBox(),bar=await p.locator('.ugwCombatKeys').boundingBox();
+ expect(canvas&&bar).toBeTruthy();expect(canvas!.y+canvas!.height).toBeLessThanOrEqual(bar!.y+1);expect(await p.locator('.ugwCombatHud').evaluate(e=>getComputedStyle(e).pointerEvents)).toBe('none');
+}
+test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and asset conservation',async({page,browser},info)=>{
+ test.skip(process.env.ER_UNIFIED_WORLD!=='1'||process.env.ER_OPEN_WORLD_COMBAT!=='1'||process.env.ER_INTERACTIVE_WORLD!=='1','Requires isolated interactive flags');
+ test.setTimeout(180000);
+ const context=await browser.newContext({baseURL:origin,viewport:{width:1280,height:800},recordVideo:{dir:info.outputPath('second-player'),size:{width:960,height:600}}});
+ try{
+  const b=await context.newPage(),va=observe(page),vb=observe(b);let leaseA='',leaseB='';
+  page.on('response',async r=>{if(r.ok()&&r.url().endsWith('/api/world/join'))leaseA=(await r.json()).lease;});
+  b.on('response',async r=>{if(r.ok()&&r.url().endsWith('/api/world/join'))leaseB=(await r.json()).lease;});
+  const ids=[await enter(page,'browser_ugw042_a','Cavern A','bow'),await enter(b,'browser_ugw042_b','Cavern B','crossbow')];
+  await expect.poll(()=>!!leaseA&&!!leaseB&&!!va()&&!!vb()).toBe(true);await safeHud(page);await safeHud(b);
+  const denied=await page.request.post(api+'/interact',{headers:{origin},data:{lease:leaseA,landmark:'warden',verb:'accept'}});expect(denied.status()).toBe(409);
+  expect((await b.request.post(api+'/interact',{headers:{origin},data:{lease:leaseA,landmark:'warden',verb:'open'}})).status()).toBe(404);
+  await npc(page,670,650);await page.getByRole('button',{name:'Túi đồ & trang bị',exact:true}).click();
+  const alternate=page.getByTestId('gear-row').filter({hasText:'Nỏ'});await alternate.getByRole('button',{name:'Trang bị',exact:true}).click();await expect(alternate.getByRole('button',{name:'Tháo',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Túi đồ & Shop · Close',exact:true}).click();
+  await npc(page,670,650);await page.getByRole('button',{name:'Đồng bộ trang bị',exact:true}).click();
+  await expect(surface(page)).toHaveAttribute('data-combat-weapon','crossbow');await page.getByRole('button',{name:'Close merchant'}).click();
+  const before=await assets(ids);
+  await npc(page,800,505);await page.getByRole('button',{name:'Nhận nhiệm vụ',exact:true}).click();await expect(surface(page)).toHaveAttribute('data-npc-quest','active');await page.getByRole('button',{name:'Close NPC'}).click();
+  await walk(page,800,930);await expect.poll(()=>va()?.mobs.some(m=>m.hp>0&&m.state==='windup')??false,{timeout:8000}).toBe(true);
+  const target=va()!.mobs.find(m=>m.hp>0&&m.state==='windup')!.id;
+  for(let i=0;i<8&&va()?.mobs.find(m=>m.id===target)?.hp;i++)await attack(page,va,target);
+  await expect.poll(()=>va()?.drops.length??0).toBeGreaterThan(0);const drop=va()!.drops[0];await walk(page,drop.x,drop.y,40);await stage(page).focus();await page.keyboard.press('f');await expect(surface(page)).toHaveAttribute('data-npc-quest','ready');
+  await walk(page,800,650);await npc(page,800,505);await page.getByRole('button',{name:'Hoàn thành',exact:true}).click();await expect(surface(page)).toHaveAttribute('data-npc-quest','completed');await page.getByRole('button',{name:'Close NPC'}).click();
+  await npc(page,800,850);await page.getByRole('button',{name:'Vào phó bản chung'}).click();await expect(region(page)).toHaveAttribute('data-world','dungeon');await expect(surface(page)).toHaveAttribute('data-world-peers','0');expect(vb()?.dungeon).toBeUndefined();
+  await npc(b,800,850);await b.getByRole('button',{name:'Vào phó bản chung'}).click();await expect(region(b)).toHaveAttribute('data-world','dungeon');await expect(surface(page)).toHaveAttribute('data-world-peers','1');await expect.poll(()=>va()?.epoch===vb()?.epoch).toBe(true);
+  await Promise.all([walk(page,790,960),walk(b,820,960)]);
+  for(const room of [1,2]){
+   await expect(surface(page)).toHaveAttribute('data-dungeon-room',String(room));await expect(surface(b)).toHaveAttribute('data-dungeon-room',String(room));
+   const mobs=va()!.mobs.filter(m=>m.hp>0).map(m=>m.id);expect(mobs.length).toBe(2);
+   for(const id of mobs){for(let i=0;i<10&&va()?.mobs.find(m=>m.id===id)?.hp;i++)await attack(i%2?b:page,i%2?vb:va,id);}
+   await expect(surface(page)).toHaveAttribute('data-dungeon-room',String(room+1),{timeout:10000});
+  }
+  await expect.poll(()=>va()?.mobs.some(m=>m.boss&&m.hazard)??false,{timeout:10000}).toBe(true);
+  const warning=va()!.mobs.find(m=>m.boss&&m.hazard)!.hazard!;
+  const beforeDodge=va()!.hp;await page.screenshot({path:info.outputPath('boss-telegraph.png')});
+  // Walk away from the server-confirmed hazard center before impact; no test teleport.
+  await walk(page,warning.x,Math.max(905,warning.y-warning.radius-38),30);
+  await expect.poll(()=>!va()?.mobs.find(m=>m.boss)?.hazard,{timeout:6000}).toBe(true);expect(va()!.hp).toBe(beforeDodge);
+  await b.screenshot({path:info.outputPath('second-player-boss.png')});
+  const epoch=va()!.epoch,retired=leaseA;const renewed=page.waitForResponse(r=>r.ok()&&r.url().endsWith('/api/world/join'),{timeout:15000});
+  expect((await page.request.post(api+'/leave',{headers:{origin},data:{lease:retired}})).status()).toBe(200);
+  const joined=await (await renewed).json();expect(joined.lease).not.toBe(retired);expect(joined.combat.epoch).toBe(epoch);expect(joined.combat.dungeon.room).toBe(3);expect(joined.combat.fieldQuest.state).toBe('completed');
+  await expect(surface(page)).toHaveAttribute('data-world-connection','online');
+  const boss='d3-moss';await walk(page,800,970);
+  for(let i=0;i<12&&va()?.mobs.find(m=>m.id===boss)?.hp;i++)await attack(i%2?b:page,i%2?vb:va,boss);
+  await expect(surface(page)).toHaveAttribute('data-dungeon-status','cleared',{timeout:8000});await expect(surface(b)).toHaveAttribute('data-dungeon-status','cleared',{timeout:8000});
+  for(const p of [page,b]){await safeHud(p);await expect(root(p).locator('canvas')).toHaveCount(1);await expect(surface(p)).toHaveAttribute('data-combat-ore','0');}
+  expect(await assets(ids)).toEqual(before);
+  console.log('UGW042_BROWSER '+JSON.stringify({packetsA:va.counts(),packetsB:vb.counts(),fpsA:Number(await surface(page).getAttribute('data-fps')),fpsB:Number(await surface(b).getAttribute('data-fps')),conservation:true}));
+  await page.screenshot({path:info.outputPath('dungeon-cleared.png')});
+ }finally{await context.close();}
+});
