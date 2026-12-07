@@ -35,10 +35,11 @@ html:has(.ugwRoot),body:has(.ugwRoot),#root:has(.ugwRoot){width:100%;height:100%
 .ugwTravel{display:grid;gap:16px}
 .ugwBattle{position:absolute;inset:0;background:#101c22;overflow:hidden}
 .ugwBattle:not(:has(.battleField)){display:grid;align-content:center;justify-items:center;gap:12px;padding:60px 18px 24px;overflow:auto}
-.ugwBattle:not(:has(.battleField))>.combatSetup{width:min(95%,740px)}
+.legacyBattleSetup{display:contents}
+.ugwBattleSetup{width:min(95%,740px);display:grid;gap:8px;padding:12px;background:#14212be8;border:1px solid #b49a65;border-radius:8px}
+.ugwBattle:has(.battleField)>.ugwBattleSetup{position:absolute;z-index:5;top:58px;left:12px;width:min(45vw,420px);max-height:calc(100% - 225px);overflow:auto}
+.ugwBattle:has(.battleField[data-active="true"])>.ugwBattleSetup{display:none}
 .ugwBattle>.ugwBattleExit{position:absolute;z-index:6;left:12px;top:12px}
-.ugwBattle:has(.battleField)>.combatSetup{position:absolute;z-index:5;top:58px;left:12px;max-width:min(54vw,500px);padding:8px;background:#101b23ed;border-radius:7px;gap:6px}
-.ugwBattle:has(.battleField)>p,.ugwBattle:has(.battleField)>.economySelect,.ugwBattle:has(.battleField)>.masteryRows{display:none}
 .ugwBattle .battleField{position:absolute;inset:0;display:block}
 .ugwBattle .spatialCanvas{position:absolute;inset:0;width:100%;height:100%;max-width:none;aspect-ratio:auto;margin:0;border:0;border-radius:0}
 .ugwBattle .battleVitals{position:absolute;z-index:3;top:15px;left:50%;transform:translateX(-50%);width:min(55%,600px);background:#101b23d9;padding:8px;border-radius:6px;pointer-events:none}
@@ -47,7 +48,8 @@ html:has(.ugwRoot),body:has(.ugwRoot),#root:has(.ugwRoot){width:100%;height:100%
 .ugwBattle .battleField>.rewardNotice{position:absolute;z-index:4;bottom:130px;left:50%;transform:translateX(-50%);max-width:75vw}
 .ugwBattle .battleField>button{position:absolute;z-index:4;bottom:105px;right:12px}
 .ugwBattle .battleField>.combatHint{display:none}
-.ugwBattle .battleField>[data-testid="battle-guide"],.ugwBattle .battleField>[data-testid="battle-recap"]{display:none}
+.ugwBattle .battleField>[data-testid="u5-tactics"],.ugwBattle .battleField>[data-testid="u5-recap"]{position:absolute;z-index:3;left:12px;max-width:min(36vw,310px);max-height:100px;overflow:auto;background:#101b23e8;font-size:11px}
+.ugwBattle .battleField>[data-testid="u5-tactics"]{bottom:160px}.ugwBattle .battleField>[data-testid="u5-recap"]{bottom:116px}
 .ugwBattle>.battleFooter{position:absolute;z-index:4;right:12px;bottom:145px;max-width:35vw;background:#101b23d9;padding:5px;border-radius:6px}
-@media(max-width:760px){.ugwZoneLabel{display:none}.ugwSystem{top:8px;right:8px}.ugwSystem span{display:none}.ugwIdentity{top:8px;left:8px;max-width:48vw}.ugwIdentity img{width:38px;height:46px}.ugwMenu{bottom:6px;width:98%;gap:3px}.ugwMenu button{font-size:11px;padding:4px 6px;min-height:32px}.ugwMovement{display:none}.ugwInteract{bottom:140px}.ugwTouch{display:grid}.ugwMinimap{top:56px;width:105px}.ugwBattle .battleVitals{top:54px;width:94%}.ugwBattle:has(.battleField)>.combatSetup{top:130px;max-width:53vw}.ugwBattle .battleField>.battleStats{top:180px;font-size:10px}}
+@media(max-width:760px){.ugwZoneLabel{display:none}.ugwSystem{top:8px;right:8px}.ugwSystem span{display:none}.ugwIdentity{top:8px;left:8px;max-width:48vw}.ugwIdentity img{width:38px;height:46px}.ugwMenu{bottom:6px;width:98%;gap:3px}.ugwMenu button{font-size:11px;padding:4px 6px;min-height:32px}.ugwMovement{display:none}.ugwInteract{bottom:140px}.ugwTouch{display:grid}.ugwMinimap{top:56px;width:105px}.ugwBattle .battleVitals{top:54px;width:94%}.ugwBattle:has(.battleField)>.ugwBattleSetup{top:130px;width:min(60vw,420px)}.ugwBattle .battleField>.battleStats{top:180px;font-size:10px}}
 @media(pointer:coarse){.ugwTouch{display:grid}}
