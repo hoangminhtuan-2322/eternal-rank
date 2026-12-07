@@ -40,6 +40,7 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
  let connected=false,base=0,combat:CombatView|undefined;
  let pending:{action:OpenAction;until:number}|undefined;
  let interactionController:AbortController|undefined;
+ let pollIdle:Promise<void>=Promise.resolve();
  function checkCombat(v:unknown,id:string):CombatView|undefined{if(options.expectCombat!==undefined&&options.expectCombat!==(v!==undefined))throw Error('COMBAT_FLAG_MISMATCH');if(v===undefined)return;if(!validCombat(v)||v.selfId!==id||(options.expectInteractive!==undefined&&options.expectInteractive!==!!v.fieldQuest))throw Error('INVALID_COMBAT');return v;}
  function receiveCombat(v:CombatView|undefined){combat=v;options.combat?.(v);}
  const available=()=>!document.hidden&&navigator.onLine!==false;
@@ -53,6 +54,8 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
  };
  async function poll(){
   if(!alive||terminal)return;
+  if(interactionController){timer=window.setTimeout(poll,50);return;}
+  let settle!:()=>void;pollIdle=new Promise<void>(resolve=>{settle=resolve;});
   let delay=200;
   try{
    if(!available()){options.clearInput();report('reconnecting');delay=1000;return;}
@@ -85,16 +88,20 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
    }
    failures=0;if(available())report('online');else{options.clearInput();report('reconnecting');}
   }catch{if(alive){base=0;options.clearInput();report('reconnecting');delay=Math.min(2000,250*2**Math.min(++failures,3));}}
-  finally{if(alive&&!terminal)timer=window.setTimeout(poll,delay);}
+  finally{settle();if(alive&&!terminal)timer=window.setTimeout(poll,delay);}
  }
  const suspend=()=>{if(alive&&!terminal&&!available()){options.clearInput();report('reconnecting');controller?.abort();}};
  window.addEventListener('offline',suspend);document.addEventListener('visibilitychange',suspend);
  report('connecting');void poll();
  return {buffer,async interact(input:InteractionInput):Promise<{ok:true;value:InteractionView}|{ok:false;error:string}>{
   if(!alive||!connected||!available()||!combat?.hp||!lease||interactionController)return {ok:false,error:'WORLD_UNAVAILABLE'};
-  const currentLease=lease,c=new AbortController();interactionController=c;
+  const currentLease=lease,c=new AbortController();interactionController=c;pending=undefined;options.clearInput();
   const timeout=window.setTimeout(()=>c.abort(),2500);
-  try{const response=await fetch(api+'/interact',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease:currentLease,...input}),signal:c.signal});const v=await response.json();
+  try{
+   // Do not overlap a movement/action exchange with a portal or merchant transaction.
+   await pollIdle;
+   if(!alive||!connected||!available()||lease!==currentLease||c.signal.aborted)return {ok:false,error:'WORLD_UNAVAILABLE'};
+   const response=await fetch(api+'/interact',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease:currentLease,...input}),signal:c.signal});const v=await response.json();
    if(!alive||!connected||lease!==currentLease||c.signal.aborted)return {ok:false,error:'WORLD_UNAVAILABLE'};
    if(!response.ok)return {ok:false,error:typeof v.error==='string'?v.error:'INTERACTION_FAILED'};
    const l=landmarks.find(l=>l.id===input.landmark),q=v.quest;
