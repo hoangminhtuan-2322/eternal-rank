@@ -31,7 +31,8 @@ export class OpenWorldCombat{
  private events:(CombatEvent&{at:number})[]=[];
  private serial=0;
  private dropSerial=0;
- constructor(private readonly epoch:string){}
+ private readonly epoch:string;
+ constructor(epoch:string){this.epoch=epoch;}
  private vital(p:Fighter,now:number){
   let v=this.vitals.get(p.id);
   if(!v){const c=createCombat(p.kind,WEAPONS[p.kind],'training_slime');v={hp:c.hp,maxHp:c.maxHp,mana:c.mana,maxMana:c.maxMana,attackAt:0,skillAt:0,deadUntil:0,ore:0,result:'',regenAt:now+1000};this.vitals.set(p.id,v);}
