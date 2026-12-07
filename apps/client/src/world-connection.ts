@@ -1,4 +1,5 @@
 import {maskFromDirections,type WorldSnapshot,type WorldPlayer,type WorldJoin} from '../../../packages/game-core/src/world-sync.ts';
+import {unpackWorldSnapshot} from '../../../packages/game-core/src/world-wire.ts';
 import {canStand,type Direction,type Point} from '../../../packages/game-core/src/exploration.ts';
 export type WorldConnection='connecting'|'online'|'reconnecting'|'in-use'|'unauthorized';
 const api=(import.meta.env?.VITE_API_URL||'http://localhost:3001').replace(/\/$/,'')+'/api/world';
@@ -55,7 +56,7 @@ export function connectWorld(options:{input:()=>ReadonlySet<Direction>;running:(
     if(r.status===401){options.clearInput();options.status('unauthorized');terminal=true;return;}
     if(r.status===404||r.value?.error==='STALE_INPUT'){lease='';options.clearInput();options.status('reconnecting');delay=500;return;}
     if(r.status!==200)throw Error('SYNC');
-    const snapshot=r.value as WorldSnapshot;buffer.push(snapshot,performance.now());options.snapshot(snapshot);
+    const snapshot=unpackWorldSnapshot(r.value);if(!snapshot)throw Error('INVALID_WIRE');buffer.push(snapshot,performance.now());options.snapshot(snapshot);
    }
    failures=0;options.status('online');
   }catch{if(alive){options.clearInput();options.status('reconnecting');delay=Math.min(2000,250*2**Math.min(++failures,3));}}
