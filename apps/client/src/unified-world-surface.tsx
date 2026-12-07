@@ -1,0 +1,60 @@
+import {useEffect,useRef,useState,type PointerEvent} from 'react';
+import {WORLD,VIEW,keyDirection,type Direction,type Point,type HeroClass,type GraphicsSettings} from '../../../packages/game-core/src/exploration.ts';
+import type {Locale} from '../../../packages/shared/src/config.ts';
+import type {Telemetry} from './genesis.ts';
+import {InputFacing} from './input-facing.ts';
+import {landmarks,nearestLandmark,type WorldWindow} from './world-landmarks.ts';
+export type PositionRef={current:Point};
+type Props={locale:Locale;kind:HeroClass;settings:GraphicsSettings;position:PositionRef;blocked:boolean;onInteract:(panel:WorldWindow)=>void};
+const labels={vi:{loading:'Đang vào thế giới…',failed:'Không tải được thế giới',retry:'Thử lại',interact:'Tương tác',hint:'WASD · Shift chạy · E tương tác',local:'Khu an toàn · tọa độ cục bộ',map:'Bản đồ nhỏ'},en:{loading:'Entering the world…',failed:'World unavailable',retry:'Retry',interact:'Interact',hint:'WASD · Shift sprint · E interact',local:'Sanctuary · local position',map:'Minimap'}} as const;
+export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInteract}:Props){
+ const t=labels[locale],host=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null);
+ const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading'),[generation,setGeneration]=useState(0);
+ const [frame,setFrame]=useState<Telemetry|null>(null);
+ const input=useRef(new Set<Direction>()),keys=useRef(new Map<string,Direction>()),pointers=useRef(new Map<number,Direction>()),shifts=useRef(new Set<string>());
+ const facing=useRef(new InputFacing()),reset=useRef(0),locked=useRef(blocked),callback=useRef(onInteract),readyRef=useRef(false);
+ locked.current=blocked;callback.current=onInteract;
+ function sync(pressed=false){const next=new Set([...keys.current.values(),...pointers.current.values()]);input.current=next;facing.current.change(next,pressed);}
+ function clear(){keys.current.clear();pointers.current.clear();shifts.current.clear();sync();facing.current.reset();reset.current++;}
+ function interact(){if(locked.current||!readyRef.current)return;const target=nearestLandmark(position.current);if(target){clear();callback.current(target.window);}}
+ useEffect(()=>{
+  const down=(e:KeyboardEvent)=>{
+   if(locked.current||!readyRef.current||document.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented)return;
+   if(e.target instanceof Element&&e.target.closest('input,textarea,select,button,[contenteditable=true],dialog'))return;
+   if(e.key.toLowerCase()==='e'){e.preventDefault();if(!e.repeat)interact();return;}
+   if(e.key==='Shift'){shifts.current.add(e.code);return;}
+   const d=keyDirection(e.key);if(!d)return;e.preventDefault();
+   if(keys.current.get(e.code)!==d){keys.current.set(e.code,d);sync(true);}
+  };
+  const up=(e:KeyboardEvent)=>{shifts.current.delete(e.code);if(keys.current.delete(e.code))sync();};
+  const hidden=()=>{if(document.hidden)clear();};
+  window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',clear);document.addEventListener('visibilitychange',hidden);
+  return()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',clear);document.removeEventListener('visibilitychange',hidden);clear();};
+ },[]);
+ useEffect(()=>{if(blocked)clear();else stage.current?.focus({preventScroll:true});},[blocked]);
+ useEffect(()=>{
+  const parent=host.current;if(!parent)return;
+  clear();readyRef.current=false;setStatus('loading');
+  const mount=document.createElement('div');mount.className='worldMount';parent.appendChild(mount);
+  let disposed=false,game:{destroy(removeCanvas:boolean):void}|undefined;
+  const timeout=window.setTimeout(()=>{if(!disposed&&!readyRef.current)setStatus('failed');},15000);
+  import('./genesis.ts').then(({mountGenesis})=>{
+   if(disposed)return;
+   game=mountGenesis(mount,{position:{...position.current},kind,settings,usePainted:true,landmarks:landmarks.map(p=>({...p,label:p[locale]})),input:()=>locked.current?new Set<Direction>():input.current,facing:(dx,dy)=>facing.current.sample(dx,dy),motionReset:()=>reset.current,running:()=>!locked.current&&shifts.current.size>0,decorationsVisible:()=>!document.hidden,onReady:()=>{if(!disposed){readyRef.current=true;clearTimeout(timeout);setStatus('ready');if(!locked.current)stage.current?.focus({preventScroll:true});}},onFrame:value=>{if(!disposed){position.current={x:value.x,y:value.y};setFrame(value);}}});
+  }).catch(()=>{if(!disposed){clearTimeout(timeout);setStatus('failed');}});
+  return()=>{disposed=true;readyRef.current=false;clearTimeout(timeout);game?.destroy(true);mount.remove();};
+ },[kind,settings,locale,generation]);
+ const nearby=frame&&status==='ready'?nearestLandmark(frame):undefined;
+ function touch(e:PointerEvent<HTMLButtonElement>,direction:Direction){if(blocked||!readyRef.current||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();stage.current?.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,direction);sync(true);}
+ function release(e:PointerEvent<HTMLButtonElement>){if(pointers.current.delete(e.pointerId))sync();}
+ return <div className="ugwSurface" data-world="sanctuary">
+  <div className="ugwStage" ref={stage} tabIndex={0} role="region" aria-label={locale==='vi'?'Thế giới tương tác':'Interactive world'} onPointerDown={()=>{if(!blocked)stage.current?.focus({preventScroll:true});}}>
+   <div className="ugwCanvas" ref={host} data-scene={status} data-x={frame?.x} data-y={frame?.y} data-renderer={frame?.renderer}/>
+   {status!=='ready'&&<div className="worldOverlay">{status==='loading'?t.loading:t.failed}{status==='failed'&&<button onClick={()=>setGeneration(n=>n+1)}>{t.retry}</button>}</div>}
+  </div>
+  <div className="ugwMinimap" aria-label={t.map}><svg viewBox={'0 0 '+WORLD.width+' '+WORLD.height} role="img" aria-label={t.map}><rect width={WORLD.width} height={WORLD.height} fill="#18382f"/><path d="M800 0V1100" stroke="#978a66" strokeWidth="84"/>{landmarks.map(p=><circle key={p.id} cx={p.x} cy={p.y} r="26" fill={p.kind==='gate'?'#9fd6f7':'#e6bf75'}/>)}{frame&&<><rect x={frame.cameraX} y={frame.cameraY} width={VIEW.width} height={VIEW.height} stroke="#c7b491" strokeWidth="12" fill="none"/><circle cx={frame.x} cy={frame.y} r="28" fill="#fff7c0" stroke="#182a32" strokeWidth="8"/></>}</svg><span>{frame?.fps||'—'} FPS · {frame?.renderer.toUpperCase()||'—'}</span></div>
+  {!blocked&&nearby&&<button className="ugwInteract" onClick={interact}><kbd>E</kbd> {t.interact} · {nearby[locale]}</button>}
+  <div className="ugwMovement"><small>{t.local}</small><small>{t.hint}</small></div>
+  <div className="ugwTouch dpad">{(['up','left','down','right'] as const).map((d,i)=><button key={d} className={'direction '+d} aria-label={d} onPointerDown={e=>touch(e,d)} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>{['↑','←','↓','→'][i]}</button>)}</div>
+ </div>;
+}

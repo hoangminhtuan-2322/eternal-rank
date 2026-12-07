@@ -6,6 +6,7 @@ import './style.css';
 import './game-layout.css';
 import { AccountPanel } from './account.tsx';
 import { ExplorationPanel, type Avatar } from './exploration-panel.tsx';
+import {UnifiedGame} from './unified-game.tsx';
 import {DeferredPanel} from './deferred-panel.tsx';
 const CombatPanel=lazy(()=>import('./combat-panel.tsx').then(module=>({default:module.CombatPanel})));
 const SpatialPanel=lazy(()=>import('./spatial-panel.tsx').then(module=>({default:module.SpatialPanel})));
@@ -150,4 +151,6 @@ function App() {
  );
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+// Keep the legacy regression surface available only in an explicitly local browser.
+const legacy=['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).get('er-legacy')==='1';
+createRoot(document.getElementById('root')!).render(legacy?<App />:<UnifiedGame />);

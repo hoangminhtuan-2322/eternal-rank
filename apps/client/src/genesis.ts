@@ -3,7 +3,7 @@ import {stableFacing} from './foot-placement.ts';
 import {PacedGame} from './paced-game.ts';
 import {WORLD,VIEW,obstacles,move,stepWalk,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
-import {preloadSceneArtwork} from './scene-materials.ts';
+import {heroTextureKey,preloadSceneArtwork} from './scene-materials.ts';
 import {preloadDirectionalAtlas,createDirectionalView,explorationActions,paintedDirectionalEnabled} from './directional-view.ts';
 import {smoothMotion} from './visual-motion.ts';
 import {lightingProfile} from './environment-light.ts';
@@ -17,7 +17,7 @@ import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {createTrialBeacon} from './trial-beacon.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
-export type WorldOptions={position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
+export type WorldOptions={usePainted?:boolean;landmarks?:readonly (Point&{label:string;kind:'npc'|'gate'})[];position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
 class GenesisScene extends Phaser.Scene{
  private beacon!:ReturnType<typeof createTrialBeacon>;
  private hero!:ReturnType<typeof createHero>;
@@ -54,7 +54,7 @@ class GenesisScene extends Phaser.Scene{
  private firstRenderPending=true;
  private reportedMoving=false;
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
- preload(){preloadSceneArtwork(this,this.options.kind);preloadDirectionalAtlas(this,this.options.kind,explorationActions,this.options.settings.reduced);}
+ preload(){preloadSceneArtwork(this,this.options.kind);if(!this.options.usePainted)preloadDirectionalAtlas(this,this.options.kind,explorationActions,this.options.settings.reduced);}
  create(){
   drawTerrain(this);
   this.beacon=createTrialBeacon(this,this.options.settings);
@@ -63,9 +63,21 @@ class GenesisScene extends Phaser.Scene{
    const tree=drawProp(this,o);
    if(animateEnvironment&&tree)this.trees.push(tree);
   }
+  for(const p of this.options.landmarks??[]){
+   if(p.kind==='gate'){
+    this.add.ellipse(p.x,p.y,84,42,0x92d6f1,.19).setStrokeStyle(2,0xade6fc,.9).setDepth(p.y-1);
+    this.add.text(p.x,p.y-14,'✦',{fontSize:'30px',color:'#b5e7ff'}).setOrigin(.5,1).setDepth(p.y);
+   }else{
+    const key=heroTextureKey(this.options.kind);
+    this.add.ellipse(p.x,p.y,38,12,0x101522,.45).setDepth(p.y-1);
+    if(this.textures.exists(key)){const actor=this.add.image(p.x,p.y,key).setOrigin(.5,1).setDepth(p.y);actor.setScale(78/actor.height);}
+    else this.add.circle(p.x,p.y-24,10,0xcbb888).setDepth(p.y);
+   }
+   this.add.text(p.x,p.y-88,p.label,{fontSize:'12px',fontFamily:'system-ui',color:'#f8dfa8',backgroundColor:'#17242b',padding:{x:5,y:3}}).setOrigin(.5,1).setDepth(p.y+1);
+  }
   this.hero=createHero(this,this.options.kind);
-  this.directional=createDirectionalView(this,this.hero);
-  this.paintedDirectional=paintedDirectionalEnabled();
+  if(!this.options.usePainted)this.directional=createDirectionalView(this,this.hero);
+  this.paintedDirectional=!!this.options.usePainted||paintedDirectionalEnabled();
   if(animateEnvironment){
    for(let i=0;i<6;i++)this.footfalls.push({
     light:this.add.ellipse(0,0,9,5,0xe7c988,.15).setVisible(false),at:-1000,
