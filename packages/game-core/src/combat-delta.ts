@@ -4,7 +4,7 @@ import {isEnemy,isWeapon} from './combat.ts';
 import {validTrialQuest} from './world-interaction.ts';
 import type {Mob,CombatView} from './open-world-combat.ts';
 function validBoss(m:Mob,interactive:boolean){
- if(!m.boss)return m.phase===undefined&&m.hazard===undefined;
+ if(m.boss===undefined)return m.id!=='boss-moss'&&m.phase===undefined&&m.hazard===undefined;
  if(!interactive||m.boss!=='moss_king'||m.id!=='boss-moss'||m.kind!==bosses[0].enemy||m.maxHp!==bosses[0].hp||m.phase!==phaseFor(m.hp,m.maxHp))return false;
  const h=m.hazard;
  return m.state==='windup'?!!h&&h.x===m.x&&h.y===m.y&&[68,77,86].includes(h.radius)&&Number.isSafeInteger(h.remainingMs)&&h.remainingMs>=0&&h.remainingMs<=bosses[0].windup:h===undefined;
