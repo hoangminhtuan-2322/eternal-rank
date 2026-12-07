@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import {obstacles,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
+import type {WeaponId} from '../../../packages/game-core/src/combat.ts';
 import {sanctuaryTexture} from './terrain-art.ts';
 import {classWeapon,heroGrip,heroTextureKey,propTextureKey,weaponDisplay,weaponTextureKey} from './scene-materials.ts';
 import {classMotion} from './character-motion.ts';
@@ -256,7 +257,7 @@ export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true,detail=f
   const rig=createPaintedRig(scene,body,painted,kind);
   const art=rig?undefined:scene.add.image(0,0,painted).setOrigin(.5,1);
   if(art){art.setScale(106/art.height);body.add(art);}
-  let held:Phaser.GameObjects.Image|undefined;
+  let held:Phaser.GameObjects.Image|undefined,heldId=classWeapon[kind];
   if(armed){
    const item=classWeapon[kind];
    const texture=weaponTextureKey(item);
@@ -271,7 +272,7 @@ export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true,detail=f
     body.add(weapon);
    }
   }
-  return {root,body,shadow,crest,rig,setStride:(stride:number)=>{
+  return {root,body,shadow,crest,rig,setWeapon:(id:WeaponId)=>{if(!held||heldId===id||!scene.textures.exists(weaponTextureKey(id)))return;heldId=id;const display=weaponDisplay[id];held.setTexture(weaponTextureKey(id)).setOrigin(.5,display.grip).setScale(display.height/held.height);},setStride:(stride:number)=>{
    if(art)art.rotation=stride*.2;
    if(held){
     const hand=rig?.grip();
@@ -292,5 +293,5 @@ export function createHero(scene:Phaser.Scene,kind:HeroClass,armed=true,detail=f
  const left=leg(-8),right=leg(8);
  const art=scene.add.image(0,0,heroTexture(scene,kind,armed)).setOrigin(.5,112/128);
  body.add([left,right,art]);
- return {root,body,shadow,crest,rig:undefined,setStride:(stride:number)=>{left.rotation=stride;right.rotation=-stride;}};
+ return {root,body,shadow,crest,rig:undefined,setWeapon:(_id:WeaponId)=>{},setStride:(stride:number)=>{left.rotation=stride;right.rotation=-stride;}};
 }
