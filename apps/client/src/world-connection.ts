@@ -2,6 +2,7 @@ import {maskFromDirections,type WorldSnapshot,type WorldPlayer,type WorldJoin} f
 import {decodeWorldPacket} from '../../../packages/game-core/src/world-delta.ts';
 import type {CombatView,OpenAction} from '../../../packages/game-core/src/open-world-combat.ts';
 import {validCombat,decodeCombat} from '../../../packages/game-core/src/combat-delta.ts';
+import {landmarks,type InteractionInput,type InteractionView} from '../../../packages/game-core/src/world-interaction.ts';
 import {LocalPrediction} from './world-prediction.ts';
 import {canStand,type Direction,type Point} from '../../../packages/game-core/src/exploration.ts';
 export type WorldConnection='connecting'|'online'|'reconnecting'|'in-use'|'unauthorized';
@@ -38,10 +39,11 @@ export function connectWorld(options:{expectCombat?:boolean;combat?:(v:CombatVie
  const buffer=new WorldBuffer(),prediction=new LocalPrediction(),client=crypto.randomUUID();
  let connected=false,base=0,combat:CombatView|undefined;
  let pending:{action:OpenAction;until:number}|undefined;
+ let interactionController:AbortController|undefined;
  function checkCombat(v:unknown,id:string):CombatView|undefined{if(options.expectCombat!==undefined&&options.expectCombat!==(v!==undefined))throw Error('COMBAT_FLAG_MISMATCH');if(v===undefined)return;if(!validCombat(v)||v.selfId!==id)throw Error('INVALID_COMBAT');return v;}
  function receiveCombat(v:CombatView|undefined){combat=v;options.combat?.(v);}
  const available=()=>!document.hidden&&navigator.onLine!==false;
- function report(s:WorldConnection){connected=s==='online';if(!connected){prediction.stop();pending=undefined;options.combat?.(undefined);}options.status(s);}
+ function report(s:WorldConnection){connected=s==='online';if(!connected){interactionController?.abort();prediction.stop();pending=undefined;options.combat?.(undefined);}options.status(s);}
  let alive=true,lease='',seq=0,timer=0,controller:AbortController|undefined,failures=0,terminal=false;
  const post=async(path:string,body:object)=>{
   const c=new AbortController();controller=c;
@@ -86,5 +88,16 @@ export function connectWorld(options:{expectCombat?:boolean;combat?:(v:CombatVie
  const suspend=()=>{if(alive&&!terminal&&!available()){options.clearInput();report('reconnecting');controller?.abort();}};
  window.addEventListener('offline',suspend);document.addEventListener('visibilitychange',suspend);
  report('connecting');void poll();
- return {buffer,action(action:OpenAction){if(!connected||!available()||!combat||!combat.hp||pending)return false;pending={action,until:performance.now()+400};return true;},cancelAction(){pending=undefined;},sample(now:number){const view=buffer.sample(now);if(!view)return;const self=prediction.sample(now,options.input(),options.running(),connected&&available()&&combat?.hp!==0);return {self:self??view.self,peers:connected&&available()?view.peers:[],combat:connected&&available()?combat:undefined};},dispose(){alive=false;window.removeEventListener('offline',suspend);document.removeEventListener('visibilitychange',suspend);clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();prediction.clear();}};
+ return {buffer,async interact(input:InteractionInput):Promise<{ok:true;value:InteractionView}|{ok:false;error:string}>{
+  if(!alive||!connected||!available()||!combat?.hp||!lease||interactionController)return {ok:false,error:'WORLD_UNAVAILABLE'};
+  const currentLease=lease,c=new AbortController();interactionController=c;
+  const timeout=window.setTimeout(()=>c.abort(),2500);
+  try{const response=await fetch(api+'/interact',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease:currentLease,...input}),signal:c.signal});const v=await response.json();
+   if(!alive||!connected||lease!==currentLease||c.signal.aborted)return {ok:false,error:'WORLD_UNAVAILABLE'};
+   if(!response.ok)return {ok:false,error:typeof v.error==='string'?v.error:'INTERACTION_FAILED'};
+   const l=landmarks.find(l=>l.id===input.landmark),q=v.quest;
+   if(!l||v.landmark!==l.id||v.window!==l.window||!q||!['available','active','ready','completed'].includes(q.state)||q.target!==1||q.amount!==(q.state==='ready'||q.state==='completed'?1:0))return {ok:false,error:'INVALID_INTERACTION'};
+   return {ok:true,value:v as InteractionView};
+  }catch{return {ok:false,error:'WORLD_UNAVAILABLE'};}finally{clearTimeout(timeout);if(interactionController===c)interactionController=undefined;}
+ },action(action:OpenAction){if(!connected||!available()||!combat||!combat.hp||pending)return false;pending={action,until:performance.now()+400};return true;},cancelAction(){pending=undefined;},sample(now:number){const view=buffer.sample(now);if(!view)return;const self=prediction.sample(now,options.input(),options.running(),connected&&available()&&combat?.hp!==0);return {self:self??view.self,peers:connected&&available()?view.peers:[],combat:connected&&available()?combat:undefined};},dispose(){alive=false;interactionController?.abort();window.removeEventListener('offline',suspend);document.removeEventListener('visibilitychange',suspend);clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();prediction.clear();}};
 }
