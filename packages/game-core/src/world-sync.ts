@@ -1,0 +1,90 @@
+import {WORLD,stepWalk,type Direction,type Point,type HeroClass} from './exploration.ts';
+export const WORLD_CAP=50,TICK_MS=50,INPUT_TTL=650,PRESENCE_TTL=5000,RESUME_TTL=30000,INTEREST_RADIUS=650;
+export type WorldInput={seq:number;mask:number;run:boolean};
+export type WorldPlayer={id:string;name:string;kind:HeroClass;x:number;y:number;vx:number;vy:number};
+export type WorldSnapshot={tick:number;ack:number;self:WorldPlayer;peers:WorldPlayer[];online:number};
+export type WorldJoin={lease:string;snapshot:WorldSnapshot};
+export const directionsFromMask=(mask:number):ReadonlySet<Direction>=>new Set((['up','down','left','right'] as const).filter((_,i)=>!!(mask&(1<<i))));
+export const maskFromDirections=(dirs:ReadonlySet<Direction>)=>['up','down','left','right'].reduce((mask,d,i)=>mask|(dirs.has(d as Direction)?1<<i:0),0);
+export function parseWorldInput(value:unknown):WorldInput|undefined{
+ if(!value||typeof value!=='object'||Array.isArray(value))return;
+ const v=value as Record<string,unknown>;
+ if(Object.keys(v).length!==3||typeof v.seq!=='number'||!Number.isSafeInteger(v.seq)||v.seq<1||typeof v.mask!=='number'||!Number.isInteger(v.mask)||v.mask<0||v.mask>15||typeof v.run!=='boolean')return;
+ return {seq:v.seq,mask:v.mask,run:v.run};
+}
+type Identity={owner:string;id:string;name:string;kind:HeroClass};
+type Entry={identity:Identity;session:string;client:string;lease:string;position:Point;velocity:Point;input:WorldInput;seen:number;inputAt:number;verified:number;present:boolean};
+type Result<T>={ok:true;value:T}|{ok:false;error:'WORLD_FULL'|'WORLD_IN_USE'|'WORLD_EXPIRED'|'STALE_INPUT'};
+export class WorldEngine{
+ private readonly actors=new Map<string,Entry>();
+ private last:number;
+ private ticks=0;
+ constructor(now=0){this.last=now;}
+ get size(){return this.actors.size;}
+ private live(e:Entry,now:number){return e.present&&now-e.seen<PRESENCE_TTL;}
+ private stop(e:Entry){e.input={seq:e.input.seq,mask:0,run:false};e.velocity={x:0,y:0};}
+ advance(now:number){
+  if(!Number.isFinite(now)||now<this.last)return;
+  // Drop accumulated stall time rather than grant burst movement after a stalled server.
+  if(now-this.last>100)this.last=now-100;
+  while(this.last+TICK_MS<=now){
+   this.last+=TICK_MS;this.ticks++;
+   for(const [owner,e] of this.actors){
+    if(this.last-e.seen>=RESUME_TTL){this.actors.delete(owner);continue;}
+    if(!this.live(e,this.last)||this.last-e.inputAt>=INPUT_TTL){this.stop(e);continue;}
+    const state=stepWalk(e,directionsFromMask(e.input.mask),TICK_MS,e.input.run);
+    e.position=state.position;e.velocity=state.velocity;
+   }
+  }
+ }
+ private player(e:Entry):WorldPlayer{
+  return {id:e.identity.id,name:e.identity.name,kind:e.identity.kind,x:e.position.x,y:e.position.y,vx:e.velocity.x,vy:e.velocity.y};
+ }
+ private snapshot(e:Entry,now:number):WorldSnapshot{
+  const peers:WorldPlayer[]=[];let online=0;
+  for(const p of this.actors.values()){
+   if(!this.live(p,now))continue;online++;
+   if(p!==e&&(p.position.x-e.position.x)**2+(p.position.y-e.position.y)**2<=INTEREST_RADIUS**2)peers.push(this.player(p));
+  }
+  return {tick:this.ticks,ack:e.input.seq,self:this.player(e),peers,online};
+ }
+ join(identity:Identity,session:string,client:string,lease:string,now:number):Result<WorldJoin>{
+  this.advance(now);
+  const prior=this.actors.get(identity.owner);
+  if(prior&&this.live(prior,now)){
+   if(prior.session!==session||prior.client!==client||prior.identity.id!==identity.id)return {ok:false,error:'WORLD_IN_USE'};
+   prior.verified=now;
+   return {ok:true,value:{lease:prior.lease,snapshot:this.snapshot(prior,now)}};
+  }
+  if(!prior&&this.actors.size>=WORLD_CAP)return {ok:false,error:'WORLD_FULL'};
+  const position=prior?.identity.id===identity.id?{...prior.position}:{...WORLD.spawn};
+  const e:Entry={identity:{...identity},session,client,lease,position,velocity:{x:0,y:0},input:{seq:0,mask:0,run:false},seen:now,inputAt:now,verified:now,present:true};
+  this.actors.set(identity.owner,e);
+  return {ok:true,value:{lease,snapshot:this.snapshot(e,now)}};
+ }
+ binding(lease:string,session:string,now:number){
+  this.advance(now);
+  for(const e of this.actors.values())if(e.lease===lease&&e.session===session&&this.live(e,now))return {owner:e.identity.owner,verified:e.verified};
+ }
+ verify(lease:string,session:string,owner:string,now:number){
+  const e=this.actors.get(owner);
+  if(!e||e.lease!==lease||e.session!==session||!this.live(e,now))return false;
+  e.verified=now;return true;
+ }
+ exchange(lease:string,session:string,input:WorldInput,now:number):Result<WorldSnapshot>{
+  const binding=this.binding(lease,session,now);
+  if(!binding)return {ok:false,error:'WORLD_EXPIRED'};
+  const e=this.actors.get(binding.owner)!;
+  if(!parseWorldInput(input)||input.seq<=e.input.seq||input.seq-e.input.seq>64)return {ok:false,error:'STALE_INPUT'};
+  e.input={...input};e.inputAt=now;e.seen=now;
+  return {ok:true,value:this.snapshot(e,now)};
+ }
+ leave(lease:string,session:string,now:number){
+  const binding=this.binding(lease,session,now);if(!binding)return false;
+  const e=this.actors.get(binding.owner)!;this.stop(e);e.present=false;e.seen=now;return true;
+ }
+ revoke(lease:string,session:string,now:number){
+  const binding=this.binding(lease,session,now);if(binding)this.actors.delete(binding.owner);
+ }
+ clear(){this.actors.clear();}
+}
