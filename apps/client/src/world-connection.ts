@@ -38,7 +38,8 @@ export function connectWorld(options:{expectCombat?:boolean;combat?:(v:CombatVie
  const buffer=new WorldBuffer(),prediction=new LocalPrediction(),client=crypto.randomUUID();
  let connected=false,base=0,combat:CombatView|undefined;
  let pending:{action:OpenAction;until:number}|undefined;
- function receiveCombat(v:unknown){if(options.expectCombat!==undefined&&options.expectCombat!==(v!==undefined))throw Error('COMBAT_FLAG_MISMATCH');if(v!==undefined&&!validCombat(v))throw Error('INVALID_COMBAT');combat=v as CombatView|undefined;options.combat?.(combat);}
+ function checkCombat(v:unknown,id:string):CombatView|undefined{if(options.expectCombat!==undefined&&options.expectCombat!==(v!==undefined))throw Error('COMBAT_FLAG_MISMATCH');if(v===undefined)return;if(!validCombat(v)||v.selfId!==id)throw Error('INVALID_COMBAT');return v;}
+ function receiveCombat(v:CombatView|undefined){combat=v;options.combat?.(v);}
  const available=()=>!document.hidden&&navigator.onLine!==false;
  function report(s:WorldConnection){connected=s==='online';if(!connected){prediction.stop();pending=undefined;options.combat?.(undefined);}options.status(s);}
  let alive=true,lease='',seq=0,timer=0,controller:AbortController|undefined,failures=0,terminal=false;
@@ -59,7 +60,9 @@ export function connectWorld(options:{expectCombat?:boolean;combat?:(v:CombatVie
     if(r.status===409&&r.value?.error==='WORLD_IN_USE'){report('in-use');delay=1800;return;}
     if(r.status!==200)throw Error('JOIN');
     const joined=r.value as WorldJoin;if(typeof joined.lease!=='string'||!valid(joined.snapshot))throw Error('INVALID_JOIN');
-    lease=joined.lease;seq=joined.snapshot.ack;base=0;buffer.push(joined.snapshot,performance.now(),true);prediction.confirm(joined.snapshot.self,performance.now(),true);if(joined.combat&&joined.combat.selfId!==joined.snapshot.self.id)throw Error('COMBAT_IDENTITY');receiveCombat(joined.combat);options.snapshot(joined.snapshot);
+    const accepted=checkCombat(joined.combat,joined.snapshot.self.id),now=performance.now();
+    buffer.push(joined.snapshot,now,true);prediction.confirm(joined.snapshot.self,now,true);
+    lease=joined.lease;seq=joined.snapshot.ack;base=0;receiveCombat(accepted);options.snapshot(joined.snapshot);
    }else{
     const mask=maskFromDirections(combat?.hp===0?new Set<Direction>():options.input());
     const action=pending&&pending.until>=performance.now()?pending.action:undefined;pending=undefined;
@@ -72,11 +75,12 @@ export function connectWorld(options:{expectCombat?:boolean;combat?:(v:CombatVie
     if(!snapshot||snapshot.ack!==seq){base=0;throw Error('INVALID_WIRE');}
     const decoded=envelope?decodeCombat(r.value.combat,base?combat:undefined,base,seq):undefined;
     if(envelope&&(!decoded||decoded.selfId!==snapshot.self.id)){base=0;throw Error('COMBAT_IDENTITY');}
-    receiveCombat(decoded);
-    const now=performance.now();buffer.push(snapshot,now);prediction.confirm(snapshot.self,now,!connected||combat?.hp===0);base=snapshot.ack;options.snapshot(snapshot);
+    const accepted=checkCombat(decoded,snapshot.self.id),now=performance.now();
+    buffer.push(snapshot,now);prediction.confirm(snapshot.self,now,!connected||accepted?.hp===0);
+    receiveCombat(accepted);base=snapshot.ack;options.snapshot(snapshot);
    }
    failures=0;if(available())report('online');else{options.clearInput();report('reconnecting');}
-  }catch{if(alive){options.clearInput();report('reconnecting');delay=Math.min(2000,250*2**Math.min(++failures,3));}}
+  }catch{if(alive){base=0;options.clearInput();report('reconnecting');delay=Math.min(2000,250*2**Math.min(++failures,3));}}
   finally{if(alive&&!terminal)timer=window.setTimeout(poll,delay);}
  }
  const suspend=()=>{if(alive&&!terminal&&!available()){options.clearInput();report('reconnecting');controller?.abort();}};
