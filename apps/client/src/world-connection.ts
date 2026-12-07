@@ -78,7 +78,9 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
     const decoded=envelope?decodeCombat(r.value.combat,base?combat:undefined,base,seq):undefined;
     if(envelope&&(!decoded||decoded.selfId!==snapshot.self.id)){base=0;throw Error('COMBAT_IDENTITY');}
     const accepted=checkCombat(decoded,snapshot.self.id),now=performance.now();
-    buffer.push(snapshot,now);prediction.confirm(snapshot.self,now,!connected||accepted?.hp===0);
+    const regionChanged=accepted?.epoch!==combat?.epoch;
+    if(regionChanged){options.clearInput();pending=undefined;}
+    buffer.push(snapshot,now,regionChanged);prediction.confirm(snapshot.self,now,regionChanged||!connected||accepted?.hp===0);
     receiveCombat(accepted);base=snapshot.ack;options.snapshot(snapshot);
    }
    failures=0;if(available())report('online');else{options.clearInput();report('reconnecting');}
@@ -96,8 +98,8 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
    if(!alive||!connected||lease!==currentLease||c.signal.aborted)return {ok:false,error:'WORLD_UNAVAILABLE'};
    if(!response.ok)return {ok:false,error:typeof v.error==='string'?v.error:'INTERACTION_FAILED'};
    const l=landmarks.find(l=>l.id===input.landmark),q=v.quest;
-   if(!l||v.landmark!==l.id||v.window!==l.window||!validTrialQuest(q))return {ok:false,error:'INVALID_INTERACTION'};
+   if(!l||v.landmark!==l.id||v.window!==l.window||!validTrialQuest(q)||(options.expectInteractive&& !['surface','dungeon'].includes(v.region))||(input.verb==='enter-dungeon'&&v.region!=='dungeon')||(input.verb==='exit-dungeon'&&v.region!=='surface'))return {ok:false,error:'INVALID_INTERACTION'};
    return {ok:true,value:v as InteractionView};
   }catch{return {ok:false,error:'WORLD_UNAVAILABLE'};}finally{clearTimeout(timeout);if(interactionController===c)interactionController=undefined;}
- },action(action:OpenAction){if(!connected||!available()||!combat||!combat.hp||pending)return false;pending={action,until:performance.now()+400};return true;},cancelAction(){pending=undefined;},sample(now:number){const view=buffer.sample(now);if(!view)return;const self=prediction.sample(now,options.input(),options.running(),connected&&available()&&combat?.hp!==0);return {self:self??view.self,peers:connected&&available()?view.peers:[],combat:connected&&available()?combat:undefined};},dispose(){alive=false;interactionController?.abort();window.removeEventListener('offline',suspend);document.removeEventListener('visibilitychange',suspend);clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();prediction.clear();}};
+ },action(action:OpenAction){if(!connected||!available()||!combat||!combat.hp||pending||interactionController)return false;pending={action,until:performance.now()+400};return true;},cancelAction(){pending=undefined;},sample(now:number){const view=buffer.sample(now);if(!view)return;const self=prediction.sample(now,options.input(),options.running(),connected&&available()&&combat?.hp!==0);return {self:self??view.self,peers:connected&&available()?view.peers:[],combat:connected&&available()?combat:undefined};},dispose(){alive=false;interactionController?.abort();window.removeEventListener('offline',suspend);document.removeEventListener('visibilitychange',suspend);clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();prediction.clear();}};
 }
