@@ -24,7 +24,7 @@ export class WorldEngine{
  private ticks=0;
  private readonly combat?:OpenWorldCombat;
  private readonly interactive:boolean;
- constructor(now=0,combatEpoch?:string,interactive=false){this.last=now;this.interactive=interactive;if(combatEpoch)this.combat=new OpenWorldCombat(combatEpoch);}
+ constructor(now=0,combatEpoch?:string,interactive=false){this.last=now;this.interactive=interactive;if(combatEpoch)this.combat=new OpenWorldCombat(combatEpoch,interactive);}
  private viewCombat(e:Entry,now:number){const v=this.combat?.view({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},now);return v&&this.interactive?{...v,fieldQuest:trialQuest(e.trial,v.ore)}:v;}
  private activeFighters(now:number){return [...this.actors.values()].filter(e=>this.live(e,now)||!!this.combat&&e.position.y>=900&&now-e.seen<PRESENCE_TTL).map(e=>({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout}));}
  combatView(lease:string,session:string,now:number):CombatView|undefined{const b=this.binding(lease,session,now);const e=b&&this.actors.get(b.owner);return e&&this.viewCombat(e,now);}
