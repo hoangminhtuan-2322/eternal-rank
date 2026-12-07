@@ -6,7 +6,7 @@ import {drawTerrain,drawProp,createHero} from './world-art.ts';
 import {heroTextureKey,preloadSceneArtwork,heroArtwork,classWeapon,weaponArtwork,weaponTextureKey,opponentArtwork,opponentTextureKey} from './scene-materials.ts';
 import {preloadDirectionalAtlas,createDirectionalView,explorationActions,paintedDirectionalEnabled} from './directional-view.ts';
 import type {CombatView,OpenAction} from '../../../packages/game-core/src/open-world-combat.ts';
-import type {EnemyId} from '../../../packages/game-core/src/combat.ts';
+import type {EnemyId,WeaponId} from '../../../packages/game-core/src/combat.ts';
 import type {WorldPlayer} from '../../../packages/game-core/src/world-sync.ts';
 import {smoothMotion} from './visual-motion.ts';
 import {lightingProfile} from './environment-light.ts';
@@ -60,11 +60,12 @@ class GenesisScene extends Phaser.Scene{
  private combatEffects:{view:Phaser.GameObjects.Text;until:number}[]=[];
  private lastCombatEvent=0;
  private combatEpoch='';
- private strikes=new Map<string,{at:number;skill:boolean;target:Point}>();
+ private strikes=new Map<string,{at:number;skill:boolean;target:Point;weapon?:WeaponId}>();
+ private impacts:{view:Phaser.GameObjects.Ellipse;until:number;start:number}[]=[];
  private firstRenderPending=true;
  private reportedMoving=false;
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
- preload(){preloadSceneArtwork(this,this.options.kind);if(this.options.sharedWorld)for(const kind of ['berserker','ranger','elementalist'] as const){if(kind===this.options.kind)continue;this.load.image(heroTextureKey(kind),heroArtwork[kind]);const w=classWeapon[kind];this.load.image(weaponTextureKey(w),weaponArtwork[w]);}if(this.options.combatEnabled)for(const kind of Object.keys(opponentArtwork) as EnemyId[])this.load.image(opponentTextureKey(kind),opponentArtwork[kind]);if(!this.options.usePainted)preloadDirectionalAtlas(this,this.options.kind,explorationActions,this.options.settings.reduced);}
+ preload(){preloadSceneArtwork(this,this.options.kind);if(this.options.sharedWorld)for(const kind of ['berserker','ranger','elementalist'] as const){if(kind===this.options.kind)continue;this.load.image(heroTextureKey(kind),heroArtwork[kind]);const w=classWeapon[kind];this.load.image(weaponTextureKey(w),weaponArtwork[w]);}if(this.options.combatEnabled)for(const id of Object.keys(weaponArtwork) as WeaponId[])if(!Object.values(classWeapon).includes(id))this.load.image(weaponTextureKey(id),weaponArtwork[id]);if(this.options.combatEnabled)for(const kind of Object.keys(opponentArtwork) as EnemyId[])this.load.image(opponentTextureKey(kind),opponentArtwork[kind]);if(!this.options.usePainted)preloadDirectionalAtlas(this,this.options.kind,explorationActions,this.options.settings.reduced);}
  create(){
   drawTerrain(this);
   if(this.options.combatEnabled){
@@ -234,25 +235,28 @@ class GenesisScene extends Phaser.Scene{
    const v=this.add.text(d.x,d.y-12,'◆ Ore',{fontSize:'14px',color:'#ffd788',stroke:'#282019',strokeThickness:4}).setOrigin(.5,1).setDepth(d.y+1).setInteractive({useHandCursor:true});
    v.on('pointerdown',(p:Phaser.Input.Pointer)=>{if(p.leftButtonDown())this.options.combatAction?.({kind:'pickup',target:d.id});});this.loot.set(d.id,v);
   }
-  if(!c){for(const e of this.combatEffects)e.view.destroy();this.combatEffects=[];this.strikes.clear();return;}
+  if(!c){for(const e of this.combatEffects)e.view.destroy();this.combatEffects=[];this.strikes.clear();for(const e of this.impacts)e.view.destroy();this.impacts=[];return;}
   if(c.epoch!==this.combatEpoch){this.combatEpoch=c.epoch;this.lastCombatEvent=0;this.strikes.clear();}
   for(const [id,strike] of this.strikes)if(time-strike.at>=430)this.strikes.delete(id);
   for(const e of c.events){
    if(e.id<=this.lastCombatEvent)continue;this.lastCombatEvent=e.id;
-   if(e.kind==='attack'||e.kind==='skill')this.strikes.set(e.actor,{at:time,skill:e.kind==='skill',target:{x:e.x,y:e.y}});
+   if(e.kind==='attack'||e.kind==='skill')this.strikes.set(e.actor,{at:time,skill:e.kind==='skill',target:{x:e.x,y:e.y},weapon:e.weapon});
    if(!['attack','skill','hit','kill','pickup'].includes(e.kind))continue;
    if(this.combatEffects.length>=24)this.combatEffects.shift()?.view.destroy();
    const view=this.add.text(e.x,e.y-90,e.kind==='pickup'?'+ Ore':e.kind==='kill'?'✦':String(e.amount),{fontSize:e.kind==='skill'?'23px':'16px',fontStyle:'bold',color:e.kind==='hit'?'#ff7979':'#ffd788',stroke:'#1a1411',strokeThickness:4}).setOrigin(.5).setDepth(e.y+5);
    this.combatEffects.push({view,until:time+650});
+   if(e.kind==='skill'&&!this.options.settings.reduced){if(this.impacts.length>=12)this.impacts.shift()?.view.destroy();const color=e.weapon==='staff'||e.weapon==='spellblade'?0x90c9ff:e.weapon==='bow'||e.weapon==='crossbow'?0xb6f0a5:0xffd298;const ring=this.add.ellipse(e.x,e.y,34,18,color,.15).setStrokeStyle(2,color,.9).setDepth(e.y+1);this.impacts.push({view:ring,start:time,until:time+350});}
   }
   this.combatEffects=this.combatEffects.filter(e=>{if(time>=e.until){e.view.destroy();return false;}e.view.y-=delta*.045;e.view.alpha=Math.min(1,(e.until-time)/200);return true;});
-  this.hero.body.setAlpha(c.hp===0?.45:1);
+  this.impacts=this.impacts.filter(e=>{if(time>=e.until){e.view.destroy();return false;}const t=(time-e.start)/350;e.view.setScale(1+2*t).setAlpha(1-t);return true;});
+  this.hero.setWeapon(c.weapon);this.hero.body.setAlpha(c.hp===0?.45:1);
  }
  private applyStrike(id:string,hero:ReturnType<typeof createHero>,kind:HeroClass,p:Point,time:number){
   const strike=this.strikes.get(id);if(!strike)return;
   const dx=strike.target.x-p.x,dy=strike.target.y-p.y;
   hero.body.scaleX=stableFacing(hero.body.scaleX,dx,dy);
-  hero.rig?.attack(classWeapon[kind],time-strike.at,strike.skill,false,dy/(Math.hypot(dx,dy)||1),this.options.settings.reduced);
+  const weapon=strike.weapon??classWeapon[kind];hero.setWeapon(weapon);
+  hero.rig?.attack(weapon,time-strike.at,strike.skill,false,dy/(Math.hypot(dx,dy)||1),this.options.settings.reduced);
   hero.setStride(0);
  }
  private updatePeers(players:WorldPlayer[],delta:number,time:number){
