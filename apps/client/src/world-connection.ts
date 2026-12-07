@@ -35,6 +35,7 @@ export class WorldBuffer{
 export function connectWorld(options:{input:()=>ReadonlySet<Direction>;running:()=>boolean;status:(s:WorldConnection)=>void;clearInput:()=>void;snapshot:(s:WorldSnapshot)=>void}){
  const buffer=new WorldBuffer(),prediction=new LocalPrediction(),client=crypto.randomUUID();
  let connected=false,base=0;
+ const available=()=>!document.hidden&&navigator.onLine!==false;
  function report(s:WorldConnection){connected=s==='online';if(!connected)prediction.stop();options.status(s);}
  let alive=true,lease='',seq=0,timer=0,controller:AbortController|undefined,failures=0,terminal=false;
  const post=async(path:string,body:object)=>{
@@ -47,7 +48,7 @@ export function connectWorld(options:{input:()=>ReadonlySet<Direction>;running:(
   if(!alive||terminal)return;
   let delay=200;
   try{
-   if(document.hidden||navigator.onLine===false){options.clearInput();report('reconnecting');delay=1000;return;}
+   if(!available()){options.clearInput();report('reconnecting');delay=1000;return;}
    if(!lease){
     const r=await post('/join',{client});if(!alive)return;
     if(r.status===401){report('unauthorized');terminal=true;return;}
@@ -65,10 +66,12 @@ export function connectWorld(options:{input:()=>ReadonlySet<Direction>;running:(
     if(!snapshot||snapshot.ack!==seq){base=0;throw Error('INVALID_WIRE');}
     const now=performance.now();buffer.push(snapshot,now);prediction.confirm(snapshot.self,now,!connected);base=snapshot.ack;options.snapshot(snapshot);
    }
-   failures=0;report('online');
+   failures=0;if(available())report('online');else{options.clearInput();report('reconnecting');}
   }catch{if(alive){options.clearInput();report('reconnecting');delay=Math.min(2000,250*2**Math.min(++failures,3));}}
   finally{if(alive&&!terminal)timer=window.setTimeout(poll,delay);}
  }
+ const suspend=()=>{if(alive&&!terminal&&!available()){options.clearInput();report('reconnecting');controller?.abort();}};
+ window.addEventListener('offline',suspend);document.addEventListener('visibilitychange',suspend);
  report('connecting');void poll();
- return {buffer,sample(now:number){const view=buffer.sample(now);if(!view)return;const self=prediction.sample(now,options.input(),options.running(),connected&&!document.hidden&&navigator.onLine!==false);return {self:self??view.self,peers:connected?view.peers:[]};},dispose(){alive=false;clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();prediction.clear();}};
+ return {buffer,sample(now:number){const view=buffer.sample(now);if(!view)return;const self=prediction.sample(now,options.input(),options.running(),connected&&available());return {self:self??view.self,peers:connected&&available()?view.peers:[]};},dispose(){alive=false;window.removeEventListener('offline',suspend);document.removeEventListener('visibilitychange',suspend);clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();prediction.clear();}};
 }
