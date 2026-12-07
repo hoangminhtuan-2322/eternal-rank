@@ -11,6 +11,7 @@ const home=[{x:510,y:965,kind:'training_slime'},{x:670,y:980,kind:'training_slim
 const RANGE=650,SAFE_Y=900,LEASH=240,DROP_TTL=30000,MAX_DROPS=40,MAX_ORE=10000;
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
 const hostile=(p:Point)=>p.y>=SAFE_Y;
+export function crowdCost(point:Point,others:readonly Point[]){return others.reduce((sum,p)=>sum+Math.max(0,36-dist(point,p))*.9,0);}
 function clearLine(a:Point,b:Point){
  const n=Math.max(1,Math.ceil(dist(a,b)/8));for(let i=1;i<=n;i++)if(!canStand({x:a.x+(b.x-a.x)*i/n,y:a.y+(b.y-a.y)*i/n}))return false;return true;
 }
@@ -86,12 +87,13 @@ export class OpenWorldCombat{
   if(dist(m,target)<=4)return;
   const choices:Direction[][]=[['up'],['up','right'],['right'],['down','right'],['down'],['down','left'],['left'],['up','left']];
   let best:Point|undefined,bestDir:Direction[]|undefined,cost=Infinity;
+  const neighbors=this.mobs.filter(other=>other!==m&&other.hp>0&&dist(m,other)<90);
   for(const dirs of choices){
    const set=new Set(dirs);let probe:Point=m;
    for(let i=0;i<4;i++){const next=move(probe,set,50*.45);if(!hostile(next)||dist(next,m.home)>LEASH||!canStand(next))break;probe=next;}
    const next=move(m,set,dt*.45);
    if(!hostile(next)||dist(next,m.home)>LEASH||!canStand(next)||dist(next,m)<.01)continue;
-   const score=dist(probe,target)+(!clearLine(probe,target)?8:0)+(m.steer?.join(',')===dirs.join(',')?-3:0);
+   const score=dist(probe,target)+crowdCost(probe,neighbors)+(!clearLine(probe,target)?8:0)+(m.steer?.join(',')===dirs.join(',')?-3:0);
    if(score<cost){cost=score;best=next;bestDir=dirs;}
   }
   if(best){Object.assign(m,best);m.steer=bestDir;}
