@@ -8,6 +8,7 @@ import {preloadDirectionalAtlas,createDirectionalView,explorationActions,painted
 import type {CombatView,OpenAction} from '../../../packages/game-core/src/open-world-combat.ts';
 import type {EnemyId,WeaponId} from '../../../packages/game-core/src/combat.ts';
 import type {WorldPlayer} from '../../../packages/game-core/src/world-sync.ts';
+import {combatCamera,mobPose,peerLabelLane,withinCombatView} from './combat-presentation.ts';
 import {smoothMotion} from './visual-motion.ts';
 import {lightingProfile} from './environment-light.ts';
 import {weatherClock,weatherProfile,rainDrop,rainFrame,fogBand} from './environment-weather.ts';
@@ -20,7 +21,7 @@ import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {createTrialBeacon} from './trial-beacon.ts';
 export type Telemetry={combatTargets?:{id:string;x:number;y:number}[];combatStrikes?:number;combatSkillEffects?:number;peersRendered?:number;x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
-export type WorldOptions={sharedWorld?:()=>{self:Point;peers:WorldPlayer[];combat?:CombatView}|undefined;combatEnabled?:boolean;combatAction?:(action:OpenAction)=>void;usePainted?:boolean;landmarks?:readonly (Point&{label:string;kind:'npc'|'gate'})[];position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
+export type WorldOptions={sharedWorld?:()=>{self:Point;peers:WorldPlayer[];combat?:CombatView}|undefined;combatEnabled?:boolean;selectedTarget?:()=>string;combatAction?:(action:OpenAction)=>void;usePainted?:boolean;landmarks?:readonly (Point&{label:string;kind:'npc'|'gate'})[];position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
 class GenesisScene extends Phaser.Scene{
  private beacon!:ReturnType<typeof createTrialBeacon>;
  private hero!:ReturnType<typeof createHero>;
@@ -55,13 +56,14 @@ class GenesisScene extends Phaser.Scene{
  private readonly decorationBudget=new AdaptiveDecorations();
  private wasVisible=true;
  private peers=new Map<string,{hero:ReturnType<typeof createHero>;label:Phaser.GameObjects.Text;position:Point;gait:number;blend:number;striking:boolean}>();
- private foes=new Map<string,{sprite:Phaser.GameObjects.Image;hp:Phaser.GameObjects.Rectangle;track:Phaser.GameObjects.Rectangle;label:Phaser.GameObjects.Text}>();
+ private foes=new Map<string,{sprite:Phaser.GameObjects.Image;hp:Phaser.GameObjects.Rectangle;track:Phaser.GameObjects.Rectangle;label:Phaser.GameObjects.Text;ring:Phaser.GameObjects.Ellipse;shadow:Phaser.GameObjects.Ellipse;base:number;gait:number;state:CombatView['mobs'][number]['state'];stateAt:number;hitAt:number;lastHp:number}>();
  private loot=new Map<string,Phaser.GameObjects.Text>();
  private combatEffects:{view:Phaser.GameObjects.Text;until:number}[]=[];
  private lastCombatEvent=0;
  private combatEpoch='';
  private strikes=new Map<string,{at:number;skill:boolean;target:Point;weapon?:WeaponId}>();
  private impacts:{view:Phaser.GameObjects.Ellipse;until:number;start:number}[]=[];
+ private trails:{view:Phaser.GameObjects.Ellipse;from:Point;to:Point;start:number;until:number}[]=[];
  private firstRenderPending=true;
  private reportedMoving=false;
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
@@ -209,39 +211,68 @@ class GenesisScene extends Phaser.Scene{
   }
  }
  private updateCombat(c:CombatView|undefined,delta:number,time:number){
-  const mobs=c?.mobs.filter(m=>m.hp>0)??[],ids=new Set(mobs.map(m=>m.id));
-  for(const [id,v] of this.foes)if(!ids.has(id)){v.sprite.destroy();v.hp.destroy();v.track.destroy();v.label.destroy();this.foes.delete(id);}
+  const camera=this.cameraPosition,selected=this.options.selectedTarget?.();
+  const mobs=c?.mobs.filter(m=>withinCombatView(m,camera,115)&&(m.hp>0||this.foes.has(m.id)))??[],ids=new Set(mobs.map(m=>m.id));
+  for(const [id,v] of this.foes)if(!ids.has(id)){v.sprite.destroy();v.hp.destroy();v.track.destroy();v.label.destroy();v.ring.destroy();v.shadow.destroy();this.foes.delete(id);}
   for(const m of mobs){
    let v=this.foes.get(m.id);
    if(!v){
     const sprite=this.add.image(m.x,m.y,opponentTextureKey(m.kind)).setOrigin(.5,1).setInteractive({useHandCursor:true});
-    sprite.setScale((m.kind==='training_sentinel'?100:68)/Math.max(1,sprite.height));
+    const base=(m.kind==='training_sentinel'?100:68)/Math.max(1,sprite.height);
+    sprite.setScale(base);
     sprite.on('pointerdown',(pointer:Phaser.Input.Pointer)=>{if(pointer.leftButtonDown())this.options.combatAction?.({kind:'attack',target:m.id});});
+    const shadow=this.add.ellipse(m.x,m.y,46,15,0x0a1218,.45);
+    const ring=this.add.ellipse(m.x,m.y,55,23,0xe7bb68,.12).setStrokeStyle(2,0xffd980,.95).setVisible(false);
     const track=this.add.rectangle(m.x,m.y-76,50,5,0x211b1b);
     const hp=this.add.rectangle(m.x-25,m.y-76,50,4,0xc74d42).setOrigin(0,.5);
     const label=this.add.text(m.x,m.y-88,'',{fontSize:'11px',color:'#ffdbba',stroke:'#201717',strokeThickness:3}).setOrigin(.5,1);
-    v={sprite,hp,track,label};this.foes.set(m.id,v);
+    v={sprite,hp,track,label,ring,shadow,base,gait:0,state:m.state,stateAt:time,hitAt:-1000,lastHp:m.hp};this.foes.set(m.id,v);
    }
+   if(v.state!==m.state){v.state=m.state;v.stateAt=time;if(m.hp>0)v.sprite.setInteractive({useHandCursor:true});else v.sprite.disableInteractive();}
+   if(m.hp<v.lastHp)v.hitAt=time;
+   v.lastHp=m.hp;
    const x=smoothMotion(v.sprite.x,m.x,delta,75),y=smoothMotion(v.sprite.y,m.y,delta,75);
+   const travel=Math.hypot(x-v.sprite.x,y-v.sprite.y);
+   v.gait=(v.gait+travel)%14;
    if(Math.abs(m.x-v.sprite.x)>1)v.sprite.setFlipX(m.x<v.sprite.x);
-   v.sprite.setPosition(x,y).setDepth(y).setTint(m.state==='windup'?0xffa76d:0xffffff);
+   const pose=mobPose(m.kind,m.state,v.gait,time-v.stateAt,time-v.hitAt,this.options.settings.reduced);
+   v.sprite.setPosition(x,y).setDepth(y).setScale(v.base*pose.sx,v.base*pose.sy).setRotation(pose.angle).setAlpha(pose.alpha).setVisible(m.hp>0||time-v.stateAt<440);
+   const tint=time-v.hitAt<130?0xff9c86:m.state==='windup'?0xffc58b:0xffffff;
+   if(v.sprite.tintTopLeft!==tint)v.sprite.setTint(tint);
+   v.shadow.setPosition(x,y+2).setDepth(y-2).setAlpha(.45*pose.alpha).setVisible(m.hp>0);
+   v.ring.setPosition(x,y).setDepth(y-1).setVisible(m.hp>0&&selected===m.id);
    const top=y-v.sprite.displayHeight-7;
-   v.track.setPosition(x,top).setDepth(y+1);v.hp.setPosition(x-25,top).setScale(m.hp/m.maxHp,1).setDepth(y+2);
-   v.label.setPosition(x,top-4).setDepth(y+3).setText(m.state==='windup'?'!':m.kind==='training_slime'?'Slime':m.kind==='training_wolf'?'Wolf':'Sentinel');
+   v.track.setPosition(x,top).setDepth(y+1).setVisible(m.hp>0);
+   v.hp.setPosition(x-25,top).setScale(m.hp/m.maxHp,1).setDepth(y+2).setVisible(m.hp>0);
+   const name=m.kind==='training_slime'?'Slime':m.kind==='training_wolf'?'Wolf':'Sentinel';
+   const title=m.state==='windup'?'! '+name:name;
+   v.label.setPosition(x,top-4).setDepth(y+3).setVisible(m.hp>0);
+   if(v.label.text!==title)v.label.setText(title);
   }
-  const drops=c?.drops??[],dropIds=new Set(drops.map(d=>d.id));
+  const drops=c?.drops.filter(d=>withinCombatView(d,camera,85))??[],dropIds=new Set(drops.map(d=>d.id));
   for(const [id,v] of this.loot)if(!dropIds.has(id)){v.destroy();this.loot.delete(id);}
   for(const d of drops)if(!this.loot.has(d.id)){
    const v=this.add.text(d.x,d.y-12,'◆ Ore',{fontSize:'14px',color:'#ffd788',stroke:'#282019',strokeThickness:4}).setOrigin(.5,1).setDepth(d.y+1).setInteractive({useHandCursor:true});
    v.on('pointerdown',(p:Phaser.Input.Pointer)=>{if(p.leftButtonDown())this.options.combatAction?.({kind:'pickup',target:d.id});});this.loot.set(d.id,v);
   }
-  if(!c){for(const e of this.combatEffects)e.view.destroy();this.combatEffects=[];this.strikes.clear();for(const e of this.impacts)e.view.destroy();this.impacts=[];return;}
+  if(!c){for(const e of this.combatEffects)e.view.destroy();this.combatEffects=[];this.strikes.clear();for(const e of this.impacts)e.view.destroy();this.impacts=[];for(const e of this.trails)e.view.destroy();this.trails=[];return;}
   if(c.epoch!==this.combatEpoch){this.combatEpoch=c.epoch;this.lastCombatEvent=0;this.strikes.clear();}
   for(const [id,strike] of this.strikes)if(time-strike.at>=430)this.strikes.delete(id);
   for(const e of c.events){
    if(e.id<=this.lastCombatEvent)continue;this.lastCombatEvent=e.id;
-   if(e.kind==='attack'||e.kind==='skill')this.strikes.set(e.actor,{at:time,skill:e.kind==='skill',target:{x:e.x,y:e.y},weapon:e.weapon});
-   if(!['attack','skill','hit','kill','pickup'].includes(e.kind))continue;
+   if(e.kind==='attack'||e.kind==='skill'){
+    this.strikes.set(e.actor,{at:time,skill:e.kind==='skill',target:{x:e.x,y:e.y},weapon:e.weapon});
+    const ranged=e.weapon==='bow'||e.weapon==='crossbow'||e.weapon==='staff';
+    const origin=e.actor===c.selfId?this.position:this.peers.get(e.actor)?.position;
+    if(origin&&ranged&&!this.options.settings.reduced&&withinCombatView(e,camera,60)){
+     if(this.trails.length>=12)this.trails.shift()?.view.destroy();
+     const from={x:origin.x,y:origin.y-43},to={x:e.x,y:e.y-27};
+     const color=e.weapon==='staff'?0x9bd9ff:0xffe4a6;
+     const trail=this.add.ellipse(from.x,from.y,e.kind==='skill'?35:23,4,color,.9).setRotation(Math.atan2(to.y-from.y,to.x-from.x)).setDepth(Math.max(origin.y,e.y)+6);
+     this.trails.push({view:trail,from,to,start:time,until:time+150});
+    }
+   }
+   if(!['attack','skill','hit','kill','pickup'].includes(e.kind)||!withinCombatView(e,camera,60))continue;
    if(this.combatEffects.length>=24)this.combatEffects.shift()?.view.destroy();
    const view=this.add.text(e.x,e.y-90,e.kind==='pickup'?'+ Ore':e.kind==='kill'?'✦':String(e.amount),{fontSize:e.kind==='skill'?'23px':'16px',fontStyle:'bold',color:e.kind==='hit'?'#ff7979':'#ffd788',stroke:'#1a1411',strokeThickness:4}).setOrigin(.5).setDepth(e.y+5);
    this.combatEffects.push({view,until:time+650});
@@ -249,6 +280,7 @@ class GenesisScene extends Phaser.Scene{
   }
   this.combatEffects=this.combatEffects.filter(e=>{if(time>=e.until){e.view.destroy();return false;}e.view.y-=delta*.045;e.view.alpha=Math.min(1,(e.until-time)/200);return true;});
   this.impacts=this.impacts.filter(e=>{if(time>=e.until){e.view.destroy();return false;}const t=(time-e.start)/350;e.view.setScale(1+2*t).setAlpha(1-t);return true;});
+  this.trails=this.trails.filter(e=>{if(time>=e.until){e.view.destroy();return false;}const t=(time-e.start)/(e.until-e.start);e.view.setPosition(e.from.x+(e.to.x-e.from.x)*t,e.from.y+(e.to.y-e.from.y)*t).setAlpha(1-t*.65);return true;});
   this.hero.setWeapon(c.weapon);this.hero.body.setAlpha(c.hp===0?.45:1);
  }
  private applyStrike(id:string,hero:ReturnType<typeof createHero>,kind:HeroClass,p:Point,time:number){
@@ -257,7 +289,7 @@ class GenesisScene extends Phaser.Scene{
   hero.body.scaleX=stableFacing(hero.body.scaleX,dx,dy);
   const weapon=strike.weapon??classWeapon[kind];hero.setWeapon(weapon);
   hero.rig?.attack(weapon,time-strike.at,strike.skill,false,dy/(Math.hypot(dx,dy)||1),this.options.settings.reduced);
-  hero.setStride(0);
+  hero.setStrike(time-strike.at,strike.skill,dy/(Math.hypot(dx,dy)||1),this.options.settings.reduced);
  }
  private updatePeers(players:WorldPlayer[],delta:number,time:number){
   const camera=this.cameras.main;
@@ -275,7 +307,8 @@ class GenesisScene extends Phaser.Scene{
    const dx=p.x-v.position.x,dy=p.y-v.position.y,travel=Math.hypot(dx,dy);
    const actualSpeed=delta>0?travel*1000/delta:0;
    v.hero.root.setPosition(p.x,p.y).setDepth(p.y);
-   v.label.setPosition(p.x,p.y-114).setDepth(p.y+2);
+   v.label.setPosition(p.x,p.y-114-peerLabelLane(this.position,p,visible)).setDepth(p.y+2);
+   v.hero.root.setAlpha(this.options.combatEnabled&&Math.hypot(p.x-this.position.x,p.y-this.position.y)<30?.72:1);
    const moving=travel>.01&&travel<60;
    if(travel>=60)v.hero.rig?.resetContacts();
    if(moving)v.hero.body.scaleX=stableFacing(v.hero.body.scaleX,dx/travel,dy/travel);
@@ -307,7 +340,8 @@ class GenesisScene extends Phaser.Scene{
   const next=nextState.position;
   const dx=next.x-this.position.x,dy=next.y-this.position.y,moving=Math.abs(dx)+Math.abs(dy)>.001;
   this.position=next;if(moving)this.hero.root.setPosition(next.x,next.y).setDepth(next.y);
-  const target=cameraFor(next),camera=this.cameraPosition;
+  const focus=shared?.combat?.mobs.find(m=>m.hp>0&&m.id===this.options.selectedTarget?.());
+  const target=this.options.combatEnabled?combatCamera(next,focus):cameraFor(next),camera=this.cameraPosition;
   if(this.options.settings.reduced){
    camera.x=target.x;camera.y=target.y;
   }else{
@@ -381,7 +415,7 @@ class GenesisScene extends Phaser.Scene{
   if(previousAtmosphere!==this.appliedAtmosphere||visibilityChanged||moving!==this.reportedMoving||((visible||moving)&&time-this.lastReport>=160)){
    this.reportedMoving=moving;
    this.lastReport=time;const camera=this.cameras.main;
-   this.options.onFrame({...(this.options.combatEnabled?{combatTargets:[...this.foes].map(([id,v])=>({id,x:v.sprite.x-camera.scrollX,y:v.sprite.y-v.sprite.displayHeight*.5-camera.scrollY})),combatStrikes:this.strikes.size,combatSkillEffects:this.impacts.length}:{}),peersRendered:this.peers.size,x:Math.round(next.x*10)/10,y:Math.round(next.y*10)/10,cameraX:Math.round(camera.scrollX),cameraY:Math.round(camera.scrollY),fps:measuredFps,moving,particles:this.motes.length,renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas',rain:this.rain,lighting:this.appliedAtmosphere.light,weather:this.appliedAtmosphere.weather});
+   this.options.onFrame({...(this.options.combatEnabled?{combatTargets:[...this.foes].filter(([,v])=>v.lastHp>0).map(([id,v])=>({id,x:v.sprite.x-camera.scrollX,y:v.sprite.y-v.sprite.displayHeight*.5-camera.scrollY})),combatStrikes:this.strikes.size,combatSkillEffects:this.impacts.length}:{}),peersRendered:this.peers.size,x:Math.round(next.x*10)/10,y:Math.round(next.y*10)/10,cameraX:Math.round(camera.scrollX),cameraY:Math.round(camera.scrollY),fps:measuredFps,moving,particles:this.motes.length,renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas',rain:this.rain,lighting:this.appliedAtmosphere.light,weather:this.appliedAtmosphere.weather});
   }
  }
 }
