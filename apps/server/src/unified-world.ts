@@ -25,10 +25,10 @@ export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(re
   const data=JSON.stringify(packWorldSnapshot(snapshot));
   const accepted=(req.headers['accept-encoding']||'').split(',').some(part=>{const [name,...params]=part.trim().toLowerCase().split(';');return name==='gzip'&&!params.some(p=>/^\s*q\s*=\s*0(?:\.0*)?\s*$/.test(p));});
   reply.header('Vary','Origin, Accept-Encoding').type('application/json; charset=utf-8');
-  if(!accepted||data.length<1024||compressing>=4)return reply.send(data);
+  if(!accepted||data.length<1024||compressing>=4)return reply.send(Buffer.from(data));
   compressing++;
   try{const bytes=await compress(data,{level:1});return reply.header('Content-Encoding','gzip').send(bytes);}
-  catch{return reply.send(data);}finally{compressing--;}
+  catch{return reply.send(Buffer.from(data));}finally{compressing--;}
  }
  const timer=setInterval(()=>engine.advance(clock()),TICK_MS);timer.unref();
  api.addHook('preClose',async()=>{clearInterval(timer);engine.clear();});
