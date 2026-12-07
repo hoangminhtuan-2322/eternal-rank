@@ -13,6 +13,7 @@ import {installMarketplace} from './marketplace.ts';
 import {installLeaderboard} from './leaderboard.ts';
 import {installAdmin,adminLock} from './admin.ts';
 import {installSeason} from './season.ts';
+import {installUnifiedWorld} from './unified-world.ts';
 import {installAccountSync} from './account-sync.ts';
 import { hashPassword,verifyPassword,randomToken,tokenHash,isToken,username,passwordOk,characterName } from './crypto.ts';
 class Rejected extends Error{}
@@ -50,6 +51,7 @@ export function installAccounts(app:FastifyInstance,db:Db|undefined,origin:strin
    return err(reply,503,'DATABASE_UNAVAILABLE');
   });
   installAccountSync(api,auth,sessionHash,syncActors);
+  installUnifiedWorld(api,db,auth,sessionHash);
   installTraining(api,db,auth);
   installActiveTraining(api,db,auth);
   installSpatialTraining(api,db,auth);
