@@ -15,7 +15,7 @@ export function parseWorldInput(value:unknown):WorldInput|undefined{
  return {seq:v.seq,mask:v.mask,run:v.run};
 }
 type Identity={owner:string;id:string;name:string;kind:HeroClass;loadout?:WorldLoadout};
-type Entry={identity:Identity;session:string;client:string;lease:string;position:Point;velocity:Point;input:WorldInput;seen:number;inputAt:number;verified:number;present:boolean;baseline?:WorldSnapshot};
+type Entry={identity:Identity;session:string;client:string;lease:string;position:Point;velocity:Point;input:WorldInput;seen:number;inputAt:number;verified:number;present:boolean;baseline?:WorldSnapshot;combatBaseline?:CombatView};
 type Result<T>={ok:true;value:T}|{ok:false;error:'WORLD_FULL'|'WORLD_IN_USE'|'WORLD_EXPIRED'|'STALE_INPUT'};
 export class WorldEngine{
  private readonly actors=new Map<string,Entry>();
@@ -84,6 +84,7 @@ export class WorldEngine{
  baseline(lease:string,session:string,now:number):WorldSnapshot|undefined{
   const b=this.binding(lease,session,now);return b?this.actors.get(b.owner)?.baseline:undefined;
  }
+ combatBaseline(lease:string,session:string,now:number):CombatView|undefined{const b=this.binding(lease,session,now);return b?this.actors.get(b.owner)?.combatBaseline:undefined;}
  exchange(lease:string,session:string,input:WorldInput,now:number,action?:OpenAction):Result<WorldSnapshot>{
   const binding=this.binding(lease,session,now);
   if(!binding)return {ok:false,error:'WORLD_EXPIRED'};
@@ -91,7 +92,7 @@ export class WorldEngine{
   if(!parseWorldInput(input)||input.seq<=e.input.seq||input.seq-e.input.seq>64)return {ok:false,error:'STALE_INPUT'};
   e.input={...input};e.inputAt=now;e.seen=now;
   if(action&&this.combat&&parseOpenAction(action))this.combat.act({...e.position,id:e.identity.id,kind:e.identity.kind},action,now,new Set([...this.actors.values()].filter(e=>this.live(e,now)).map(e=>e.identity.id)));
-  const value=this.snapshot(e,now);e.baseline=value;return {ok:true,value};
+  const value=this.snapshot(e,now);e.baseline=value;e.combatBaseline=this.combat?.view({...e.position,id:e.identity.id,kind:e.identity.kind,loadout:e.identity.loadout},now);return {ok:true,value};
  }
  leave(lease:string,session:string,now:number){
   const binding=this.binding(lease,session,now);if(!binding)return false;
