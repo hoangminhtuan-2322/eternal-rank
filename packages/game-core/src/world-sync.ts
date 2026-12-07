@@ -126,6 +126,7 @@ export class WorldEngine{
   }else{
    const next=transitionTrial(e.trial,ore,input.verb);if(next.error)return {ok:false,error:next.error};e.trial=next.state;
   }
+  this.stop(e);e.verified=now;
   return {ok:true,value:{landmark:input.landmark,window:landmarks.find(l=>l.id===input.landmark)!.window,quest:trialQuest(e.trial,ore),region:e.region}};
  }
  leave(lease:string,session:string,now:number){
