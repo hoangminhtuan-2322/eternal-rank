@@ -31,7 +31,7 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
   window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',clear);document.addEventListener('visibilitychange',hidden);
   return()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',clear);document.removeEventListener('visibilitychange',hidden);clear();};
  },[]);
- useEffect(()=>{if(blocked)clear();else stage.current?.focus({preventScroll:true});},[blocked]);
+ useEffect(()=>{if(blocked){clear();return;}const id=requestAnimationFrame(()=>stage.current?.focus({preventScroll:true}));return()=>cancelAnimationFrame(id);},[blocked]);
  useEffect(()=>{
   const parent=host.current;if(!parent)return;
   clear();readyRef.current=false;setStatus('loading');
