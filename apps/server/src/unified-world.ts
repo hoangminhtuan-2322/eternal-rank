@@ -9,6 +9,7 @@ import {WorldEngine,parseWorldInput,TICK_MS,type WorldSnapshot} from '../../../p
 import {encodeCombat} from '../../../packages/game-core/src/combat-delta.ts';
 import {encodeWorldPacket} from '../../../packages/game-core/src/world-delta.ts';
 import {parseOpenAction,type CombatView} from '../../../packages/game-core/src/open-world-combat.ts';
+import {parseInteraction} from '../../../packages/game-core/src/world-interaction.ts';
 import {readWorldCharacter} from './world-loadout.ts';
 import type {HeroClass} from '../../../packages/game-core/src/exploration.ts';
 const clock=()=>performance.now();
@@ -36,6 +37,7 @@ export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(re
   try{const bytes=await compress(data,{level:1});return reply.header('Content-Encoding','gzip').send(bytes);}
   catch{return reply.send(Buffer.from(data));}finally{compressing--;}
  }
+ const interactiveEnabled=combatEnabled&&process.env.ER_INTERACTIVE_WORLD==='1';
  const timer=setInterval(()=>engine.advance(clock()),TICK_MS);timer.unref();
  api.addHook('onResponse',async(req,reply)=>{
   if(req.method==='POST'&&reply.statusCode>=200&&reply.statusCode<300&&req.routeOptions.url==='/api/logout'){const session=sessionHash(req);if(session)engine.revokeSession(session);}
@@ -86,6 +88,19 @@ export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(re
    // Do not occupy the database admission slot while waiting for compression.
    return exchange();
   }finally{verifying--;}
+ });
+ if(interactiveEnabled)api.post('/world/interact',async(req,reply)=>{
+  const session=sessionHash(req),b=body(req);
+  if(!session)return fail(reply,401,'UNAUTHORIZED');
+  if(!exact(b,['lease','landmark','verb'])||!uuid(b.lease))return fail(reply,400,'INVALID_INPUT');
+  const input=parseInteraction({landmark:b.landmark,verb:b.verb});if(!input)return fail(reply,400,'INVALID_INPUT');
+  const lease=b.lease;if(admission('world',600)||limit('interact:'+session,2))return fail(reply,429,'TRY_LATER');
+  if(!engine.binding(lease,session,clock()))return fail(reply,404,'WORLD_EXPIRED');
+  // Unlike movement, NPC interactions require fresh authentication. No durable grants.
+  return verify(req,reply,async owner=>{
+   const result=engine.interact(lease,session,owner,input,clock());
+   return result.ok?result.value:fail(reply,result.error==='WORLD_EXPIRED'?404:409,result.error);
+  });
  });
  api.post('/world/leave',async(req,reply)=>{
   const session=sessionHash(req),b=body(req);
