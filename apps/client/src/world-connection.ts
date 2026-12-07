@@ -1,7 +1,7 @@
 import {maskFromDirections,type WorldSnapshot,type WorldPlayer,type WorldJoin} from '../../../packages/game-core/src/world-sync.ts';
 import {decodeWorldPacket} from '../../../packages/game-core/src/world-delta.ts';
 import type {CombatView,OpenAction} from '../../../packages/game-core/src/open-world-combat.ts';
-import {isEnemy} from '../../../packages/game-core/src/combat.ts';
+import {validCombat,decodeCombat} from '../../../packages/game-core/src/combat-delta.ts';
 import {LocalPrediction} from './world-prediction.ts';
 import {canStand,type Direction,type Point} from '../../../packages/game-core/src/exploration.ts';
 export type WorldConnection='connecting'|'online'|'reconnecting'|'in-use'|'unauthorized';
@@ -33,13 +33,6 @@ export class WorldBuffer{
   };
   return {self:blend(c.self,p?.self),peers:now-this.arrived>1200?[]:c.peers.map(v=>blend(v,p?.peers.find(o=>o.id===v.id)))};
  }
-}
-function validCombat(v:unknown):v is CombatView{
- if(!v||typeof v!=='object')return false;
- const c=v as CombatView;
- if(typeof c.epoch!=='string'||!c.epoch||c.epoch.length>64||typeof c.selfId!=='string'||!c.selfId||c.selfId.length>64)return false;
- if(![c.hp,c.maxHp,c.mana,c.maxMana,c.attackMs,c.skillMs,c.deadMs,c.ore].every(n=>Number.isSafeInteger(n)&&n>=0)||c.maxHp<1||c.maxMana<1||c.hp>c.maxHp||c.mana>c.maxMana||c.ore>10000||typeof c.result!=='string'||c.result.length>64)return false;
- return Array.isArray(c.mobs)&&c.mobs.length<=5&&c.mobs.every(m=>m&&typeof m.id==='string'&&isEnemy(m.kind)&&canStand(m)&&Number.isInteger(m.hp)&&Number.isInteger(m.maxHp)&&m.hp>=0&&m.maxHp>0&&m.hp<=m.maxHp&&['idle','chase','windup','dead'].includes(m.state))&&Array.isArray(c.drops)&&c.drops.length<=40&&c.drops.every(d=>d&&typeof d.id==='string'&&d.item==='ore'&&d.quantity===1&&canStand(d))&&Array.isArray(c.events)&&c.events.length<=16&&c.events.every(e=>e&&Number.isSafeInteger(e.id)&&['attack','skill','hit','kill','pickup','respawn'].includes(e.kind)&&typeof e.actor==='string'&&typeof e.target==='string'&&Number.isSafeInteger(e.amount)&&e.amount>=0&&canStand(e));
 }
 export function connectWorld(options:{expectCombat?:boolean;combat?:(v:CombatView|undefined)=>void;input:()=>ReadonlySet<Direction>;running:()=>boolean;status:(s:WorldConnection)=>void;clearInput:()=>void;snapshot:(s:WorldSnapshot)=>void}){
  const buffer=new WorldBuffer(),prediction=new LocalPrediction(),client=crypto.randomUUID();
@@ -77,8 +70,9 @@ export function connectWorld(options:{expectCombat?:boolean;combat?:(v:CombatVie
     const envelope=r.value&&!Array.isArray(r.value)&&typeof r.value==='object'&&Object.hasOwn(r.value,'world');
     const snapshot=decodeWorldPacket(envelope?r.value.world:r.value,base?buffer.latest():undefined);
     if(!snapshot||snapshot.ack!==seq){base=0;throw Error('INVALID_WIRE');}
-    if(envelope&&(!validCombat(r.value.combat)||r.value.combat.selfId!==snapshot.self.id)){base=0;throw Error('COMBAT_IDENTITY');}
-    receiveCombat(envelope?r.value.combat:undefined);
+    const decoded=envelope?decodeCombat(r.value.combat,base?combat:undefined,base,seq):undefined;
+    if(envelope&&(!decoded||decoded.selfId!==snapshot.self.id)){base=0;throw Error('COMBAT_IDENTITY');}
+    receiveCombat(decoded);
     const now=performance.now();buffer.push(snapshot,now);prediction.confirm(snapshot.self,now,!connected||combat?.hp===0);base=snapshot.ack;options.snapshot(snapshot);
    }
    failures=0;if(available())report('online');else{options.clearInput();report('reconnecting');}
