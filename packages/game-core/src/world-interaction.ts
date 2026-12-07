@@ -17,13 +17,18 @@ export function nearestLandmark(p:Point,radius=INTERACTION_RADIUS):Landmark|unde
 export type InteractionVerb='open'|'accept'|'turn-in';
 export type InteractionInput={landmark:string;verb:InteractionVerb};
 export type TrialQuest={state:'available'|'active'|'ready'|'completed';amount:number;target:1};
+export function validTrialQuest(value:unknown):value is TrialQuest{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const q=value as TrialQuest;
+ return Object.keys(q).length===3&&['available','active','ready','completed'].includes(q.state)&&q.target===1&&q.amount===(q.state==='ready'||q.state==='completed'?1:0);
+}
 export type TrialState={baseline:number;completed:boolean};
 export type InteractionView={landmark:string;window:WorldWindow;quest:TrialQuest};
 export type InteractionError='UNKNOWN_LANDMARK'|'OUT_OF_RANGE'|'DEFEATED'|'BLOCKED_PATH'|'QUEST_NOT_READY'|'QUEST_ALREADY_STARTED'|'INVALID_INTERACTION';
 export function parseInteraction(v:unknown):InteractionInput|undefined{
  if(!v||typeof v!=='object'||Array.isArray(v))return;
  const b=v as Record<string,unknown>;
- if(Object.keys(b).length!==2||typeof b.landmark!=='string'||!landmarks.some(l=>l.id===b.landmark)||!['open','accept','turn-in'].includes(String(b.verb))||typeof b.verb!=='string')return;
+ if(Object.keys(b).length!==2||typeof b.landmark!=='string'||!landmarks.some(l=>l.id===b.landmark)||typeof b.verb!=='string'||!['open','accept','turn-in'].includes(b.verb))return;
  if(b.verb!=='open'&&b.landmark!=='warden')return;
  return {landmark:b.landmark,verb:b.verb as InteractionVerb};
 }
