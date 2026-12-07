@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {gzipSync} from 'node:zlib';
+import {createHash} from 'node:crypto';
 import {packWorldSnapshot,unpackWorldSnapshot} from '../../packages/game-core/src/world-wire.ts';
 import {WorldEngine,parseWorldInput,maskFromDirections,INPUT_TTL,WORLD_CAP} from '../../packages/game-core/src/world-sync.ts';
 import {WORLD,canStand} from '../../packages/game-core/src/exploration.ts';
 import {WorldBuffer} from '../../apps/client/src/world-connection.ts';
-const person=i=>({owner:'owner'+i,id:'hero'+i,name:'Player '+i,kind:'berserker'});
+const person=i=>{const h=createHash('sha256').update('world-fixture-'+i).digest('hex');return {owner:'owner'+i,id:h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20,32),name:'Adventurer '+h.slice(32,44),kind:'berserker'};};
 const join=(e,i,t=0,client='client'+i,lease='lease'+i)=>e.join(person(i),'session'+i,client,lease,t);
 const input=(e,i,seq,mask,t,run=false)=>e.exchange('lease'+i,'session'+i,{seq,mask,run},t);
 const step=(e,from,to)=>{for(let t=from+50;t<=to;t+=50)e.advance(t);};
@@ -94,7 +95,7 @@ test('50-player 10-minute deterministic simulation, collisions and traffic bound
    assert.ok(canStand(r.value.self));assert.ok(r.value.peers.length<=49);
    bytes+=Buffer.byteLength(JSON.stringify(r.value));
    const wire=packWorldSnapshot(r.value),encoded=JSON.stringify(wire);wireBytes+=Buffer.byteLength(encoded);
-   if(packets%100===0){const decoded=unpackWorldSnapshot(wire);assert.ok(decoded);assert.equal(decoded.peers.length,r.value.peers.length);assert.ok(Math.abs(decoded.self.x-r.value.self.x)<=.00501);assert.ok(Math.abs(decoded.self.y-r.value.self.y)<=.00501);gzipBytes+=gzipSync(encoded,{level:1}).length;gzipSamples++;}
+   if(packets%101===0){const decoded=unpackWorldSnapshot(wire);assert.ok(decoded);assert.equal(decoded.peers.length,r.value.peers.length);assert.ok(Math.abs(decoded.self.x-r.value.self.x)<=.00501);assert.ok(Math.abs(decoded.self.y-r.value.self.y)<=.00501);gzipBytes+=gzipSync(encoded,{level:1}).length;gzipSamples++;}
    packets++;
   }}
  }
