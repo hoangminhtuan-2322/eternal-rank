@@ -3,8 +3,9 @@ import {stableFacing} from './foot-placement.ts';
 import {PacedGame} from './paced-game.ts';
 import {WORLD,VIEW,obstacles,move,stepWalk,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
-import {heroTextureKey,preloadSceneArtwork} from './scene-materials.ts';
+import {heroTextureKey,preloadSceneArtwork,heroArtwork,classWeapon,weaponArtwork,weaponTextureKey} from './scene-materials.ts';
 import {preloadDirectionalAtlas,createDirectionalView,explorationActions,paintedDirectionalEnabled} from './directional-view.ts';
+import type {WorldPlayer} from '../../../packages/game-core/src/world-sync.ts';
 import {smoothMotion} from './visual-motion.ts';
 import {lightingProfile} from './environment-light.ts';
 import {weatherClock,weatherProfile,rainDrop,rainFrame,fogBand} from './environment-weather.ts';
@@ -17,7 +18,7 @@ import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {createTrialBeacon} from './trial-beacon.ts';
 export type Telemetry={x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
-export type WorldOptions={usePainted?:boolean;landmarks?:readonly (Point&{label:string;kind:'npc'|'gate'})[];position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
+export type WorldOptions={sharedWorld?:()=>{self:Point;peers:WorldPlayer[]}|undefined;usePainted?:boolean;landmarks?:readonly (Point&{label:string;kind:'npc'|'gate'})[];position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
 class GenesisScene extends Phaser.Scene{
  private beacon!:ReturnType<typeof createTrialBeacon>;
  private hero!:ReturnType<typeof createHero>;
@@ -51,10 +52,11 @@ class GenesisScene extends Phaser.Scene{
  private readonly fpsSample=new VisibleFps();
  private readonly decorationBudget=new AdaptiveDecorations();
  private wasVisible=true;
+ private peers=new Map<string,{hero:ReturnType<typeof createHero>;label:Phaser.GameObjects.Text;position:Point;gait:number;blend:number}>();
  private firstRenderPending=true;
  private reportedMoving=false;
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
- preload(){preloadSceneArtwork(this,this.options.kind);if(!this.options.usePainted)preloadDirectionalAtlas(this,this.options.kind,explorationActions,this.options.settings.reduced);}
+ preload(){preloadSceneArtwork(this,this.options.kind);if(this.options.sharedWorld)for(const kind of ['berserker','ranger','elementalist'] as const){if(kind===this.options.kind)continue;this.load.image(heroTextureKey(kind),heroArtwork[kind]);const w=classWeapon[kind];this.load.image(weaponTextureKey(w),weaponArtwork[w]);}if(!this.options.usePainted)preloadDirectionalAtlas(this,this.options.kind,explorationActions,this.options.settings.reduced);}
  create(){
   drawTerrain(this);
   this.beacon=createTrialBeacon(this,this.options.settings);
@@ -193,6 +195,35 @@ class GenesisScene extends Phaser.Scene{
    if(inView(light.x,light.y,sx,sy,width,height,160))light.setAlpha(reflectionPulse(this.reflectionBase,i,this.atmosphereTime));
   }
  }
+ private updatePeers(players:WorldPlayer[],delta:number,time:number){
+  const camera=this.cameras.main;
+  // Only instantiate rigs near the visible view. The server already filters by interest radius.
+  const visible=players.filter(p=>p.x>=camera.scrollX-100&&p.x<=camera.scrollX+VIEW.width+100&&p.y>=camera.scrollY-100&&p.y<=camera.scrollY+VIEW.height+100);
+  const ids=new Set(visible.map(p=>p.id));
+  for(const [id,view] of this.peers)if(!ids.has(id)){view.hero.root.destroy(true);view.label.destroy();this.peers.delete(id);}
+  for(const p of visible){
+   let v=this.peers.get(p.id);
+   if(!v){
+    const hero=createHero(this,p.kind);
+    const label=this.add.text(p.x,p.y-114,p.name,{fontSize:'12px',color:'#d8f1ff',stroke:'#10212a',strokeThickness:3}).setOrigin(.5,1);
+    v={hero,label,position:{x:p.x,y:p.y},gait:0,blend:0};this.peers.set(p.id,v);
+   }
+   const dx=p.x-v.position.x,dy=p.y-v.position.y,travel=Math.hypot(dx,dy);
+   const actualSpeed=delta>0?travel*1000/delta:0;
+   v.hero.root.setPosition(p.x,p.y).setDepth(p.y);
+   v.label.setPosition(p.x,p.y-114).setDepth(p.y+2);
+   const moving=travel>.01&&travel<60;
+   if(travel>=60)v.hero.rig?.resetContacts();
+   if(moving)v.hero.body.scaleX=stableFacing(v.hero.body.scaleX,dx/travel,dy/travel);
+   v.gait=(v.gait+(moving?travel:0))%GAIT_LENGTH;
+   v.blend=smoothMotion(v.blend,moving?Math.min(1,actualSpeed/WORLD.speed):0,delta,65);
+   const heading=moving?{x:dx/travel,y:dy/travel}:Math.hypot(p.vx,p.vy)>1?{x:p.vx/Math.hypot(p.vx,p.vy),y:p.vy/Math.hypot(p.vx,p.vy)}:{x:0,y:1};
+   const effort=Phaser.Math.Clamp((actualSpeed-WORLD.speed)/(WORLD.runSpeed-WORLD.speed),0,1);
+   v.hero.rig?.walk(v.gait,this.options.settings.reduced?0:v.blend,effort,heading.x*v.hero.body.scaleX,heading.y,1,{root:p,dt:delta,enabled:!this.options.settings.reduced});
+   v.hero.setStride(walkPose(p.kind,v.gait,v.blend,time,this.options.settings.reduced).stride);
+   v.position={x:p.x,y:p.y};
+  }
+ }
  update(time:number,rawDelta:number){
   const delta=boundedFrameDelta(rawDelta,100);
   const input=this.options.input(),reset=this.options.motionReset?.()??0;
@@ -202,7 +233,8 @@ class GenesisScene extends Phaser.Scene{
    this.resetVersion=reset;
    this.velocity={x:0,y:0};
   }
-  const nextState=this.options.settings.reduced
+  const shared=this.options.sharedWorld?.();
+  const nextState=this.options.sharedWorld?{position:shared?.self??this.position,velocity:{x:0,y:0}}:this.options.settings.reduced
    ?{position:input.size?move(this.position,input,delta,running):this.position,velocity:{x:0,y:0}}
    :stepWalk({position:this.position,velocity:this.velocity},input,delta,running);
   this.velocity=nextState.velocity;
@@ -217,6 +249,7 @@ class GenesisScene extends Phaser.Scene{
    camera.y=Math.abs(target.y-camera.y)<.025?target.y:smoothMotion(camera.y,target.y,delta,45);
   }
   this.cameras.main.setScroll(camera.x,camera.y);
+  if(this.options.sharedWorld)this.updatePeers(shared?.peers??[],delta,time);
   this.lantern?.setPosition(next.x,next.y+1);
   const visible=this.options.decorationsVisible?.()!==false;
   // Avoid software/GPU rendering of the offscreen Sanctuary. Keep simulation and mobile input alive.
