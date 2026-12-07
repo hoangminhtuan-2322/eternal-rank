@@ -60,10 +60,10 @@ function MapCanvas({battle,move,t}:{battle:Battle;move:(p:Point)=>void;t:T}){
  const s=battle.state;
  return <div className="spatialCanvas" ref={host} data-testid="spatial-canvas" data-ready={status} data-x={s.player.x} data-y={s.player.y} data-enemy-x={s.foe.x} data-enemy-y={s.foe.y} data-shots={s.shots.length} data-seq={s.seq} data-event={s.events.at(-1)?.kind||'none'}>{status!=='ready'&&<div className="worldOverlay">{status==='loading'?t.loading:t.unavailable}</div>}</div>;
 }
-function Arena({locale,earned=false,onReward,refresh=0,onExit}:{locale:Locale;earned?:boolean;onReward?:()=>void;refresh?:number;onExit?:()=>void}){
+function Arena({locale,earned=false,onReward,refresh=0,onExit,initialMode='hunt'}:{locale:Locale;earned?:boolean;onReward?:()=>void;refresh?:number;onExit?:()=>void;initialMode?:'hunt'|'dungeon'|'tower'}){
  const base=apiBase+(earned?'/progression/battle':'/spatial-training');const notified=useRef<string|null>(null);
  const t=labels[locale], [weapon,setWeapon]=useState<WeaponId>('staff'),[enemy,setEnemy]=useState<EnemyId>('training_slime'),[battle,setBattle]=useState<Battle|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[elapsed,setElapsed]=useState(0);
- const [mode,setMode]=useState<'hunt'|'dungeon'|'tower'>('hunt'),[boss,setBoss]=useState<BossId>('moss_king'),[clears,setClears]=useState<{id:BossId;clears:number;unlocked:boolean}[]>([]);
+ const [mode,setMode]=useState<'hunt'|'dungeon'|'tower'>(initialMode),[boss,setBoss]=useState<BossId>('moss_king'),[clears,setClears]=useState<{id:BossId;clears:number;unlocked:boolean}[]>([]);
  const [tower,setTower]=useState<{highest:number;totalMs:number;cap:number;next:({floor:number;level:number;unlocked:boolean}|null)}|null>(null);
  async function loadTower(){try{const r=await fetch(apiBase+'/progression/tower',{credentials:'include',signal:AbortSignal.timeout(8000)});if(r.ok){const v=await r.json();if(alive.current)setTower(v);}}catch{}}
  async function loadDungeons(){try{const r=await fetch(apiBase+'/progression/dungeons',{credentials:'include',signal:AbortSignal.timeout(8000)});if(r.ok){const v=await r.json();if(alive.current)setClears(v.bosses);}}catch{}}
@@ -168,4 +168,4 @@ export function SpatialPanel({locale}:{locale:Locale}){const t=labels[locale],[o
 export function RewardArena({locale,onReward,refresh=0}:{locale:Locale;onReward:()=>void;refresh?:number}){const [open,setOpen]=useState(false),vi=locale==='vi',title=vi?'Săn quái nhận thưởng':'Rewarded hunt';return <section className="combatPanel" aria-label={title}><header><div><span className="eyebrow">04 / REWARDED HUNT</span><h2>{title}</h2></div><button aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?(vi?'Đóng săn quái':'Close hunt'):(vi?'Mở săn quái':'Open hunt')}</button></header>{open&&<Arena locale={locale} earned onReward={onReward} refresh={refresh}/>}</section>;}
 
 // Zone transition uses the existing authoritative progression session; never runs a second exploration canvas.
-export function WorldBattle({locale,refresh,onReward,onExit}:{locale:Locale;refresh:number;onReward:()=>void;onExit:()=>void}){return <section className="ugwBattle" aria-label={locale==='vi'?'Vùng chiến đấu':'Combat zone'}><Arena locale={locale} earned refresh={refresh} onReward={onReward} onExit={onExit}/></section>;}
+export function WorldBattle({locale,refresh,onReward,onExit,initialMode='hunt'}:{locale:Locale;refresh:number;onReward:()=>void;onExit:()=>void;initialMode?:'hunt'|'dungeon'|'tower'}){return <section className="ugwBattle" aria-label={locale==='vi'?'Vùng chiến đấu':'Combat zone'}><Arena locale={locale} earned refresh={refresh} onReward={onReward} onExit={onExit} initialMode={initialMode}/></section>;}
