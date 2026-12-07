@@ -2,6 +2,8 @@ import {useEffect,useRef,useState,type PointerEvent} from 'react';
 import {WORLD,VIEW,keyDirection,type Direction,type Point,type HeroClass,type GraphicsSettings} from '../../../packages/game-core/src/exploration.ts';
 import type {Locale} from '../../../packages/shared/src/config.ts';
 import type {Telemetry} from './genesis.ts';
+import {connectWorld,type WorldConnection} from './world-connection.ts';
+import type {WorldSnapshot} from '../../../packages/game-core/src/world-sync.ts';
 import {InputFacing} from './input-facing.ts';
 import {landmarks,nearestLandmark,type WorldWindow} from './world-landmarks.ts';
 export type PositionRef={current:Point};
@@ -11,15 +13,18 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
  const t=labels[locale],host=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null);
  const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading'),[generation,setGeneration]=useState(0);
  const [frame,setFrame]=useState<Telemetry|null>(null);
+ const networkEnabled=import.meta.env.VITE_ER_UNIFIED_WORLD==='1';
+ const [connection,setConnection]=useState<WorldConnection>('connecting'),[snapshot,setSnapshot]=useState<WorldSnapshot|null>(null);
+ const connectionRef=useRef<WorldConnection>('connecting'),transport=useRef<ReturnType<typeof connectWorld>|null>(null),authoritative=useRef<WorldSnapshot|null>(null);
  const input=useRef(new Set<Direction>()),keys=useRef(new Map<string,Direction>()),pointers=useRef(new Map<number,Direction>()),shifts=useRef(new Set<string>());
  const facing=useRef(new InputFacing()),reset=useRef(0),locked=useRef(blocked),callback=useRef(onInteract),readyRef=useRef(false);
  locked.current=blocked;callback.current=onInteract;
  function sync(pressed=false){const next=new Set([...keys.current.values(),...pointers.current.values()]);input.current=next;facing.current.change(next,pressed);}
  function clear(){keys.current.clear();pointers.current.clear();shifts.current.clear();sync();facing.current.reset();reset.current++;}
- function interact(){if(locked.current||!readyRef.current)return;const target=nearestLandmark(position.current);if(target){clear();callback.current(target.window);}}
+ function interact(){if(locked.current||!readyRef.current||(networkEnabled&&connectionRef.current!=='online'))return;const target=nearestLandmark(networkEnabled?(authoritative.current?.self??position.current):position.current);if(target){clear();callback.current(target.window);}}
  useEffect(()=>{
   const down=(e:KeyboardEvent)=>{
-   if(locked.current||!readyRef.current||document.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented)return;
+   if(locked.current||!readyRef.current||(networkEnabled&&connectionRef.current!=='online')||document.hidden||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented)return;
    if(e.target instanceof Element&&e.target.closest('input,textarea,select,button,[contenteditable=true],dialog'))return;
    if(e.key.toLowerCase()==='e'){e.preventDefault();if(!e.repeat)interact();return;}
    if(e.key==='Shift'){shifts.current.add(e.code);return;}
@@ -31,6 +36,10 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
   window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',clear);document.addEventListener('visibilitychange',hidden);
   return()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',clear);document.removeEventListener('visibilitychange',hidden);clear();};
  },[]);
+ useEffect(()=>{if(!networkEnabled)return;
+  const client=connectWorld({input:()=>locked.current||!readyRef.current?new Set<Direction>():input.current,running:()=>!locked.current&&readyRef.current&&shifts.current.size>0,clearInput:clear,status:value=>{connectionRef.current=value;setConnection(value);},snapshot:value=>{authoritative.current=value;setSnapshot(value);}});
+  transport.current=client;return()=>{transport.current=null;client.dispose();};
+ },[networkEnabled]);
  useEffect(()=>{if(blocked){clear();return;}const id=requestAnimationFrame(()=>stage.current?.focus({preventScroll:true}));return()=>cancelAnimationFrame(id);},[blocked]);
  useEffect(()=>{
   const parent=host.current;if(!parent)return;
@@ -40,21 +49,22 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
   const timeout=window.setTimeout(()=>{if(!disposed&&!readyRef.current)setStatus('failed');},15000);
   import('./genesis.ts').then(({mountGenesis})=>{
    if(disposed)return;
-   game=mountGenesis(mount,{position:{...position.current},kind,settings,usePainted:true,landmarks:landmarks.map(p=>({...p,label:p[locale]})),input:()=>locked.current?new Set<Direction>():input.current,facing:(dx,dy)=>facing.current.sample(dx,dy),motionReset:()=>reset.current,running:()=>!locked.current&&shifts.current.size>0,decorationsVisible:()=>!document.hidden,onReady:()=>{if(!disposed){readyRef.current=true;clearTimeout(timeout);setStatus('ready');if(!locked.current)stage.current?.focus({preventScroll:true});}},onFrame:value=>{if(!disposed){position.current={x:value.x,y:value.y};setFrame(value);}}});
+   game=mountGenesis(mount,{position:{...position.current},kind,settings,usePainted:true,sharedWorld:networkEnabled?()=>transport.current?.buffer.sample(performance.now()):undefined,landmarks:landmarks.map(p=>({...p,label:p[locale]})),input:()=>locked.current?new Set<Direction>():input.current,facing:(dx,dy)=>facing.current.sample(dx,dy),motionReset:()=>reset.current,running:()=>!locked.current&&shifts.current.size>0,decorationsVisible:()=>!document.hidden,onReady:()=>{if(!disposed){readyRef.current=true;clearTimeout(timeout);setStatus('ready');if(!locked.current)stage.current?.focus({preventScroll:true});}},onFrame:value=>{if(!disposed){position.current={x:value.x,y:value.y};setFrame(value);}}});
   }).catch(()=>{if(!disposed){clearTimeout(timeout);setStatus('failed');}});
   return()=>{disposed=true;readyRef.current=false;clearTimeout(timeout);game?.destroy(true);mount.remove();};
- },[kind,settings,locale,generation]);
- const nearby=frame&&status==='ready'?nearestLandmark(frame):undefined;
- function touch(e:PointerEvent<HTMLButtonElement>,direction:Direction){if(blocked||!readyRef.current||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();stage.current?.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,direction);sync(true);}
+ },[kind,settings,locale,generation,networkEnabled]);
+ const nearby=frame&&status==='ready'&&(!networkEnabled||connection==='online')?nearestLandmark(networkEnabled?(snapshot?.self??frame):frame):undefined;
+ const onlineText=locale==='vi'?{connecting:'Đang kết nối thế giới',online:'Trực tuyến',reconnecting:'Đang kết nối lại · di chuyển tạm dừng','in-use':'Nhân vật đang chơi ở phiên khác',unauthorized:'Phiên đăng nhập hết hạn'}:{connecting:'Connecting world',online:'Online',reconnecting:'Reconnecting · movement paused','in-use':'Character active in another session',unauthorized:'Session expired'};
+ function touch(e:PointerEvent<HTMLButtonElement>,direction:Direction){if(blocked||!readyRef.current||(networkEnabled&&connectionRef.current!=='online')||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();stage.current?.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,direction);sync(true);}
  function release(e:PointerEvent<HTMLButtonElement>){if(pointers.current.delete(e.pointerId))sync();}
  return <div className="ugwSurface" data-world="sanctuary">
   <div className="ugwStage" ref={stage} tabIndex={0} role="region" aria-label={locale==='vi'?'Thế giới tương tác':'Interactive world'} onPointerDown={()=>{if(!blocked)stage.current?.focus({preventScroll:true});}}>
-   <div className="ugwCanvas" ref={host} data-scene={status} data-x={frame?.x} data-y={frame?.y} data-renderer={frame?.renderer}/>
+   <div className="ugwCanvas" ref={host} data-scene={status} data-x={frame?.x} data-y={frame?.y} data-renderer={frame?.renderer} data-world-connection={networkEnabled?connection:'local'} data-world-peers={connection==='online'?(snapshot?.peers.length??0):0}/>
    {status!=='ready'&&<div className="worldOverlay">{status==='loading'?t.loading:t.failed}{status==='failed'&&<button onClick={()=>setGeneration(n=>n+1)}>{t.retry}</button>}</div>}
   </div>
-  <div className="ugwMinimap" aria-label={t.map}><svg viewBox={'0 0 '+WORLD.width+' '+WORLD.height} role="img" aria-label={t.map}><rect width={WORLD.width} height={WORLD.height} fill="#18382f"/><path d="M800 0V1100" stroke="#978a66" strokeWidth="84"/>{landmarks.map(p=><circle key={p.id} cx={p.x} cy={p.y} r="26" fill={p.kind==='gate'?'#9fd6f7':'#e6bf75'}/>)}{frame&&<><rect x={frame.cameraX} y={frame.cameraY} width={VIEW.width} height={VIEW.height} stroke="#c7b491" strokeWidth="12" fill="none"/><circle cx={frame.x} cy={frame.y} r="28" fill="#fff7c0" stroke="#182a32" strokeWidth="8"/></>}</svg><span>{frame?.fps||'—'} FPS · {frame?.renderer.toUpperCase()||'—'}</span></div>
+  <div className="ugwMinimap" aria-label={t.map}><svg viewBox={'0 0 '+WORLD.width+' '+WORLD.height} role="img" aria-label={t.map}><rect width={WORLD.width} height={WORLD.height} fill="#18382f"/><path d="M800 0V1100" stroke="#978a66" strokeWidth="84"/>{landmarks.map(p=><circle key={p.id} cx={p.x} cy={p.y} r="26" fill={p.kind==='gate'?'#9fd6f7':'#e6bf75'}/>)}{networkEnabled&&connection==='online'&&snapshot?.peers.map(p=><circle key={p.id} cx={p.x} cy={p.y} r="20" fill="#a8ddff"/>)}{frame&&<><rect x={frame.cameraX} y={frame.cameraY} width={VIEW.width} height={VIEW.height} stroke="#c7b491" strokeWidth="12" fill="none"/><circle cx={frame.x} cy={frame.y} r="28" fill="#fff7c0" stroke="#182a32" strokeWidth="8"/></>}</svg><span>{frame?.fps||'—'} FPS · {frame?.renderer.toUpperCase()||'—'}</span></div>
   {!blocked&&nearby&&<button className="ugwInteract" onClick={interact}><kbd>E</kbd> {t.interact} · {nearby[locale]}</button>}
-  <div className="ugwMovement"><small>{t.local}</small><small>{t.hint}</small></div>
+  <div className="ugwMovement"><small role="status">{networkEnabled?onlineText[connection]+(connection==='online'?' · '+(snapshot?.online??0)+'/50':''):t.local}</small><small>{t.hint}</small></div>
   <div className="ugwTouch dpad">{(['up','left','down','right'] as const).map((d,i)=><button key={d} className={'direction '+d} aria-label={d} onPointerDown={e=>touch(e,d)} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>{['↑','←','↓','→'][i]}</button>)}</div>
  </div>;
 }
