@@ -41,11 +41,11 @@ function validCombat(v:unknown):v is CombatView{
  if(![c.hp,c.maxHp,c.mana,c.maxMana,c.attackMs,c.skillMs,c.deadMs,c.ore].every(n=>Number.isSafeInteger(n)&&n>=0)||c.maxHp<1||c.maxMana<1||c.hp>c.maxHp||c.mana>c.maxMana||c.ore>10000||typeof c.result!=='string'||c.result.length>64)return false;
  return Array.isArray(c.mobs)&&c.mobs.length<=5&&c.mobs.every(m=>m&&typeof m.id==='string'&&isEnemy(m.kind)&&canStand(m)&&Number.isInteger(m.hp)&&Number.isInteger(m.maxHp)&&m.hp>=0&&m.maxHp>0&&m.hp<=m.maxHp&&['idle','chase','windup','dead'].includes(m.state))&&Array.isArray(c.drops)&&c.drops.length<=40&&c.drops.every(d=>d&&typeof d.id==='string'&&d.item==='ore'&&d.quantity===1&&canStand(d))&&Array.isArray(c.events)&&c.events.length<=16&&c.events.every(e=>e&&Number.isSafeInteger(e.id)&&['attack','skill','hit','kill','pickup','respawn'].includes(e.kind)&&typeof e.actor==='string'&&typeof e.target==='string'&&Number.isSafeInteger(e.amount)&&e.amount>=0&&canStand(e));
 }
-export function connectWorld(options:{combat?:(v:CombatView|undefined)=>void;input:()=>ReadonlySet<Direction>;running:()=>boolean;status:(s:WorldConnection)=>void;clearInput:()=>void;snapshot:(s:WorldSnapshot)=>void}){
+export function connectWorld(options:{expectCombat?:boolean;combat?:(v:CombatView|undefined)=>void;input:()=>ReadonlySet<Direction>;running:()=>boolean;status:(s:WorldConnection)=>void;clearInput:()=>void;snapshot:(s:WorldSnapshot)=>void}){
  const buffer=new WorldBuffer(),prediction=new LocalPrediction(),client=crypto.randomUUID();
  let connected=false,base=0,combat:CombatView|undefined;
  let pending:{action:OpenAction;until:number}|undefined;
- function receiveCombat(v:unknown){if(v!==undefined&&!validCombat(v))throw Error('INVALID_COMBAT');combat=v as CombatView|undefined;options.combat?.(combat);}
+ function receiveCombat(v:unknown){if(options.expectCombat!==undefined&&options.expectCombat!==(v!==undefined))throw Error('COMBAT_FLAG_MISMATCH');if(v!==undefined&&!validCombat(v))throw Error('INVALID_COMBAT');combat=v as CombatView|undefined;options.combat?.(combat);}
  const available=()=>!document.hidden&&navigator.onLine!==false;
  function report(s:WorldConnection){connected=s==='online';if(!connected){prediction.stop();pending=undefined;options.combat?.(undefined);}options.status(s);}
  let alive=true,lease='',seq=0,timer=0,controller:AbortController|undefined,failures=0,terminal=false;
