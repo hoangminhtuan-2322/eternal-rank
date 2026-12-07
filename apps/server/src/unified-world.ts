@@ -1,0 +1,69 @@
+import {randomUUID} from 'node:crypto';
+import {performance} from 'node:perf_hooks';
+import type {FastifyInstance,FastifyRequest,FastifyReply} from 'fastify';
+import type {Db} from './db.ts';
+import {fixedWindowLimiter} from './rate-limit.ts';
+import {WorldEngine,parseWorldInput,TICK_MS} from '../../../packages/game-core/src/world-sync.ts';
+import type {HeroClass} from '../../../packages/game-core/src/exploration.ts';
+const clock=()=>performance.now();
+const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+const body=(req:FastifyRequest):Record<string,unknown>=>req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body as Record<string,unknown>:{};
+const exact=(b:Record<string,unknown>,keys:string[])=>Object.keys(b).length===keys.length&&keys.every(k=>Object.hasOwn(b,k));
+const fail=(r:FastifyReply,status:number,error:string)=>r.code(status).send({error});
+const statusFor=(error:string)=>error==='WORLD_FULL'?503:error==='WORLD_EXPIRED'?404:409;
+/** Opt-in, process-local world. No durable mutation and no gameplay reward authority. */
+export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(req:FastifyRequest)=>Promise<{id:string}|null>,sessionHash:(req:FastifyRequest)=>string|null){
+ if(process.env.ER_UNIFIED_WORLD!=='1'||!db)return;
+ const engine=new WorldEngine(clock());
+ const limit=fixedWindowLimiter(512,1000,clock);
+ let verifying=0;
+ const timer=setInterval(()=>engine.advance(clock()),TICK_MS);timer.unref();
+ api.addHook('preClose',async()=>{clearInterval(timer);engine.clear();});
+ async function verify(req:FastifyRequest,reply:FastifyReply,work:(owner:string)=>Promise<unknown>){
+  if(verifying>=3)return fail(reply,429,'TRY_LATER');
+  verifying++;
+  try{const user=await auth(req);if(!user)return fail(reply,401,'UNAUTHORIZED');return await work(user.id);}
+  finally{verifying--;}
+ }
+ api.post('/world/join',async(req,reply)=>{
+  const session=sessionHash(req),b=body(req);
+  if(!session)return fail(reply,401,'UNAUTHORIZED');
+  if(!exact(b,['client'])||!uuid(b.client))return fail(reply,400,'INVALID_INPUT');
+  if(limit('join:'+session,2))return fail(reply,429,'TRY_LATER');
+  const client=b.client;
+  return verify(req,reply,async owner=>{
+   const row=(await db.query('SELECT id,name,class_id FROM er.characters WHERE owner_id=$1',[owner])).rows[0];
+   if(!row||!['berserker','ranger','elementalist'].includes(row.class_id))return fail(reply,409,'CHARACTER_REQUIRED');
+   const result=engine.join({owner,id:row.id,name:row.name,kind:row.class_id as HeroClass},session,client,randomUUID(),clock());
+   return result.ok?result.value:fail(reply,statusFor(result.error),result.error);
+  });
+ });
+ api.post('/world/input',async(req,reply)=>{
+  const session=sessionHash(req),b=body(req);
+  if(!session)return fail(reply,401,'UNAUTHORIZED');
+  if(!exact(b,['lease','seq','mask','run'])||!uuid(b.lease))return fail(reply,400,'INVALID_INPUT');
+  const lease=b.lease,input=parseWorldInput({seq:b.seq,mask:b.mask,run:b.run});
+  if(!input)return fail(reply,400,'INVALID_INPUT');
+  if(limit('input:'+session,10))return fail(reply,429,'TRY_LATER');
+  const binding=engine.binding(lease,session,clock());
+  if(!binding)return fail(reply,404,'WORLD_EXPIRED');
+  const exchange=()=>{const result=engine.exchange(lease,session,input,clock());return result.ok?result.value:fail(reply,statusFor(result.error),result.error);};
+  if(clock()-binding.verified<5000)return exchange();
+  // Cache identity only for position, never rewards. Revalidate at most 5s after successful auth.
+  if(verifying>=3)return fail(reply,429,'TRY_LATER');
+  verifying++;
+  try{
+   const user=await auth(req);
+   if(!user||user.id!==binding.owner){engine.revoke(lease,session,clock());return fail(reply,401,'UNAUTHORIZED');}
+   if(!engine.verify(lease,session,user.id,clock()))return fail(reply,404,'WORLD_EXPIRED');
+   return exchange();
+  }finally{verifying--;}
+ });
+ api.post('/world/leave',async(req,reply)=>{
+  const session=sessionHash(req),b=body(req);
+  if(!session)return fail(reply,401,'UNAUTHORIZED');
+  if(!exact(b,['lease'])||!uuid(b.lease))return fail(reply,400,'INVALID_INPUT');
+  if(limit('leave:'+session,2))return fail(reply,429,'TRY_LATER');
+  engine.leave(b.lease,session,clock());return {ok:true};
+ });
+}
