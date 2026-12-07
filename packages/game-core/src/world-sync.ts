@@ -1,9 +1,10 @@
 import {WORLD,stepWalk,type Direction,type Point,type HeroClass} from './exploration.ts';
+import {OpenWorldCombat,parseOpenAction,type OpenAction,type CombatView} from './open-world-combat.ts';
 export const WORLD_CAP=50,TICK_MS=50,INPUT_TTL=650,PRESENCE_TTL=5000,RESUME_TTL=30000,INTEREST_RADIUS=650;
 export type WorldInput={seq:number;mask:number;run:boolean};
 export type WorldPlayer={id:string;name:string;kind:HeroClass;x:number;y:number;vx:number;vy:number};
 export type WorldSnapshot={tick:number;ack:number;self:WorldPlayer;peers:WorldPlayer[];online:number};
-export type WorldJoin={lease:string;snapshot:WorldSnapshot};
+export type WorldJoin={lease:string;snapshot:WorldSnapshot;combat?:CombatView};
 export const directionsFromMask=(mask:number):ReadonlySet<Direction>=>new Set((['up','down','left','right'] as const).filter((_,i)=>!!(mask&(1<<i))));
 export const maskFromDirections=(dirs:ReadonlySet<Direction>)=>['up','down','left','right'].reduce((mask,d,i)=>mask|(dirs.has(d as Direction)?1<<i:0),0);
 export function parseWorldInput(value:unknown):WorldInput|undefined{
@@ -19,7 +20,10 @@ export class WorldEngine{
  private readonly actors=new Map<string,Entry>();
  private last:number;
  private ticks=0;
- constructor(now=0){this.last=now;}
+ private readonly combat?:OpenWorldCombat;
+ constructor(now=0,combatEpoch?:string){this.last=now;if(combatEpoch)this.combat=new OpenWorldCombat(combatEpoch);}
+ private activeFighters(now:number){return [...this.actors.values()].filter(e=>this.live(e,now)).map(e=>({...e.position,id:e.identity.id,kind:e.identity.kind}));}
+ combatView(lease:string,session:string,now:number):CombatView|undefined{const b=this.binding(lease,session,now);const e=b&&this.actors.get(b.owner);return e&&this.combat?.view({...e.position,id:e.identity.id,kind:e.identity.kind},now);}
  get size(){return this.actors.size;}
  private live(e:Entry,now:number){return e.present&&now-e.seen<PRESENCE_TTL;}
  private stop(e:Entry){e.input={seq:e.input.seq,mask:0,run:false};e.velocity={x:0,y:0};}
@@ -32,8 +36,13 @@ export class WorldEngine{
    for(const [owner,e] of this.actors){
     if(this.last-e.seen>=RESUME_TTL){this.actors.delete(owner);continue;}
     if(!this.live(e,this.last)||this.last-e.inputAt>=INPUT_TTL){this.stop(e);continue;}
+    if(this.combat&&!this.combat.alive({...e.position,id:e.identity.id,kind:e.identity.kind},this.last)){this.stop(e);continue;}
     const state=stepWalk(e,directionsFromMask(e.input.mask),TICK_MS,e.input.run);
     e.position=state.position;e.velocity=state.velocity;
+   }
+   if(this.combat){
+    this.combat.retain(new Set([...this.actors.values()].map(e=>e.identity.id)));
+    this.combat.tick(this.activeFighters(this.last),this.last,TICK_MS,id=>{for(const e of this.actors.values())if(e.identity.id===id){e.position={...WORLD.spawn};this.stop(e);break;}});
    }
   }
  }
@@ -74,12 +83,13 @@ export class WorldEngine{
  baseline(lease:string,session:string,now:number):WorldSnapshot|undefined{
   const b=this.binding(lease,session,now);return b?this.actors.get(b.owner)?.baseline:undefined;
  }
- exchange(lease:string,session:string,input:WorldInput,now:number):Result<WorldSnapshot>{
+ exchange(lease:string,session:string,input:WorldInput,now:number,action?:OpenAction):Result<WorldSnapshot>{
   const binding=this.binding(lease,session,now);
   if(!binding)return {ok:false,error:'WORLD_EXPIRED'};
   const e=this.actors.get(binding.owner)!;
   if(!parseWorldInput(input)||input.seq<=e.input.seq||input.seq-e.input.seq>64)return {ok:false,error:'STALE_INPUT'};
   e.input={...input};e.inputAt=now;e.seen=now;
+  if(action&&this.combat&&parseOpenAction(action))this.combat.act({...e.position,id:e.identity.id,kind:e.identity.kind},action,now,new Set(this.activeFighters(now).map(p=>p.id)));
   const value=this.snapshot(e,now);e.baseline=value;return {ok:true,value};
  }
  leave(lease:string,session:string,now:number){
@@ -90,5 +100,5 @@ export class WorldEngine{
   const binding=this.binding(lease,session,now);if(binding)this.actors.delete(binding.owner);
  }
  revokeSession(session:string){for(const [owner,e] of this.actors)if(e.session===session)this.actors.delete(owner);}
- clear(){this.actors.clear();}
+ clear(){this.actors.clear();this.combat?.clear();}
 }
