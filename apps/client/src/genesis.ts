@@ -8,7 +8,7 @@ import {preloadDirectionalAtlas,createDirectionalView,explorationActions,painted
 import type {CombatView,OpenAction} from '../../../packages/game-core/src/open-world-combat.ts';
 import type {EnemyId,WeaponId} from '../../../packages/game-core/src/combat.ts';
 import type {WorldPlayer} from '../../../packages/game-core/src/world-sync.ts';
-import {combatCamera,mobPose,peerLabelLane,withinCombatView} from './combat-presentation.ts';
+import {combatCamera,combatCameraStep,layoutCombatLabels,type LabelAnchor,mobPose,peerLabelLane,withinCombatView} from './combat-presentation.ts';
 import {smoothMotion} from './visual-motion.ts';
 import {lightingProfile} from './environment-light.ts';
 import {weatherClock,weatherProfile,rainDrop,rainFrame,fogBand} from './environment-weather.ts';
@@ -21,7 +21,7 @@ import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {createTrialBeacon} from './trial-beacon.ts';
 export type Telemetry={combatTargets?:{id:string;x:number;y:number}[];combatStrikes?:number;combatSkillEffects?:number;peersRendered?:number;x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
-export type WorldOptions={sharedWorld?:()=>{self:Point;peers:WorldPlayer[];combat?:CombatView}|undefined;combatEnabled?:boolean;selectedTarget?:()=>string;combatAction?:(action:OpenAction)=>void;usePainted?:boolean;landmarks?:readonly (Point&{label:string;kind:'npc'|'gate'})[];position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
+export type WorldOptions={sharedWorld?:()=>{self:Point;peers:WorldPlayer[];combat?:CombatView}|undefined;combatEnabled?:boolean;interactiveEnabled?:boolean;selectedTarget?:()=>string;combatAction?:(action:OpenAction)=>void;usePainted?:boolean;landmarks?:readonly (Point&{label:string;kind:'npc'|'gate'})[];position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
 class GenesisScene extends Phaser.Scene{
  private beacon!:ReturnType<typeof createTrialBeacon>;
  private hero!:ReturnType<typeof createHero>;
@@ -45,6 +45,8 @@ class GenesisScene extends Phaser.Scene{
  private rain=0;
  private appliedAtmosphere:Atmosphere={light:'cycle',weather:'clear'};
  private lastReport=-1000;
+ private labelLayoutAt=-1000;
+ private labelOffsets=new Map<string,number|null>();
  private gait=0;
  private heading:Point={x:1,y:0};
  private paintedHeading:Point={x:0,y:1};
@@ -310,7 +312,7 @@ class GenesisScene extends Phaser.Scene{
    const dx=p.x-v.position.x,dy=p.y-v.position.y,travel=Math.hypot(dx,dy);
    const actualSpeed=delta>0?travel*1000/delta:0;
    v.hero.root.setPosition(p.x,p.y).setDepth(p.y);
-   v.label.setPosition(p.x,p.y-114-(this.options.combatEnabled?peerLabelLane(this.position,p,visible):0)).setDepth(p.y+2);
+   v.label.setPosition(p.x,p.y-114-(this.options.combatEnabled&&!this.options.interactiveEnabled?peerLabelLane(this.position,p,visible):0)).setDepth(p.y+2).setVisible(true);
    v.hero.root.setAlpha(this.options.combatEnabled&&Math.hypot(p.x-this.position.x,p.y-this.position.y)<30?.72:1);
    const moving=travel>.01&&travel<60;
    if(travel>=60)v.hero.rig?.resetContacts();
@@ -325,6 +327,18 @@ class GenesisScene extends Phaser.Scene{
    this.applyStrike(p.id,v.hero,p.kind,p,time);v.striking=striking;
    v.position={x:p.x,y:p.y};
   }
+ }
+ private arrangeLabels(time:number){
+  const selected=this.options.selectedTarget?.();
+  if(time-this.labelLayoutAt>=160){
+   this.labelLayoutAt=time;
+   const anchors:LabelAnchor[]=[];
+   for(const [id,v] of this.foes)if(v.lastHp>0)anchors.push({id:'m:'+id,x:v.track.x,y:v.track.y+4,width:Math.max(54,v.label.width),height:23,priority:id===selected?3:2});
+   for(const [id,v] of this.peers)anchors.push({id:'p:'+id,x:v.label.x,y:v.label.y,width:Math.min(180,v.label.width),height:18,priority:1});
+   this.labelOffsets=layoutCombatLabels(anchors,this.cameraPosition);
+  }
+  for(const [id,v] of this.foes)if(v.lastHp>0){const lane=this.labelOffsets.get('m:'+id);const show=lane!==null||id===selected;const dy=lane??0;v.track.y+=dy;v.hp.y+=dy;v.label.y+=dy;v.track.setVisible(show);v.hp.setVisible(show);v.label.setVisible(show);}
+  for(const [id,v] of this.peers){const lane=this.labelOffsets.get('p:'+id);v.label.y+=lane??0;v.label.setVisible(lane!==null);}
  }
  update(time:number,rawDelta:number){
   const delta=boundedFrameDelta(rawDelta,100);
@@ -345,7 +359,8 @@ class GenesisScene extends Phaser.Scene{
   this.position=next;if(moving)this.hero.root.setPosition(next.x,next.y).setDepth(next.y);
   const focus=shared?.combat?.mobs.find(m=>m.hp>0&&m.id===this.options.selectedTarget?.());
   const target=this.options.combatEnabled?combatCamera(next,focus):cameraFor(next),camera=this.cameraPosition;
-  if(this.options.settings.reduced){
+  if(this.options.interactiveEnabled){Object.assign(camera,combatCameraStep(camera,target,delta,this.options.settings.reduced));}
+  else if(this.options.settings.reduced){
    camera.x=target.x;camera.y=target.y;
   }else{
    camera.x=Math.abs(target.x-camera.x)<.025?target.x:smoothMotion(camera.x,target.x,delta,45);
@@ -354,6 +369,7 @@ class GenesisScene extends Phaser.Scene{
   this.cameras.main.setScroll(camera.x,camera.y);
   if(this.options.combatEnabled)this.updateCombat(shared?.combat,delta,time);
   if(this.options.sharedWorld)this.updatePeers(shared?.peers??[],delta,time);
+  if(this.options.interactiveEnabled)this.arrangeLabels(time);
   this.lantern?.setPosition(next.x,next.y+1);
   const visible=this.options.decorationsVisible?.()!==false;
   // Avoid software/GPU rendering of the offscreen Sanctuary. Keep simulation and mobile input alive.
