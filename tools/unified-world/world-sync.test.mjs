@@ -108,3 +108,12 @@ test('wire rejects duplicate ids, invalid positions, overflow and malformed peer
  assert.ok(unpackWorldSnapshot(wire));
  for(const mutate of [w=>w[4].push(w[3]),w=>w[3][3]=-1,w=>w[2]=51,w=>w[4][0][2]=3,w=>w[4][0][5]=null,w=>w[4]=Array(50).fill(w[3])]){const bad=structuredClone(wire);mutate(bad);assert.equal(unpackWorldSnapshot(bad),undefined);}
 });
+
+test('snapshot arriving early continues from rendered position without jump',()=>{
+ const e=new WorldEngine();join(e,1);const b=new WorldBuffer();
+ b.push(input(e,1,1,8,0).value,0,true);step(e,0,200);
+ b.push(input(e,1,2,8,200).value,200);
+ const before=b.sample(250).self;step(e,200,300);
+ b.push(input(e,1,3,8,300).value,250);
+ assert.equal(b.sample(250).self.x,before.x);
+});
