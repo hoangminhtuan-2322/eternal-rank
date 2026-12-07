@@ -7,7 +7,7 @@ export type Drop=Point&{id:string;item:'ore';quantity:number};
 export type CombatEvent={id:number;kind:'attack'|'skill'|'hit'|'kill'|'pickup'|'respawn';actor:string;target:string;amount:number;x:number;y:number};
 export type CombatView={hp:number;maxHp:number;mana:number;maxMana:number;attackMs:number;skillMs:number;deadMs:number;ore:number;mobs:Mob[];drops:Drop[];events:CombatEvent[];result:string};
 const WEAPONS:Record<HeroClass,WeaponId>={berserker:'greatsword',ranger:'bow',elementalist:'staff'};
-const home=[{x:510,y:965,kind:'training_slime'},{x:670,y:980,kind:'training_slime'},{x:920,y:980,kind:'training_wolf'},{x:1060,y:965,kind:'training_wolf'},{x:1250,y:870,kind:'training_sentinel'}] as const;
+const home=[{x:510,y:965,kind:'training_slime'},{x:670,y:980,kind:'training_slime'},{x:920,y:980,kind:'training_wolf'},{x:1060,y:965,kind:'training_wolf'},{x:1250,y:960,kind:'training_sentinel'}] as const;
 const RANGE=650,SAFE_Y=900,LEASH=240,DROP_TTL=30000,MAX_DROPS=40,MAX_ORE=10000;
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
 const hostile=(p:Point)=>p.y>=SAFE_Y;
@@ -17,7 +17,7 @@ function clearLine(a:Point,b:Point){
 export function parseOpenAction(value:unknown):OpenAction|undefined{
  if(!value||typeof value!=='object'||Array.isArray(value))return;
  const v=value as Record<string,unknown>;
- if(Object.keys(v).length!==2||!['attack','skill','pickup'].includes(String(v.kind))||typeof v.target!=='string'||!/^[-a-zA-Z0-9]{1,64}$/.test(v.target))return;
+ if(Object.keys(v).length!==2||typeof v.kind!=='string'||!['attack','skill','pickup'].includes(v.kind)||typeof v.target!=='string'||!/^[-a-zA-Z0-9]{1,64}$/.test(v.target))return;
  return {kind:v.kind as OpenAction['kind'],target:v.target};
 }
 type Vital={hp:number;maxHp:number;mana:number;maxMana:number;attackAt:number;skillAt:number;deadUntil:number;ore:number;result:string;regenAt:number};
@@ -42,7 +42,7 @@ export class OpenWorldCombat{
  }
  alive(p:Fighter,now:number){return this.vital(p,now).hp>0;}
  /** Reset only expired actor records; a reconnect retains HP, cooldown and trial pouch. */
- retain(ids:ReadonlySet<string>){for(const id of this.vitals.keys())if(!ids.has(id))this.vitals.delete(id);for(const [id,d] of this.drops)if(!ids.has(d.owner))this.drops.delete(id);}
+ retain(ids:ReadonlySet<string>){for(const id of this.vitals.keys())if(!ids.has(id))this.vitals.delete(id);for(const [id,d] of this.drops)if(!ids.has(d.owner))this.drops.delete(id);for(const m of this.mobs)for(const id of m.damage.keys())if(!ids.has(id))m.damage.delete(id);}
  tick(players:Fighter[],now:number,dt:number,respawn:(id:string)=>void){
   const active=new Map(players.map(p=>[p.id,p]));
   for(const [id,d] of this.drops)if(d.expires<=now)this.drops.delete(id);
