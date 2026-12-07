@@ -40,7 +40,8 @@ export class OpenWorldCombat{
  private room:DungeonRoom=1;
  private roomStatus:DungeonView['status']='fighting';
  private nextRoomAt=0;
- constructor(epoch:string,interactive=false,private readonly dungeon=false){this.epoch=epoch;if(dungeon){this.loadRoom(1);return;}if(interactive)this.mobs.push({id:'boss-moss',kind:fieldBoss.enemy,boss:fieldBoss.id,x:330,y:1040,home:{x:330,y:1040},hp:fieldBoss.hp,maxHp:fieldBoss.hp,state:'idle',readyAt:0,strikeAt:0,damage:new Map()});}
+ private readonly dungeon:boolean;
+ constructor(epoch:string,interactive=false,dungeon=false){this.epoch=epoch;this.dungeon=dungeon;if(dungeon){this.loadRoom(1);return;}if(interactive)this.mobs.push({id:'boss-moss',kind:fieldBoss.enemy,boss:fieldBoss.id,x:330,y:1040,home:{x:330,y:1040},hp:fieldBoss.hp,maxHp:fieldBoss.hp,state:'idle',readyAt:0,strikeAt:0,damage:new Map()});}
  private loadRoom(room:DungeonRoom){this.room=room;this.roomStatus='fighting';this.nextRoomAt=0;this.mobs=dungeonSpawns(room).map(h=>({...h,home:{x:h.x,y:h.y},hp:h.boss?fieldBoss.hp:trainingEnemies[h.kind].hp,maxHp:h.boss?fieldBoss.hp:trainingEnemies[h.kind].hp,state:'idle',readyAt:0,strikeAt:0,damage:new Map()}));}
  dungeonView(now:number):DungeonView|undefined{return this.dungeon?{room:this.room,status:this.roomStatus,remainingMs:this.roomStatus==='intermission'?Math.max(0,Math.min(ROOM_DELAY,Math.ceil(this.nextRoomAt-now))):0}:undefined;}
  private vital(p:Fighter,now:number){
