@@ -59,6 +59,8 @@ class GenesisScene extends Phaser.Scene{
  private loot=new Map<string,Phaser.GameObjects.Text>();
  private combatEffects:{view:Phaser.GameObjects.Text;until:number}[]=[];
  private lastCombatEvent=0;
+ private combatEpoch='';
+ private strikes=new Map<string,{at:number;skill:boolean;target:Point}>();
  private firstRenderPending=true;
  private reportedMoving=false;
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
@@ -228,9 +230,12 @@ class GenesisScene extends Phaser.Scene{
    const v=this.add.text(d.x,d.y-12,'◆ Ore',{fontSize:'14px',color:'#ffd788',stroke:'#282019',strokeThickness:4}).setOrigin(.5,1).setDepth(d.y+1).setInteractive({useHandCursor:true});
    v.on('pointerdown',(p:Phaser.Input.Pointer)=>{if(p.leftButtonDown())this.options.combatAction?.({kind:'pickup',target:d.id});});this.loot.set(d.id,v);
   }
-  if(!c){for(const e of this.combatEffects)e.view.destroy();this.combatEffects=[];return;}
+  if(!c){for(const e of this.combatEffects)e.view.destroy();this.combatEffects=[];this.strikes.clear();return;}
+  if(c.epoch!==this.combatEpoch){this.combatEpoch=c.epoch;this.lastCombatEvent=0;this.strikes.clear();}
+  for(const [id,strike] of this.strikes)if(time-strike.at>=430)this.strikes.delete(id);
   for(const e of c.events){
    if(e.id<=this.lastCombatEvent)continue;this.lastCombatEvent=e.id;
+   if(e.kind==='attack'||e.kind==='skill')this.strikes.set(e.actor,{at:time,skill:e.kind==='skill',target:{x:e.x,y:e.y}});
    if(!['attack','skill','hit','kill','pickup'].includes(e.kind))continue;
    if(this.combatEffects.length>=24)this.combatEffects.shift()?.view.destroy();
    const view=this.add.text(e.x,e.y-90,e.kind==='pickup'?'+ Ore':e.kind==='kill'?'✦':String(e.amount),{fontSize:e.kind==='skill'?'23px':'16px',fontStyle:'bold',color:e.kind==='hit'?'#ff7979':'#ffd788',stroke:'#1a1411',strokeThickness:4}).setOrigin(.5).setDepth(e.y+5);
@@ -238,6 +243,13 @@ class GenesisScene extends Phaser.Scene{
   }
   this.combatEffects=this.combatEffects.filter(e=>{if(time>=e.until){e.view.destroy();return false;}e.view.y-=delta*.045;e.view.alpha=Math.min(1,(e.until-time)/200);return true;});
   this.hero.body.setAlpha(c.hp===0?.45:1);
+ }
+ private applyStrike(id:string,hero:ReturnType<typeof createHero>,kind:HeroClass,p:Point,time:number){
+  const strike=this.strikes.get(id);if(!strike)return;
+  const dx=strike.target.x-p.x,dy=strike.target.y-p.y;
+  hero.body.scaleX=stableFacing(hero.body.scaleX,dx,dy);
+  hero.rig?.attack(classWeapon[kind],time-strike.at,strike.skill,false,dy/(Math.hypot(dx,dy)||1),this.options.settings.reduced);
+  hero.setStride(0);
  }
  private updatePeers(players:WorldPlayer[],delta:number,time:number){
   const camera=this.cameras.main;
@@ -265,6 +277,7 @@ class GenesisScene extends Phaser.Scene{
    const effort=Phaser.Math.Clamp((actualSpeed-WORLD.speed)/(WORLD.runSpeed-WORLD.speed),0,1);
    if(moving||v.blend>.005||travel>=60)v.hero.rig?.walk(v.gait,this.options.settings.reduced?0:v.blend,effort,heading.x*v.hero.body.scaleX,heading.y,1,{root:p,dt:delta,enabled:!this.options.settings.reduced});
    if(moving||v.blend>.005||travel>=60)v.hero.setStride(walkPose(p.kind,v.gait,v.blend,time,this.options.settings.reduced).stride);
+   this.applyStrike(p.id,v.hero,p.kind,p,time);
    v.position={x:p.x,y:p.y};
   }
  }
@@ -293,8 +306,8 @@ class GenesisScene extends Phaser.Scene{
    camera.y=Math.abs(target.y-camera.y)<.025?target.y:smoothMotion(camera.y,target.y,delta,45);
   }
   this.cameras.main.setScroll(camera.x,camera.y);
-  if(this.options.sharedWorld)this.updatePeers(shared?.peers??[],delta,time);
   if(this.options.combatEnabled)this.updateCombat(shared?.combat,delta,time);
+  if(this.options.sharedWorld)this.updatePeers(shared?.peers??[],delta,time);
   this.lantern?.setPosition(next.x,next.y+1);
   const visible=this.options.decorationsVisible?.()!==false;
   // Avoid software/GPU rendering of the offscreen Sanctuary. Keep simulation and mobile input alive.
@@ -332,6 +345,7 @@ class GenesisScene extends Phaser.Scene{
     const lean=this.hero.rig||this.options.settings.reduced||!moving?0:.037*dx/travel*this.walkBlend*(1+effort*.55);
     this.hero.body.rotation=smoothMotion(this.hero.body.rotation,lean,frame,40);
    }
+   if(shared?.combat)this.applyStrike(shared.combat.selfId,this.hero,this.options.kind,next,time);
    const halfStep=GAIT_LENGTH/2;
    if(visible&&travel>0&&this.footfalls.length&&Math.floor((previous+travel)/halfStep)>Math.floor(previous/halfStep)){
     const foot=this.footfalls[this.nextFoot];
