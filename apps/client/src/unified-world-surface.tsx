@@ -19,7 +19,7 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
  const networkEnabled=import.meta.env.VITE_ER_UNIFIED_WORLD==='1';
  const combatEnabled=networkEnabled&&import.meta.env.VITE_ER_OPEN_WORLD_COMBAT==='1';
  const interactiveEnabled=combatEnabled&&import.meta.env.VITE_ER_INTERACTIVE_WORLD==='1';
- const [npc,setNpc]=useState(false),[gateOpen,setGateOpen]=useState(false),[quest,setQuest]=useState<TrialQuest>(),[npcError,setNpcError]=useState(''),[npcBusy,setNpcBusy]=useState(false);
+ const [npc,setNpc]=useState(false),[gateOpen,setGateOpen]=useState(false),[merchantOpen,setMerchantOpen]=useState(false),[quest,setQuest]=useState<TrialQuest>(),[npcError,setNpcError]=useState(''),[npcBusy,setNpcBusy]=useState(false);
  const npcPending=useRef(false);
  const [combat,setCombat]=useState<CombatView>(),[selected,setSelected]=useState('');
  const renderTargets=useRef<RenderTarget[]>([]);
@@ -53,6 +53,7 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
    setQuest(result.value.quest);
    if(verb==='enter-dungeon'||verb==='exit-dungeon'){setGateOpen(false);setNpc(false);selectTarget('');stage.current?.focus({preventScroll:true});}
    else if(id==='gate'){setGateOpen(true);setNpc(false);}
+   else if(id==='merchant')setMerchantOpen(true);
    else if(id==='warden')setNpc(true);else{setNpc(false);callback.current(result.value.window);}
   }finally{npcPending.current=false;setNpcBusy(false);}
  }
@@ -87,12 +88,13 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
   const timeout=window.setTimeout(()=>{if(!disposed&&!readyRef.current)setStatus('failed');},15000);
   import('./genesis.ts').then(({mountGenesis})=>{
    if(disposed)return;
-   game=mountGenesis(mount,{position:{...position.current},kind,settings,usePainted:true,combatEnabled,interactiveEnabled,selectedTarget:()=>targetRef.current,combatAction:a=>action(a.kind,a.target),sharedWorld:networkEnabled?()=>transport.current?.sample(performance.now()):undefined,landmarks:landmarks.map(p=>({...p,label:p[locale]})),input:()=>locked.current?new Set<Direction>():input.current,facing:(dx,dy)=>facing.current.sample(dx,dy),motionReset:()=>reset.current,running:()=>!locked.current&&shifts.current.size>0,decorationsVisible:()=>!document.hidden,onReady:()=>{if(!disposed){readyRef.current=true;clearTimeout(timeout);setStatus('ready');if(!locked.current)stage.current?.focus({preventScroll:true});}},onFrame:value=>{if(!disposed){position.current={x:value.x,y:value.y};renderTargets.current=value.combatTargets??[];setFrame(value);}}});
+   game=mountGenesis(mount,{position:{...position.current},kind,settings,usePainted:true,combatEnabled,interactiveEnabled,selectedTarget:()=>targetRef.current,combatAction:a=>action(a.kind,a.target),sharedWorld:networkEnabled?()=>transport.current?.sample(performance.now()):undefined,landmarks:landmarks.map(p=>({...p,label:p[locale]})),input:()=>npcPending.current||locked.current?new Set<Direction>():input.current,facing:(dx,dy)=>facing.current.sample(dx,dy),motionReset:()=>reset.current,running:()=>!npcPending.current&&!locked.current&&shifts.current.size>0,decorationsVisible:()=>!document.hidden,onReady:()=>{if(!disposed){readyRef.current=true;clearTimeout(timeout);setStatus('ready');if(!locked.current)stage.current?.focus({preventScroll:true});}},onFrame:value=>{if(!disposed){position.current={x:value.x,y:value.y};renderTargets.current=value.combatTargets??[];setFrame(value);}}});
   }).catch(()=>{if(!disposed){clearTimeout(timeout);setStatus('failed');}});
   return()=>{disposed=true;readyRef.current=false;clearTimeout(timeout);game?.destroy(true);mount.remove();};
  },[kind,settings,locale,generation,networkEnabled,combatEnabled]);
  const near=frame&&status==='ready'&&(!networkEnabled||connection==='online')?nearestLandmark(networkEnabled?(snapshot?.self??frame):frame):undefined;
  const nearby=combat?.dungeon&&near?.id!=='gate'?undefined:near;
+ useEffect(()=>{if(blocked||connection!=='online'||nearby?.id!=='merchant'||combat?.hp===0)setMerchantOpen(false);},[blocked,connection,nearby?.id,combat?.hp]);
  useEffect(()=>{if(blocked||connection!=='online'||nearby?.id!=='gate'||combat?.hp===0)setGateOpen(false);},[blocked,connection,nearby?.id,combat?.hp]);
  useEffect(()=>{if(blocked||connection!=='online'||nearby?.id!=='warden'||combat?.hp===0)setNpc(false);},[blocked,connection,nearby?.id,combat?.hp]);
  const onlineText=locale==='vi'?{connecting:'Đang kết nối thế giới',online:'Trực tuyến',reconnecting:'Đang kết nối lại · di chuyển tạm dừng','in-use':'Nhân vật đang chơi ở phiên khác',unauthorized:'Phiên đăng nhập hết hạn'}:{connecting:'Connecting world',online:'Online',reconnecting:'Reconnecting · movement paused','in-use':'Character active in another session',unauthorized:'Session expired'};
@@ -105,6 +107,13 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
   </div>
   <div className="ugwMinimap" aria-label={t.map}><svg viewBox={'0 0 '+WORLD.width+' '+WORLD.height} role="img" aria-label={t.map}><rect width={WORLD.width} height={WORLD.height} fill={combat?.dungeon?'#273140':'#18382f'}/>{interactiveEnabled&&<><rect x="0" y="900" width={WORLD.width} height={WORLD.height-900} fill="#714d38"/>{combat?.mobs.filter(m=>m.hp>0).map(m=><circle key={m.id} cx={m.x} cy={m.y} r={m.boss?23:14} fill={m.boss?"#ffce64":"#ef9278"}/>)}{combat?.drops.map(d=><rect key={d.id} x={d.x-9} y={d.y-9} width="18" height="18" fill="#f4d483"/>)}</>}<path d="M800 0V1100" stroke="#978a66" strokeWidth="84"/>{landmarks.filter(p=>!combat?.dungeon||p.id==='gate').map(p=><circle key={p.id} cx={p.x} cy={p.y} r="26" fill={p.kind==='gate'?'#9fd6f7':'#e6bf75'}/>)}{networkEnabled&&connection==='online'&&snapshot?.peers.map(p=><circle key={p.id} cx={p.x} cy={p.y} r="20" fill="#a8ddff"/>)}{frame&&<><rect x={frame.cameraX} y={frame.cameraY} width={VIEW.width} height={VIEW.height} stroke="#c7b491" strokeWidth="12" fill="none"/><circle cx={frame.x} cy={frame.y} r="28" fill="#fff7c0" stroke="#182a32" strokeWidth="8"/></>}</svg><span>{frame?.fps||'—'} FPS · {frame?.renderer.toUpperCase()||'—'}</span></div>
   {!blocked&&nearby&&<button className="ugwInteract" onClick={interact} disabled={npcBusy}><kbd>E</kbd> {t.interact} · {nearby[locale]}</button>}
+  {interactiveEnabled&&merchantOpen&&!blocked&&nearby?.id==='merchant'&&connection==='online'&&<aside className="ugwNpcDialogue" aria-label={locale==='vi'?'Thương nhân':'Merchant'}>
+   <header><strong>{locale==='vi'?'Thương nhân':'Merchant'}</strong><button onClick={()=>{setMerchantOpen(false);stage.current?.focus();}} aria-label="Close merchant">×</button></header>
+   <p>{locale==='vi'?'Thay trang bị trong túi đồ rồi quay lại đây đồng bộ chỉ số chiến đấu. Không hồi HP/Mana.':'Change equipment in your inventory, then synchronize combat stats here. No HP/MP refill.'}</p>
+   <button onClick={()=>{setMerchantOpen(false);callback.current('inventory');}}>{locale==='vi'?'Túi đồ & trang bị':'Inventory & equipment'}</button>
+   <button disabled={npcBusy} onClick={()=>void requestInteraction('merchant','refresh-loadout')}>{locale==='vi'?'Đồng bộ trang bị':'Refresh equipment'}</button>
+   <small>{locale==='vi'?'Vũ khí hiện tại':'Current weapon'}: {combat?.weapon}</small>
+  </aside>}
   {interactiveEnabled&&gateOpen&&!blocked&&nearby?.id==='gate'&&connection==='online'&&<aside className="ugwNpcDialogue" aria-label={locale==='vi'?'Cổng phó bản chung':'Shared dungeon gate'}>
    <header><strong>{locale==='vi'?'Hang Rêu Cổ':'Moss Cavern'}</strong><button onClick={()=>{setGateOpen(false);stage.current?.focus();}} aria-label="Close gate">×</button></header>
    <p>{locale==='vi'?'Ba phòng chiến đấu chung · không cấp tài sản tài khoản.':'Three shared combat rooms · no account rewards.'}</p>
@@ -123,7 +132,7 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
    <button onClick={()=>{setNpc(false);clear();callback.current('journal');}}>{locale==='vi'?'Sổ nhiệm vụ chính thức':'Official quest journal'}</button>
   </aside>}
   {interactiveEnabled&&quest&&quest.state!=='available'&&!npc&&<div className="ugwFieldQuest" role="status">{locale==='vi'?'Nhiệm vụ thực địa':'Field quest'} · {quest.amount}/1 · {locale==='vi'?({active:'Nhặt quặng mới',ready:'Quay về NPC',completed:'Hoàn thành'} as Record<string,string>)[quest.state]:quest.state}</div>}
-  {interactiveEnabled&&npcError&&<div className="ugwNpcNotice" role="status">{locale==='vi'?({OUT_OF_RANGE:'Đến gần NPC hơn',BLOCKED_PATH:'Đường tương tác bị chắn',WORLD_UNAVAILABLE:'Kết nối chưa sẵn sàng',WORLD_EXPIRED:'Phiên đã hết hạn',TRY_LATER:'Thử lại sau',QUEST_NOT_READY:'Chưa đủ quặng mới',QUEST_ALREADY_STARTED:'Đã nhận nhiệm vụ',DEFEATED:'Nhân vật đã gục',DUNGEON_CLOSED:'Dungeon đã hoàn thành; chờ mọi người rời',WRONG_REGION:'Không thể tương tác tại khu vực này'} as Record<string,string>)[npcError]??'Không thể tương tác':npcError}</div>}
+  {interactiveEnabled&&npcError&&<div className="ugwNpcNotice" role="status">{locale==='vi'?({OUT_OF_RANGE:'Đến gần NPC hơn',BLOCKED_PATH:'Đường tương tác bị chắn',WORLD_UNAVAILABLE:'Kết nối chưa sẵn sàng',WORLD_EXPIRED:'Phiên đã hết hạn',TRY_LATER:'Thử lại sau',QUEST_NOT_READY:'Chưa đủ quặng mới',QUEST_ALREADY_STARTED:'Đã nhận nhiệm vụ',DEFEATED:'Nhân vật đã gục',DUNGEON_CLOSED:'Dungeon đã hoàn thành; chờ mọi người rời',WRONG_REGION:'Không thể tương tác tại khu vực này',LOADOUT_UNAVAILABLE:'Không thể đọc trang bị nhân vật'} as Record<string,string>)[npcError]??'Không thể tương tác':npcError}</div>}
   {combatEnabled&&combat&&<>
    <div className="ugwCombatHud" aria-label={locale==='vi'?'Trạng thái chiến đấu':'Combat status'}>
     <small>{(snapshot?.self.y??0)>=900?(locale==='vi'?'Hoang dã · PvE':'Wilds · PvE'):(locale==='vi'?'Vùng an toàn':'Safe zone')} · {combat.weapon}</small>
