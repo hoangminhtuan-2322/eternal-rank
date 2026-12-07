@@ -22,7 +22,8 @@ const statusFor=(error:string)=>error==='WORLD_FULL'?503:error==='WORLD_EXPIRED'
 export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(req:FastifyRequest)=>Promise<{id:string}|null>,sessionHash:(req:FastifyRequest)=>string|null){
  if(process.env.ER_UNIFIED_WORLD!=='1'||!db)return;
  const combatEnabled=process.env.ER_OPEN_WORLD_COMBAT==='1';
- const engine=new WorldEngine(clock(),combatEnabled?randomUUID():undefined);
+ const interactiveEnabled=combatEnabled&&process.env.ER_INTERACTIVE_WORLD==='1';
+ const engine=new WorldEngine(clock(),combatEnabled?randomUUID():undefined,interactiveEnabled);
  const limit=fixedWindowLimiter(512,1000,clock);
  const admission=fixedWindowLimiter(1,1000,clock);
  let verifying=0,compressing=0;
@@ -37,7 +38,6 @@ export function installUnifiedWorld(api:FastifyInstance,db:Db|undefined,auth:(re
   try{const bytes=await compress(data,{level:1});return reply.header('Content-Encoding','gzip').send(bytes);}
   catch{return reply.send(Buffer.from(data));}finally{compressing--;}
  }
- const interactiveEnabled=combatEnabled&&process.env.ER_INTERACTIVE_WORLD==='1';
  const timer=setInterval(()=>engine.advance(clock()),TICK_MS);timer.unref();
  api.addHook('onResponse',async(req,reply)=>{
   if(req.method==='POST'&&reply.statusCode>=200&&reply.statusCode<300&&req.routeOptions.url==='/api/logout'){const session=sessionHash(req);if(session)engine.revokeSession(session);}
