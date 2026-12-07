@@ -49,6 +49,9 @@ async function enter(p:Page,username:string,name:string,weapon:'crossbow'|'bow')
  await expect(surface(p)).toHaveAttribute('data-combat-enabled','true',{timeout:10000});
  await expect(surface(p)).toHaveAttribute('data-scene','ready',{timeout:20000});
  await expect(root(p).locator('canvas')).toHaveCount(1);
+ const canvas=await root(p).locator('canvas').boundingBox(),hotbar=await p.locator('.ugwCombatKeys').boundingBox(),menu=await p.locator('.ugwMenu').boundingBox();
+ expect(canvas&&hotbar&&menu).toBeTruthy();expect(canvas!.y+canvas!.height).toBeLessThanOrEqual(hotbar!.y+1);expect(hotbar!.y+hotbar!.height).toBeLessThanOrEqual(menu!.y+1);
+ expect(await p.locator('.ugwCombatHud').evaluate(el=>getComputedStyle(el).pointerEvents)).toBe('none');
 }
 async function intoWilds(p:Page){
  await stage(p).focus();await p.keyboard.down('s');
@@ -70,21 +73,27 @@ test('UGW03 shared wilds: actual mouse and skill actions, cooperative damage and
   expect(viewA()!.weapon).toBe('crossbow');expect(viewB()!.weapon).toBe('bow');for(const get of [viewA,viewB])expect(get()!.maxHp).toBe(112);
   const safe=await action(page,viewA,'attack',()=>page.keyboard.press('1'));expect(safe.combat.result).toBe('SAFE_ZONE');
   await intoWilds(page);await intoWilds(b);
+  let tabActions=0;const countAction=(req:import('@playwright/test').Request)=>{if(req.url().endsWith('/api/world/input')&&req.postDataJSON()?.action)tabActions++;};
+  page.on('request',countAction);
+  try{await stage(page).focus();const before=viewA.counts().full+viewA.counts().deltas;await page.keyboard.press('Tab');
+   await expect.poll(async()=>await surface(page).getAttribute('data-selected-target')).not.toBe('');
+   await expect.poll(()=>viewA.counts().full+viewA.counts().deltas).toBeGreaterThan(before+1);expect(tabActions).toBe(0);
+  }finally{page.off('request',countAction);}
   await expect.poll(()=>viewA()?.mobs.some(m=>m.hp>0&&m.state==='windup')??false,{timeout:8000}).toBe(true);
   // Choose a live nearby monster which is holding position while attacking.
   const target=viewA()!.mobs.filter(m=>m.hp>0&&m.state==='windup').sort((a,b)=>a.id.localeCompare(b.id))[0];
   expect(target).toBeTruthy();
   async function click(p:Page,get:()=>CombatView|undefined){
-   let point:{x:number;y:number}|undefined;
+   let point:{x:number;y:number}|undefined,lastHit='not-rendered';
    await expect.poll(async()=>{
     const m=get()?.mobs.find(m=>m.id===target.id&&m.hp>0);if(!m)return false;
     const rect=await root(p).locator('canvas').boundingBox();if(!rect)return false;
     const rendered=JSON.parse(await surface(p).getAttribute('data-combat-targets')||'[]') as {id:string;x:number;y:number}[];
     const sprite=rendered.find(m=>m.id===target.id);if(!sprite)return false;
     const x=rect.x+sprite.x*rect.width/VIEW.width,y=rect.y+sprite.y*rect.height/VIEW.height;
-    const visible=await p.evaluate(({x,y})=>document.elementFromPoint(x,y)?.tagName==='CANVAS',{x,y});
-    if(visible)point={x,y};return visible;
-   },{timeout:5000}).toBe(true);
+    const hit=await p.evaluate(({x,y})=>{const el=document.elementFromPoint(x,y);return {canvas:el?.tagName==='CANVAS',tag:el?.tagName??'outside',className:typeof el?.className==='string'?el.className:''};},{x,y});
+    lastHit=hit.tag+' '+hit.className;if(hit.canvas)point={x,y};return hit.canvas;
+   },{timeout:5000}).toBe(true).catch(e=>{throw Error('Actual sprite click blocked by '+lastHit,{cause:e});});
    if(!point)throw Error('No unobstructed rendered target');
    await p.mouse.click(point.x,point.y);
   }
