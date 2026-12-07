@@ -37,3 +37,26 @@ export function weaponStrikeAngle(weapon:string,age:number,skill:boolean,vertica
  if(weapon==='bow'||weapon==='crossbow'||weapon==='staff')return .38*(1-rise)+clamp(vertical,-1,1)*.68*rise;
  return .38-drive*(skill?1.3:.95);
 }
+
+export type LabelAnchor=Point&{id:string;width:number;height:number;priority:number};
+/** Bounded nameplate packing, independent from physics and input hitboxes. */
+export function layoutCombatLabels(anchors:readonly LabelAnchor[],camera:Point){
+ const offsets=new Map<string,number|null>(),placed:{x:number;y:number;width:number;height:number}[]=[];
+ for(const a of [...anchors].sort((a,b)=>b.priority-a.priority||a.id.localeCompare(b.id))){
+  let chosen:number|null=null;
+  for(const offset of [0,-20,-40,-60,-80,20]){
+   const box={x:a.x-a.width/2,y:a.y-a.height+offset,width:a.width,height:a.height};
+   if(box.y<camera.y+4||box.y+box.height>camera.y+VIEW.height-4)continue;
+   if(placed.some(p=>box.x<p.x+p.width+4&&p.x<box.x+box.width+4&&box.y<p.y+p.height+3&&p.y<box.y+box.height+3))continue;
+   chosen=offset;placed.push(box);break;
+  }
+  // The selected target remains readable even when no free lane exists.
+  offsets.set(a.id,chosen===null&&a.priority>=3?0:chosen);
+ }
+ return offsets;
+}
+export function combatCameraStep(current:Point,target:Point,dt:number,reduced:boolean):Point{
+ if(reduced||Math.hypot(target.x-current.x,target.y-current.y)>240)return {...target};
+ const distance=Math.hypot(target.x-current.x,target.y-current.y),weight=1-Math.exp(-clamp(dt,0,100)/(distance>80?45:70));
+ return {x:Math.abs(target.x-current.x)<.7?current.x:current.x+(target.x-current.x)*weight,y:Math.abs(target.y-current.y)<.7?current.y:current.y+(target.y-current.y)*weight};
+}
