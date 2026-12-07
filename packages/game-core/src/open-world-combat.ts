@@ -1,12 +1,12 @@
 import {WORLD,canStand,move,type Point,type Direction,type HeroClass} from './exploration.ts';
 import {createCombat,damage,trainingEnemies,weaponProfiles,type EnemyId,type WeaponId} from './combat.ts';
+import {baseWorldLoadout,type WorldLoadout} from './world-loadout.ts';
 export type OpenAction={kind:'attack'|'skill'|'pickup';target:string};
-export type Fighter=Point&{id:string;kind:HeroClass};
+export type Fighter=Point&{id:string;kind:HeroClass;loadout?:WorldLoadout};
 export type Mob=Point&{id:string;kind:EnemyId;hp:number;maxHp:number;state:'idle'|'chase'|'windup'|'dead'};
 export type Drop=Point&{id:string;item:'ore';quantity:number};
 export type CombatEvent={id:number;kind:'attack'|'skill'|'hit'|'kill'|'pickup'|'respawn';actor:string;target:string;amount:number;x:number;y:number};
-export type CombatView={epoch:string;selfId:string;hp:number;maxHp:number;mana:number;maxMana:number;attackMs:number;skillMs:number;deadMs:number;ore:number;mobs:Mob[];drops:Drop[];events:CombatEvent[];result:string};
-const WEAPONS:Record<HeroClass,WeaponId>={berserker:'greatsword',ranger:'bow',elementalist:'staff'};
+export type CombatView={epoch:string;selfId:string;weapon:WeaponId;hp:number;maxHp:number;mana:number;maxMana:number;attackMs:number;skillMs:number;deadMs:number;ore:number;mobs:Mob[];drops:Drop[];events:CombatEvent[];result:string};
 const home=[{x:510,y:965,kind:'training_slime'},{x:670,y:980,kind:'training_slime'},{x:920,y:980,kind:'training_wolf'},{x:1060,y:965,kind:'training_wolf'},{x:1250,y:960,kind:'training_sentinel'}] as const;
 const RANGE=650,SAFE_Y=900,LEASH=240,DROP_TTL=30000,MAX_DROPS=40,MAX_ORE=10000;
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -20,7 +20,7 @@ export function parseOpenAction(value:unknown):OpenAction|undefined{
  if(Object.keys(v).length!==2||typeof v.kind!=='string'||!['attack','skill','pickup'].includes(v.kind)||typeof v.target!=='string'||!/^[-a-zA-Z0-9]{1,64}$/.test(v.target))return;
  return {kind:v.kind as OpenAction['kind'],target:v.target};
 }
-type Vital={hp:number;maxHp:number;mana:number;maxMana:number;attackAt:number;skillAt:number;deadUntil:number;ore:number;result:string;regenAt:number};
+type Vital={loadout:WorldLoadout;hp:number;maxHp:number;mana:number;maxMana:number;attackAt:number;skillAt:number;deadUntil:number;ore:number;result:string;regenAt:number};
 type InternalMob=Mob&{home:Point;readyAt:number;strikeAt:number;target?:string;damage:Map<string,number>};
 type InternalDrop=Drop&{owner:string;expires:number};
 /** All combat, mobs and trial loot are process-local; no durable account/economy writes. */
@@ -35,7 +35,7 @@ export class OpenWorldCombat{
  constructor(epoch:string){this.epoch=epoch;}
  private vital(p:Fighter,now:number){
   let v=this.vitals.get(p.id);
-  if(!v){const c=createCombat(p.kind,WEAPONS[p.kind],'training_slime');v={hp:c.hp,maxHp:c.maxHp,mana:c.mana,maxMana:c.maxMana,attackAt:0,skillAt:0,deadUntil:0,ore:0,result:'',regenAt:now+1000};this.vitals.set(p.id,v);}
+  if(!v){const loadout=p.loadout??baseWorldLoadout(p.kind),c=createCombat(p.kind,loadout.weapon,'training_slime');v={loadout:{...loadout},hp:c.hp+loadout.hp,maxHp:c.maxHp+loadout.hp,mana:c.mana+loadout.mana,maxMana:c.maxMana+loadout.mana,attackAt:0,skillAt:0,deadUntil:0,ore:0,result:'',regenAt:now+1000};this.vitals.set(p.id,v);}
   return v;
  }
  private event(kind:CombatEvent['kind'],actor:string,target:string,amount:number,p:Point,now:number){
@@ -72,8 +72,8 @@ export class OpenWorldCombat{
    if(dist(m,target)<=42&&clearLine(m,target)){
     if(m.state!=='windup'){m.state='windup';m.strikeAt=now+450;}
     if(now>=m.strikeAt){
-     const v=this.vital(target,now),c=createCombat(target.kind,WEAPONS[target.kind],m.kind);
-     const amount=Math.min(v.hp,damage(trainingEnemies[m.kind].power,trainingEnemies[m.kind].damage,c.kind==='berserker'?8:c.kind==='ranger'?4:3,c.kind==='berserker'?3:c.kind==='ranger'?5:9));
+     const v=this.vital(target,now),c=createCombat(target.kind,v.loadout.weapon,m.kind);
+     const amount=Math.min(v.hp,damage(trainingEnemies[m.kind].power,trainingEnemies[m.kind].damage,(c.kind==='berserker'?8:c.kind==='ranger'?4:3)+v.loadout.armor,(c.kind==='berserker'?3:c.kind==='ranger'?5:9)+v.loadout.resist));
      v.hp-=amount;this.event('hit',m.id,target.id,amount,target,now);
      if(!v.hp){v.deadUntil=now+4000;v.result='DEFEATED';}
      m.strikeAt=now+1200;
@@ -101,13 +101,13 @@ export class OpenWorldCombat{
   const m=this.mobs.find(m=>m.id===action.target);
   if(!m||!m.hp)return finish('TARGET_UNAVAILABLE');
   if(!hostile(p)||!hostile(m))return finish('SAFE_ZONE');
-  const w=weaponProfiles[WEAPONS[p.kind]],skill=action.kind==='skill';
+  const w=weaponProfiles[v.loadout.weapon],skill=action.kind==='skill';
   const reach=36+w.reach*22+(skill?12:0);
   if(dist(p,m)>reach||!clearLine(p,m))return finish('OUT_OF_RANGE');
   if(now<v.attackAt||skill&&now<v.skillAt)return finish('COOLDOWN');
   if(skill&&v.mana<w.manaCost)return finish('NO_MANA');
   v.attackAt=now+550;if(skill){v.skillAt=now+1000*w.cooldown;v.mana-=w.manaCost;}
-  const e=trainingEnemies[m.kind],amount=Math.min(m.hp,damage(skill?w.skillPower:w.power,w.damage,e.armor,e.resist));
+  const e=trainingEnemies[m.kind],amount=Math.min(m.hp,damage((skill?w.skillPower:w.power)+v.loadout.attack+(skill?v.loadout.skill:0),w.damage,e.armor,e.resist));
   m.hp-=amount;m.damage.set(p.id,(m.damage.get(p.id)??0)+amount);
   this.event(action.kind,p.id,m.id,amount,m,now);
   if(!m.hp){
@@ -120,7 +120,7 @@ export class OpenWorldCombat{
  }
  view(p:Fighter,now:number):CombatView{
   const v=this.vital(p,now);
-  return {epoch:this.epoch,selfId:p.id,hp:v.hp,maxHp:v.maxHp,mana:v.mana,maxMana:v.maxMana,attackMs:Math.max(0,Math.ceil(v.attackAt-now)),skillMs:Math.max(0,Math.ceil(v.skillAt-now)),deadMs:Math.max(0,Math.ceil(v.deadUntil-now)),ore:v.ore,result:v.result,
+  return {epoch:this.epoch,selfId:p.id,weapon:v.loadout.weapon,hp:v.hp,maxHp:v.maxHp,mana:v.mana,maxMana:v.maxMana,attackMs:Math.max(0,Math.ceil(v.attackAt-now)),skillMs:Math.max(0,Math.ceil(v.skillAt-now)),deadMs:Math.max(0,Math.ceil(v.deadUntil-now)),ore:v.ore,result:v.result,
    mobs:this.mobs.filter(m=>dist(p,m)<=RANGE).map(({id,kind,x,y,hp,maxHp,state})=>({id,kind,x,y,hp,maxHp,state})),
    drops:[...this.drops.values()].filter(d=>d.owner===p.id&&dist(p,d)<=RANGE).map(({id,item,quantity,x,y})=>({id,item,quantity,x,y})),
    events:this.events.filter(e=>dist(e,p)<=RANGE).slice(-16).map(({at,...e})=>e)};
