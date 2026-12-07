@@ -1,5 +1,7 @@
 import {maskFromDirections,type WorldSnapshot,type WorldPlayer,type WorldJoin} from '../../../packages/game-core/src/world-sync.ts';
 import {decodeWorldPacket} from '../../../packages/game-core/src/world-delta.ts';
+import type {CombatView,OpenAction} from '../../../packages/game-core/src/open-world-combat.ts';
+import {isEnemy} from '../../../packages/game-core/src/combat.ts';
 import {LocalPrediction} from './world-prediction.ts';
 import {canStand,type Direction,type Point} from '../../../packages/game-core/src/exploration.ts';
 export type WorldConnection='connecting'|'online'|'reconnecting'|'in-use'|'unauthorized';
@@ -32,11 +34,19 @@ export class WorldBuffer{
   return {self:blend(c.self,p?.self),peers:now-this.arrived>1200?[]:c.peers.map(v=>blend(v,p?.peers.find(o=>o.id===v.id)))};
  }
 }
-export function connectWorld(options:{input:()=>ReadonlySet<Direction>;running:()=>boolean;status:(s:WorldConnection)=>void;clearInput:()=>void;snapshot:(s:WorldSnapshot)=>void}){
+function validCombat(v:unknown):v is CombatView{
+ if(!v||typeof v!=='object')return false;
+ const c=v as CombatView;
+ if(![c.hp,c.maxHp,c.mana,c.maxMana,c.attackMs,c.skillMs,c.deadMs,c.ore].every(n=>Number.isSafeInteger(n)&&n>=0)||c.maxHp<1||c.maxMana<1||c.hp>c.maxHp||c.mana>c.maxMana||c.ore>10000||typeof c.result!=='string'||c.result.length>64)return false;
+ return Array.isArray(c.mobs)&&c.mobs.length<=5&&c.mobs.every(m=>m&&typeof m.id==='string'&&isEnemy(m.kind)&&canStand(m)&&Number.isInteger(m.hp)&&Number.isInteger(m.maxHp)&&m.hp>=0&&m.maxHp>0&&m.hp<=m.maxHp&&['idle','chase','windup','dead'].includes(m.state))&&Array.isArray(c.drops)&&c.drops.length<=40&&c.drops.every(d=>d&&typeof d.id==='string'&&d.item==='ore'&&d.quantity===1&&canStand(d))&&Array.isArray(c.events)&&c.events.length<=16&&c.events.every(e=>e&&Number.isSafeInteger(e.id)&&['attack','skill','hit','kill','pickup','respawn'].includes(e.kind)&&typeof e.actor==='string'&&typeof e.target==='string'&&Number.isSafeInteger(e.amount)&&e.amount>=0&&canStand(e));
+}
+export function connectWorld(options:{combat?:(v:CombatView|undefined)=>void;input:()=>ReadonlySet<Direction>;running:()=>boolean;status:(s:WorldConnection)=>void;clearInput:()=>void;snapshot:(s:WorldSnapshot)=>void}){
  const buffer=new WorldBuffer(),prediction=new LocalPrediction(),client=crypto.randomUUID();
- let connected=false,base=0;
+ let connected=false,base=0,combat:CombatView|undefined;
+ let pending:{action:OpenAction;until:number}|undefined;
+ function receiveCombat(v:unknown){if(v!==undefined&&!validCombat(v))throw Error('INVALID_COMBAT');combat=v as CombatView|undefined;options.combat?.(combat);}
  const available=()=>!document.hidden&&navigator.onLine!==false;
- function report(s:WorldConnection){connected=s==='online';if(!connected)prediction.stop();options.status(s);}
+ function report(s:WorldConnection){connected=s==='online';if(!connected){prediction.stop();pending=undefined;options.combat?.(undefined);}options.status(s);}
  let alive=true,lease='',seq=0,timer=0,controller:AbortController|undefined,failures=0,terminal=false;
  const post=async(path:string,body:object)=>{
   const c=new AbortController();controller=c;
@@ -55,16 +65,19 @@ export function connectWorld(options:{input:()=>ReadonlySet<Direction>;running:(
     if(r.status===409&&r.value?.error==='WORLD_IN_USE'){report('in-use');delay=1800;return;}
     if(r.status!==200)throw Error('JOIN');
     const joined=r.value as WorldJoin;if(typeof joined.lease!=='string'||!valid(joined.snapshot))throw Error('INVALID_JOIN');
-    lease=joined.lease;seq=joined.snapshot.ack;base=0;buffer.push(joined.snapshot,performance.now(),true);prediction.confirm(joined.snapshot.self,performance.now(),true);options.snapshot(joined.snapshot);
+    lease=joined.lease;seq=joined.snapshot.ack;base=0;buffer.push(joined.snapshot,performance.now(),true);prediction.confirm(joined.snapshot.self,performance.now(),true);receiveCombat(joined.combat);options.snapshot(joined.snapshot);
    }else{
-    const mask=maskFromDirections(options.input());
-    const r=await post('/input',{lease,seq:++seq,mask,run:options.running(),base});if(!alive)return;
+    const mask=maskFromDirections(combat?.hp===0?new Set<Direction>():options.input());
+    const action=pending&&pending.until>=performance.now()?pending.action:undefined;pending=undefined;
+    const r=await post('/input',{lease,seq:++seq,mask,run:combat?.hp!==0&&options.running(),base,...(action?{action}:{})});if(!alive)return;
     if(r.status===401){options.clearInput();report('unauthorized');terminal=true;return;}
     if(r.status===404||r.value?.error==='STALE_INPUT'){lease='';base=0;options.clearInput();report('reconnecting');delay=500;return;}
     if(r.status!==200)throw Error('SYNC');
-    const snapshot=decodeWorldPacket(r.value,base?buffer.latest():undefined);
+    const envelope=r.value&&!Array.isArray(r.value)&&typeof r.value==='object'&&Object.hasOwn(r.value,'world');
+    const snapshot=decodeWorldPacket(envelope?r.value.world:r.value,base?buffer.latest():undefined);
     if(!snapshot||snapshot.ack!==seq){base=0;throw Error('INVALID_WIRE');}
-    const now=performance.now();buffer.push(snapshot,now);prediction.confirm(snapshot.self,now,!connected);base=snapshot.ack;options.snapshot(snapshot);
+    receiveCombat(envelope?r.value.combat:undefined);
+    const now=performance.now();buffer.push(snapshot,now);prediction.confirm(snapshot.self,now,!connected||combat?.hp===0);base=snapshot.ack;options.snapshot(snapshot);
    }
    failures=0;if(available())report('online');else{options.clearInput();report('reconnecting');}
   }catch{if(alive){options.clearInput();report('reconnecting');delay=Math.min(2000,250*2**Math.min(++failures,3));}}
@@ -73,5 +86,5 @@ export function connectWorld(options:{input:()=>ReadonlySet<Direction>;running:(
  const suspend=()=>{if(alive&&!terminal&&!available()){options.clearInput();report('reconnecting');controller?.abort();}};
  window.addEventListener('offline',suspend);document.addEventListener('visibilitychange',suspend);
  report('connecting');void poll();
- return {buffer,sample(now:number){const view=buffer.sample(now);if(!view)return;const self=prediction.sample(now,options.input(),options.running(),connected&&available());return {self:self??view.self,peers:connected&&available()?view.peers:[]};},dispose(){alive=false;window.removeEventListener('offline',suspend);document.removeEventListener('visibilitychange',suspend);clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();prediction.clear();}};
+ return {buffer,action(action:OpenAction){if(!connected||!available()||!combat||!combat.hp||pending)return false;pending={action,until:performance.now()+400};return true;},cancelAction(){pending=undefined;},sample(now:number){const view=buffer.sample(now);if(!view)return;const self=prediction.sample(now,options.input(),options.running(),connected&&available()&&combat?.hp!==0);return {self:self??view.self,peers:connected&&available()?view.peers:[],combat:connected&&available()?combat:undefined};},dispose(){alive=false;window.removeEventListener('offline',suspend);document.removeEventListener('visibilitychange',suspend);clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();prediction.clear();}};
 }
