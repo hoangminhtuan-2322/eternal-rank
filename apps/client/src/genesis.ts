@@ -8,7 +8,7 @@ import {preloadDirectionalAtlas,createDirectionalView,explorationActions,painted
 import type {CombatView,OpenAction} from '../../../packages/game-core/src/open-world-combat.ts';
 import type {EnemyId,WeaponId} from '../../../packages/game-core/src/combat.ts';
 import type {WorldPlayer} from '../../../packages/game-core/src/world-sync.ts';
-import {combatCamera,combatCameraStep,layoutCombatLabels,type LabelAnchor,mobPose,peerLabelLane,withinCombatView} from './combat-presentation.ts';
+import {combatCamera,combatCameraStep,layoutCombatLabels,type LabelAnchor,mobPose,advancedMobPose,overlapOpacity,peerLabelLane,withinCombatView} from './combat-presentation.ts';
 import {smoothMotion} from './visual-motion.ts';
 import {lightingProfile} from './environment-light.ts';
 import {weatherClock,weatherProfile,rainDrop,rainFrame,fogBand} from './environment-weather.ts';
@@ -58,11 +58,17 @@ class GenesisScene extends Phaser.Scene{
  private readonly decorationBudget=new AdaptiveDecorations();
  private wasVisible=true;
  private peers=new Map<string,{hero:ReturnType<typeof createHero>;label:Phaser.GameObjects.Text;position:Point;gait:number;blend:number;striking:boolean}>();
- private foes=new Map<string,{sprite:Phaser.GameObjects.Image;hp:Phaser.GameObjects.Rectangle;track:Phaser.GameObjects.Rectangle;label:Phaser.GameObjects.Text;ring:Phaser.GameObjects.Ellipse;shadow:Phaser.GameObjects.Ellipse;hazard?:Phaser.GameObjects.Ellipse;base:number;gait:number;state:CombatView['mobs'][number]['state'];stateAt:number;hitAt:number;lastHp:number}>();
+ private foes=new Map<string,{sprite:Phaser.GameObjects.Image;hp:Phaser.GameObjects.Rectangle;track:Phaser.GameObjects.Rectangle;label:Phaser.GameObjects.Text;ring:Phaser.GameObjects.Ellipse;shadow:Phaser.GameObjects.Ellipse;hazard?:Phaser.GameObjects.Ellipse;base:number;gait:number;motionBlend:number;state:CombatView['mobs'][number]['state'];stateAt:number;hitAt:number;lastHp:number}>();
  private loot=new Map<string,Phaser.GameObjects.Text>();
  private combatEffects:{view:Phaser.GameObjects.Text;until:number}[]=[];
  private lastCombatEvent=0;
  private combatEpoch='';
+ private dungeonFloor?:Phaser.GameObjects.Image;
+ private dungeonSigil?:Phaser.GameObjects.Ellipse;
+ private dungeonRoomLabel?:Phaser.GameObjects.Text;
+ private dungeonRegion=false;
+ private surfaceNpcViews:{setVisible:(v:boolean)=>unknown}[]=[];
+ private regionLabel?:Phaser.GameObjects.Text;
  private strikes=new Map<string,{at:number;skill:boolean;target:Point;weapon?:WeaponId}>();
  private impacts:{view:Phaser.GameObjects.Ellipse;until:number;start:number}[]=[];
  private trails:{view:Phaser.GameObjects.Ellipse;from:Point;to:Point;start:number;until:number}[]=[];
@@ -74,7 +80,7 @@ class GenesisScene extends Phaser.Scene{
   drawTerrain(this);
   if(this.options.combatEnabled){
    this.add.rectangle(WORLD.width/2,900,WORLD.width,2,0xca8858,.65).setDepth(1);
-   this.add.text(WORLD.width/2,905,'WILDS · PvE',{fontSize:'12px',color:'#ebc5a4',stroke:'#14221d',strokeThickness:3}).setOrigin(.5,0).setDepth(2);
+   this.regionLabel=this.add.text(WORLD.width/2,905,'WILDS · PvE',{fontSize:'12px',color:'#ebc5a4',stroke:'#14221d',strokeThickness:3}).setOrigin(.5,0).setDepth(2);
   }
   this.beacon=createTrialBeacon(this,this.options.settings);
   const animateEnvironment=!this.options.settings.reduced&&this.options.settings.quality==='high';
@@ -83,6 +89,7 @@ class GenesisScene extends Phaser.Scene{
    if(animateEnvironment&&tree)this.trees.push(tree);
   }
   for(const p of this.options.landmarks??[]){
+   const before=this.children.list.length;
    if(p.kind==='gate'){
     this.add.ellipse(p.x,p.y,84,42,0x92d6f1,.19).setStrokeStyle(2,0xade6fc,.9).setDepth(p.y-1);
     this.add.text(p.x,p.y-14,'✦',{fontSize:'30px',color:'#b5e7ff'}).setOrigin(.5,1).setDepth(p.y);
@@ -93,6 +100,7 @@ class GenesisScene extends Phaser.Scene{
     else this.add.circle(p.x,p.y-24,10,0xcbb888).setDepth(p.y);
    }
    this.add.text(p.x,p.y-88,p.label,{fontSize:'12px',fontFamily:'system-ui',color:'#f8dfa8',backgroundColor:'#17242b',padding:{x:5,y:3}}).setOrigin(.5,1).setDepth(p.y+1);
+   if(p.kind==='npc')for(const child of this.children.list.slice(before)){if('setVisible' in child)this.surfaceNpcViews.push(child as unknown as {setVisible:(v:boolean)=>unknown});}
   }
   this.hero=createHero(this,this.options.kind);
   if(this.options.combatEnabled)this.hero.shadow.setStrokeStyle(1.5,0xade5ef,.85);
@@ -213,7 +221,32 @@ class GenesisScene extends Phaser.Scene{
    if(inView(light.x,light.y,sx,sy,width,height,160))light.setAlpha(reflectionPulse(this.reflectionBase,i,this.atmosphereTime));
   }
  }
+ private updateRegion(c:CombatView|undefined){
+  if(!c)return;
+  const inside=!!c.dungeon;
+  if(inside!==this.dungeonRegion){
+   this.dungeonRegion=inside;
+   for(const view of this.surfaceNpcViews)view.setVisible(!inside);
+   this.regionLabel?.setVisible(!inside);
+   if(inside&&!this.dungeonFloor){
+    const key='ugw042-stone-floor';
+    if(!this.textures.exists(key)){
+     const tex=this.textures.createCanvas(key,WORLD.width,300);
+     if(tex){const ctx=tex.context;ctx.fillStyle='#354044';ctx.fillRect(0,0,WORLD.width,300);
+      for(let y=0;y<300;y+=36)for(let x=-40;x<WORLD.width;x+=80){const px=x+(y%72?40:0);ctx.fillStyle=['#424b4c','#394547','#4a5352'][Math.abs((x/40+y/36)|0)%3];ctx.fillRect(px+1,y+1,78,34);ctx.fillStyle='#58605a';ctx.fillRect(px+2,y+2,76,2);ctx.fillStyle='#252f33';ctx.fillRect(px+2,y+32,76,2);}
+      const shade=ctx.createLinearGradient(0,0,0,300);shade.addColorStop(0,'rgba(24,34,42,.18)');shade.addColorStop(.55,'rgba(20,24,30,0)');shade.addColorStop(1,'rgba(15,18,26,.42)');ctx.fillStyle=shade;ctx.fillRect(0,0,WORLD.width,300);tex.refresh();}
+    }
+    if(this.textures.exists(key))this.dungeonFloor=this.add.image(0,800,key).setOrigin(0).setDepth(-95);
+    this.dungeonSigil=this.add.ellipse(800,986,200,92,0x90b3b6,.08).setStrokeStyle(2,0xb7d4ca,.55).setDepth(-94);
+    this.dungeonRoomLabel=this.add.text(800,915,'',{fontSize:'13px',color:'#d8e5da',stroke:'#20292d',strokeThickness:3}).setOrigin(.5,0).setDepth(2);
+   }
+   this.dungeonFloor?.setVisible(inside);this.dungeonSigil?.setVisible(inside);this.dungeonRoomLabel?.setVisible(inside);
+  }
+  if(c.dungeon){const text='MOSS CAVERN · '+c.dungeon.room+'/3';if(this.dungeonRoomLabel?.text!==text)this.dungeonRoomLabel?.setText(text);}
+ }
  private updateCombat(c:CombatView|undefined,delta:number,time:number){
+  if(c&&c.epoch!==this.combatEpoch){for(const e of this.combatEffects)e.view.destroy();this.combatEffects=[];for(const e of this.impacts)e.view.destroy();this.impacts=[];for(const e of this.trails)e.view.destroy();this.trails=[];this.labelOffsets.clear();this.labelLayoutAt=-1000;}
+  this.updateRegion(c);
   const camera=this.cameraPosition,selected=this.options.selectedTarget?.();
   const mobs=c?.mobs.filter(m=>withinCombatView(m,camera,115)&&(m.hp>0||this.foes.has(m.id)))??[],ids=new Set(mobs.map(m=>m.id));
   for(const [id,v] of this.foes)if(!ids.has(id)){v.sprite.destroy();v.hp.destroy();v.track.destroy();v.label.destroy();v.ring.destroy();v.shadow.destroy();v.hazard?.destroy();this.foes.delete(id);}
@@ -229,16 +262,17 @@ class GenesisScene extends Phaser.Scene{
     const track=this.add.rectangle(m.x,m.y-76,50,5,0x211b1b);
     const hp=this.add.rectangle(m.x-25,m.y-76,50,4,0xc74d42).setOrigin(0,.5);
     const label=this.add.text(m.x,m.y-88,'',{fontSize:'11px',color:'#ffdbba',stroke:'#201717',strokeThickness:3}).setOrigin(.5,1);
-    v={sprite,hp,track,label,ring,shadow,base,gait:0,state:m.state,stateAt:time,hitAt:-1000,lastHp:m.hp};this.foes.set(m.id,v);
+    v={sprite,hp,track,label,ring,shadow,base,gait:0,motionBlend:0,state:m.state,stateAt:time,hitAt:-1000,lastHp:m.hp};this.foes.set(m.id,v);
    }
    if(v.state!==m.state){v.state=m.state;v.stateAt=time;if(m.hp>0)v.sprite.setInteractive({useHandCursor:true});else v.sprite.disableInteractive();}
    if(m.hp<v.lastHp)v.hitAt=time;
    v.lastHp=m.hp;
    const x=smoothMotion(v.sprite.x,m.x,delta,75),y=smoothMotion(v.sprite.y,m.y,delta,75);
    const travel=Math.hypot(x-v.sprite.x,y-v.sprite.y);
-   v.gait=(v.gait+travel)%14;
+   v.gait=(v.gait+travel)%(this.options.interactiveEnabled?192:14);
+   v.motionBlend=smoothMotion(v.motionBlend,m.state==='chase'?Math.min(1,travel*1000/Math.max(1,delta)/85):0,delta,100);
    if(Math.abs(m.x-v.sprite.x)>1)v.sprite.setFlipX(m.x<v.sprite.x);
-   const pose=mobPose(m.kind,m.state,v.gait,time-v.stateAt,time-v.hitAt,this.options.settings.reduced);
+   const pose=this.options.interactiveEnabled?advancedMobPose(m.kind,m.state,v.gait,v.motionBlend,time-v.stateAt,time-v.hitAt,this.options.settings.reduced,!!m.boss):mobPose(m.kind,m.state,v.gait,time-v.stateAt,time-v.hitAt,this.options.settings.reduced);
    v.sprite.setPosition(x,y).setDepth(y).setScale(v.base*pose.sx,v.base*pose.sy).setRotation(pose.angle).setAlpha(pose.alpha).setVisible(m.hp>0||time-v.stateAt<440);
    const tint=time-v.hitAt<130?0xff9c86:m.state==='windup'?0xffc58b:0xffffff;
    if(v.sprite.tintTopLeft!==tint)v.sprite.setTint(tint);
@@ -294,7 +328,7 @@ class GenesisScene extends Phaser.Scene{
   hero.body.scaleX=stableFacing(hero.body.scaleX,dx,dy);
   const weapon=strike.weapon??classWeapon[kind];hero.setWeapon(weapon);
   hero.rig?.attack(weapon,time-strike.at,strike.skill,false,dy/(Math.hypot(dx,dy)||1),this.options.settings.reduced);
-  hero.setStrike(time-strike.at,strike.skill,dy/(Math.hypot(dx,dy)||1),this.options.settings.reduced);
+  hero.setStrike(time-strike.at,strike.skill,dy/(Math.hypot(dx,dy)||1),this.options.settings.reduced,this.options.interactiveEnabled);
  }
  private updatePeers(players:WorldPlayer[],delta:number,time:number){
   const camera=this.cameras.main;
@@ -313,7 +347,9 @@ class GenesisScene extends Phaser.Scene{
    const actualSpeed=delta>0?travel*1000/delta:0;
    v.hero.root.setPosition(p.x,p.y).setDepth(p.y);
    v.label.setPosition(p.x,p.y-114-(this.options.combatEnabled&&!this.options.interactiveEnabled?peerLabelLane(this.position,p,visible):0)).setDepth(p.y+2).setVisible(true);
-   v.hero.root.setAlpha(this.options.combatEnabled&&Math.hypot(p.x-this.position.x,p.y-this.position.y)<30?.72:1);
+   const distance=Math.hypot(p.x-this.position.x,p.y-this.position.y);
+   v.hero.root.setAlpha(this.options.interactiveEnabled?overlapOpacity(distance,this.options.settings.reduced):this.options.combatEnabled&&distance<30?.72:1);
+   if(this.options.interactiveEnabled&&distance<30)v.hero.root.setDepth(Math.min(p.y,this.position.y-.01));
    const moving=travel>.01&&travel<60;
    if(travel>=60)v.hero.rig?.resetContacts();
    if(moving)v.hero.body.scaleX=stableFacing(v.hero.body.scaleX,dx/travel,dy/travel);
@@ -369,7 +405,7 @@ class GenesisScene extends Phaser.Scene{
   this.cameras.main.setScroll(camera.x,camera.y);
   if(this.options.combatEnabled)this.updateCombat(shared?.combat,delta,time);
   if(this.options.sharedWorld)this.updatePeers(shared?.peers??[],delta,time);
-  if(this.options.interactiveEnabled)this.arrangeLabels(time);
+  if(this.options.interactiveEnabled){this.hero.root.setDepth(this.position.y);this.arrangeLabels(time);}
   this.lantern?.setPosition(next.x,next.y+1);
   const visible=this.options.decorationsVisible?.()!==false;
   // Avoid software/GPU rendering of the offscreen Sanctuary. Keep simulation and mobile input alive.
