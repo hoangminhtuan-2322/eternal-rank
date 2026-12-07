@@ -13,7 +13,7 @@ export function parseWorldInput(value:unknown):WorldInput|undefined{
  return {seq:v.seq,mask:v.mask,run:v.run};
 }
 type Identity={owner:string;id:string;name:string;kind:HeroClass};
-type Entry={identity:Identity;session:string;client:string;lease:string;position:Point;velocity:Point;input:WorldInput;seen:number;inputAt:number;verified:number;present:boolean};
+type Entry={identity:Identity;session:string;client:string;lease:string;position:Point;velocity:Point;input:WorldInput;seen:number;inputAt:number;verified:number;present:boolean;baseline?:WorldSnapshot};
 type Result<T>={ok:true;value:T}|{ok:false;error:'WORLD_FULL'|'WORLD_IN_USE'|'WORLD_EXPIRED'|'STALE_INPUT'};
 export class WorldEngine{
  private readonly actors=new Map<string,Entry>();
@@ -71,13 +71,16 @@ export class WorldEngine{
   if(!e||e.lease!==lease||e.session!==session||!this.live(e,now))return false;
   e.verified=now;return true;
  }
+ baseline(lease:string,session:string,now:number):WorldSnapshot|undefined{
+  const b=this.binding(lease,session,now);return b?this.actors.get(b.owner)?.baseline:undefined;
+ }
  exchange(lease:string,session:string,input:WorldInput,now:number):Result<WorldSnapshot>{
   const binding=this.binding(lease,session,now);
   if(!binding)return {ok:false,error:'WORLD_EXPIRED'};
   const e=this.actors.get(binding.owner)!;
   if(!parseWorldInput(input)||input.seq<=e.input.seq||input.seq-e.input.seq>64)return {ok:false,error:'STALE_INPUT'};
   e.input={...input};e.inputAt=now;e.seen=now;
-  return {ok:true,value:this.snapshot(e,now)};
+  const value=this.snapshot(e,now);e.baseline=value;return {ok:true,value};
  }
  leave(lease:string,session:string,now:number){
   const binding=this.binding(lease,session,now);if(!binding)return false;
@@ -86,5 +89,6 @@ export class WorldEngine{
  revoke(lease:string,session:string,now:number){
   const binding=this.binding(lease,session,now);if(binding)this.actors.delete(binding.owner);
  }
+ revokeSession(session:string){for(const [owner,e] of this.actors)if(e.session===session)this.actors.delete(owner);}
  clear(){this.actors.clear();}
 }
