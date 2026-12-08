@@ -8,11 +8,20 @@ const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]];
 const norm=p=>Math.hypot(...p);
 const local=(p,v,h)=>sub(p,v.root).map(x=>x*h/v.height);
 export function shortestTurn(from,to){return Math.atan2(Math.sin(to-from),Math.cos(to-from));}
+function sectorAt(yaw){
+ const index=wrap(yaw)/sector,nearest=Math.round(index);
+ const exact=Math.abs(index-nearest)<1e-12;
+ return {i:exact?nearest%8:Math.floor(index),t:exact?0:index-Math.floor(index)};
+}
+function available(views,yaw){
+ const {i,t}=sectorAt(yaw);
+ return !!views?.[HEADINGS[i]]&&(t===0||!!views?.[HEADINGS[(i+1)%8]]);
+}
 // Interpolate authored geometry, not pixels. Heading order is S, SE, E, ...
 export function turnGeometry(views,yaw,height=DISPLAY_HEIGHT){
  if(!Number.isFinite(yaw)||!Number.isFinite(height)||height<=0)throw Error('Invalid turn geometry');
- const index=wrap(yaw)/sector,i=Math.floor(index),t=index-i;
- const a=views[HEADINGS[i]],b=views[HEADINGS[(i+1)%8]],legs={};
+ const {i,t}=sectorAt(yaw),from=HEADINGS[i],to=t===0?from:HEADINGS[(i+1)%8];
+ const a=views?.[from],b=views?.[to],legs={};
  if(![a,b].every(v=>v&&point(v.root)&&Number.isFinite(v.height)&&v.height>0))throw Error('Missing view');
  for(const side of sides){
   const x=a.legs?.[side],y=b.legs?.[side];
@@ -22,7 +31,7 @@ export function turnGeometry(views,yaw,height=DISPLAY_HEIGHT){
   if(upper<=0||lower<=0)throw Error('Degenerate leg');
   legs[side]={hip:lerp(p[0],q[0],t),knee:lerp(p[1],q[1],t),upper,lower};
  }
- return {from:HEADINGS[i],to:HEADINGS[(i+1)%8],blend:t,legs};
+ return {from,to,blend:t,legs};
 }
 // Exact two-link target, no toe clipping. Use prior knee to retain bend branch.
 function solve(hip,target,leg,previous){
@@ -41,6 +50,7 @@ export function advancePaintedTurn({views,yaw,desired,dt,root,contacts,pelvis=[0
  if(!sides.some(s=>contacts[s].planted))return {accepted:false,yaw:wrap(yaw),reason:'no-support'};
  const cap=Math.min(dt,100)*tau/1000; // one full turn per second; 125ms per sector
  const delta=Math.max(-cap,Math.min(cap,shortestTurn(yaw,desired))),next=wrap(yaw+delta);
+ if(!available(views,next))return {accepted:false,yaw:wrap(yaw),reason:'missing-view'};
  const geometry=turnGeometry(views,next,height),legs={};
  for(const side of sides){
   const c=contacts[side],leg=geometry.legs[side];
