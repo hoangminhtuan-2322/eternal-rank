@@ -583,7 +583,7 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: UGW05 targeted unit tests
         timeout-minutes: 2
-        run: node --experimental-strip-types --test tools/unified-world/input-cadence.test.mjs tools/unified-world/motion-polish.test.mjs tools/unified-world/fit-contacts-equivalence.test.mjs tests/foot-placement.test.ts tools/unified-world/frame-work-profile.test.mjs tools/unified-world/frame-pacing-profile.test.mjs tools/unified-world/recording-comparison.test.mjs tools/unified-world/combat-benchmark-mode.test.mjs
+        run: node --experimental-strip-types --test tools/unified-world/input-cadence.test.mjs tools/unified-world/motion-polish.test.mjs tools/unified-world/fit-contacts-equivalence.test.mjs tests/foot-placement.test.ts tools/unified-world/frame-work-profile.test.mjs tools/unified-world/frame-pacing-profile.test.mjs tools/unified-world/recording-comparison.test.mjs tools/unified-world/combat-benchmark-mode.test.mjs tools/unified-world/locomotion-presentation.test.mjs
       - name: Preflight exact UGW04.3 browser discovery
         timeout-minutes: 1
         run: |
