@@ -4,6 +4,7 @@ import type {CombatView,OpenAction} from '../../../packages/game-core/src/open-w
 import {validCombat,decodeCombat} from '../../../packages/game-core/src/combat-delta.ts';
 import {landmarks,validTrialQuest,type InteractionInput,type InteractionView} from '../../../packages/game-core/src/world-interaction.ts';
 import {LocalPrediction} from './world-prediction.ts';
+import {WORLD_INPUT_POLL_MS,urgentInputDelay,inputIntentChanged} from './world-input-cadence.ts';
 import {canStand,type Direction,type Point} from '../../../packages/game-core/src/exploration.ts';
 export type WorldConnection='connecting'|'online'|'reconnecting'|'in-use'|'unauthorized';
 const api=(import.meta.env?.VITE_API_URL||'http://localhost:3001').replace(/\/$/,'')+'/api/world';
@@ -47,6 +48,11 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
  const available=()=>!document.hidden&&navigator.onLine!==false;
  function report(s:WorldConnection){connected=s==='online';if(!connected){interactionController?.abort();prediction.stop();pending=undefined;options.combat?.(undefined);}options.status(s);}
  let alive=true,lease='',seq=0,timer=0,controller:AbortController|undefined,failures=0,terminal=false;
+ let polling=false,dueAt=Infinity,lastStarted=-Infinity,sentMask=0,sentRun=false;
+ const intent=()=>{const mask=maskFromDirections(portalSync||combat?.hp===0?new Set<Direction>():options.input());return {mask,run:mask!==0&&!portalSync&&combat?.hp!==0&&options.running()};};
+ const schedulePoll=(delay:number)=>{if(!alive||terminal)return;clearTimeout(timer);dueAt=performance.now()+delay;timer=window.setTimeout(()=>{dueAt=Infinity;void poll();},delay);};
+ const wantsFlush=()=>{const v=intent();return !portalSync&&combat?.hp!==0&&(inputIntentChanged(v.mask,v.run,sentMask,sentRun)||!!pending&&pending.until>=performance.now());};
+ const wakeInput=()=>{if(!alive||terminal||!connected||!lease||!available()||interactionController||polling||!wantsFlush())return;const now=performance.now(),delay=urgentInputDelay(now,lastStarted);if(now+delay<dueAt)schedulePoll(delay);};
  const post=async(path:string,body:object)=>{
   const c=new AbortController();controller=c;
   const timeout=window.setTimeout(()=>c.abort(),2500);
@@ -54,10 +60,11 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
   finally{clearTimeout(timeout);if(controller===c)controller=undefined;}
  };
  async function poll(){
-  if(!alive||terminal)return;
-  if(interactionController){timer=window.setTimeout(poll,50);return;}
+  if(!alive||terminal||polling)return;
+  if(interactionController){schedulePoll(50);return;}
+  polling=true;
   let settle!:()=>void;pollIdle=new Promise<void>(resolve=>{settle=resolve;});
-  let delay=200;
+  let delay=WORLD_INPUT_POLL_MS;
   try{
    if(!available()){options.clearInput();report('reconnecting');delay=1000;return;}
    if(!lease){
@@ -68,11 +75,12 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
     const joined=r.value as WorldJoin;if(typeof joined.lease!=='string'||!valid(joined.snapshot))throw Error('INVALID_JOIN');
     const accepted=checkCombat(joined.combat,joined.snapshot.self.id),now=performance.now();
     buffer.push(joined.snapshot,now,true);prediction.confirm(joined.snapshot.self,now,true);
-    lease=joined.lease;seq=joined.snapshot.ack;base=0;receiveCombat(accepted);options.snapshot(joined.snapshot);
+    lease=joined.lease;seq=joined.snapshot.ack;base=0;sentMask=0;sentRun=false;receiveCombat(accepted);options.snapshot(joined.snapshot);
    }else{
-    const mask=maskFromDirections(portalSync||combat?.hp===0?new Set<Direction>():options.input());
+    const {mask,run}=intent();
     const action=!portalSync&&pending&&pending.until>=performance.now()?pending.action:undefined;pending=undefined;
-    const r=await post('/input',{lease,seq:++seq,mask,run:!portalSync&&combat?.hp!==0&&options.running(),base,...(action?{action}:{})});if(!alive)return;
+    lastStarted=performance.now();sentMask=mask;sentRun=run;
+    const r=await post('/input',{lease,seq:++seq,mask,run,base,...(action?{action}:{})});if(!alive)return;
     if(r.status===401){options.clearInput();report('unauthorized');terminal=true;return;}
     if(r.status===404||r.value?.error==='STALE_INPUT'){lease='';base=0;options.clearInput();report('reconnecting');delay=500;return;}
     if(r.status!==200)throw Error('SYNC');
@@ -89,7 +97,7 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
    }
    failures=0;if(available())report('online');else{options.clearInput();report('reconnecting');}
   }catch{if(alive){base=0;options.clearInput();report('reconnecting');delay=Math.min(2000,250*2**Math.min(++failures,3));}}
-  finally{settle();if(alive&&!terminal)timer=window.setTimeout(poll,delay);}
+  finally{polling=false;settle();if(alive&&!terminal){schedulePoll(delay);wakeInput();}}
  }
  const suspend=()=>{if(alive&&!terminal&&!available()){options.clearInput();report('reconnecting');controller?.abort();}};
  window.addEventListener('offline',suspend);document.addEventListener('visibilitychange',suspend);
@@ -110,5 +118,5 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
    if(!l||v.landmark!==l.id||v.window!==l.window||!validTrialQuest(q)||(options.expectInteractive&& !['surface','dungeon'].includes(v.region))||(input.verb==='enter-dungeon'&&v.region!=='dungeon')||(input.verb==='exit-dungeon'&&v.region!=='surface'))return {ok:false,error:'INVALID_INTERACTION'};
    return {ok:true,value:v as InteractionView};
   }catch{return {ok:false,error:'WORLD_UNAVAILABLE'};}finally{clearTimeout(timeout);if(interactionController===c)interactionController=undefined;}
- },action(action:OpenAction){if(!connected||!available()||!combat||!combat.hp||pending||interactionController||portalSync)return false;pending={action,until:performance.now()+400};return true;},cancelAction(){pending=undefined;},sample(now:number){const view=buffer.sample(now);if(!view)return;const self=prediction.sample(now,options.input(),options.running(),connected&&available()&&!portalSync&&combat?.hp!==0);return {self:self??view.self,peers:connected&&available()?view.peers:[],combat:connected&&available()?combat:undefined};},dispose(){alive=false;interactionController?.abort();window.removeEventListener('offline',suspend);document.removeEventListener('visibilitychange',suspend);clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();prediction.clear();}};
+ },action(action:OpenAction){if(!connected||!available()||!combat||!combat.hp||pending||interactionController||portalSync)return false;pending={action,until:performance.now()+400};wakeInput();return true;},notifyInput(){wakeInput();},cancelAction(){pending=undefined;},sample(now:number){const view=buffer.sample(now);if(!view)return;const self=prediction.sample(now,options.input(),options.running(),connected&&available()&&!portalSync&&combat?.hp!==0);return {self:self??view.self,peers:connected&&available()?view.peers:[],combat:connected&&available()?combat:undefined};},dispose(){alive=false;interactionController?.abort();window.removeEventListener('offline',suspend);document.removeEventListener('visibilitychange',suspend);clearTimeout(timer);controller?.abort();if(lease)void fetch(api+'/leave',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({lease}),keepalive:true}).catch(()=>{});buffer.clear();prediction.clear();}};
 }

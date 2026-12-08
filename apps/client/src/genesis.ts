@@ -74,6 +74,8 @@ class GenesisScene extends Phaser.Scene{
  private trails:{view:Phaser.GameObjects.Ellipse;from:Point;to:Point;start:number;until:number}[]=[];
  private firstRenderPending=true;
  private reportedMoving=false;
+ private localPoseUntil=Infinity;
+ private localPoseInitialized=false;
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
  preload(){preloadSceneArtwork(this,this.options.kind);if(this.options.sharedWorld)for(const kind of ['berserker','ranger','elementalist'] as const){if(kind===this.options.kind)continue;this.load.image(heroTextureKey(kind),heroArtwork[kind]);const w=classWeapon[kind];this.load.image(weaponTextureKey(w),weaponArtwork[w]);}if(this.options.combatEnabled)for(const id of Object.keys(weaponArtwork) as WeaponId[])if(!Object.values(classWeapon).includes(id))this.load.image(weaponTextureKey(id),weaponArtwork[id]);if(this.options.combatEnabled)for(const kind of Object.keys(opponentArtwork) as EnemyId[])this.load.image(opponentTextureKey(kind),opponentArtwork[kind]);if(!this.options.usePainted)preloadDirectionalAtlas(this,this.options.kind,explorationActions,this.options.settings.reduced);}
  create(){
@@ -273,7 +275,8 @@ class GenesisScene extends Phaser.Scene{
    v.motionBlend=smoothMotion(v.motionBlend,m.state==='chase'?Math.min(1,travel*1000/Math.max(1,delta)/85):0,delta,100);
    if(Math.abs(m.x-v.sprite.x)>1)v.sprite.setFlipX(m.x<v.sprite.x);
    const pose=this.options.interactiveEnabled?advancedMobPose(m.kind,m.state,v.gait,v.motionBlend,time-v.stateAt,time-v.hitAt,this.options.settings.reduced,!!m.boss):mobPose(m.kind,m.state,v.gait,time-v.stateAt,time-v.hitAt,this.options.settings.reduced);
-   v.sprite.setPosition(x,y).setDepth(y).setScale(v.base*pose.sx,v.base*pose.sy).setRotation(pose.angle).setAlpha(pose.alpha).setVisible(m.hp>0||time-v.stateAt<440);
+   if(v.sprite.depth!==y)v.sprite.setDepth(y);
+   v.sprite.setPosition(x,y).setScale(v.base*pose.sx,v.base*pose.sy).setRotation(pose.angle).setAlpha(pose.alpha).setVisible(m.hp>0||time-v.stateAt<440);
    const tint=time-v.hitAt<130?0xff9c86:m.state==='windup'?0xffc58b:0xffffff;
    if(v.sprite.tintTopLeft!==tint)v.sprite.setTint(tint);
    v.shadow.setPosition(x,y+2).setDepth(y-2).setAlpha(.45*pose.alpha).setVisible(m.hp>0);
@@ -345,11 +348,12 @@ class GenesisScene extends Phaser.Scene{
    }
    const dx=p.x-v.position.x,dy=p.y-v.position.y,travel=Math.hypot(dx,dy);
    const actualSpeed=delta>0?travel*1000/delta:0;
-   v.hero.root.setPosition(p.x,p.y).setDepth(p.y);
+   v.hero.root.setPosition(p.x,p.y);
+   const depth=this.options.interactiveEnabled&&Math.hypot(p.x-this.position.x,p.y-this.position.y)<30?Math.min(p.y,this.position.y-.01):p.y;
+   if(v.hero.root.depth!==depth)v.hero.root.setDepth(depth);
    v.label.setPosition(p.x,p.y-114-(this.options.combatEnabled&&!this.options.interactiveEnabled?peerLabelLane(this.position,p,visible):0)).setDepth(p.y+2).setVisible(true);
    const distance=Math.hypot(p.x-this.position.x,p.y-this.position.y);
    v.hero.root.setAlpha(this.options.interactiveEnabled?overlapOpacity(distance,this.options.settings.reduced):this.options.combatEnabled&&distance<30?.72:1);
-   if(this.options.interactiveEnabled&&distance<30)v.hero.root.setDepth(Math.min(p.y,this.position.y-.01));
    const moving=travel>.01&&travel<60;
    if(travel>=60)v.hero.rig?.resetContacts();
    if(moving)v.hero.body.scaleX=stableFacing(v.hero.body.scaleX,dx/travel,dy/travel);
@@ -405,7 +409,7 @@ class GenesisScene extends Phaser.Scene{
   this.cameras.main.setScroll(camera.x,camera.y);
   if(this.options.combatEnabled)this.updateCombat(shared?.combat,delta,time);
   if(this.options.sharedWorld)this.updatePeers(shared?.peers??[],delta,time);
-  if(this.options.interactiveEnabled){this.hero.root.setDepth(this.position.y);this.arrangeLabels(time);}
+  if(this.options.interactiveEnabled){if(this.hero.root.depth!==this.position.y)this.hero.root.setDepth(this.position.y);this.arrangeLabels(time);}
   this.lantern?.setPosition(next.x,next.y+1);
   const visible=this.options.decorationsVisible?.()!==false;
   // Avoid software/GPU rendering of the offscreen Sanctuary. Keep simulation and mobile input alive.
@@ -435,7 +439,12 @@ class GenesisScene extends Phaser.Scene{
     this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,this.paintedHeading.x,this.paintedHeading.y);
    }
    const atlasShown=this.directional?.update({dx,dy,travel,running:effort>.45,scale:1,reduced:this.options.settings.reduced,reset:resetChanged,dt:frame,intent,committedIntent:!!intent})??false;
-   if(!atlasShown){
+   const striking=!!shared?.combat&&this.strikes.has(shared.combat.selfId);
+   // Solve the painted rig throughout motion, attack and a full idle-settle window,
+   // but stop re-solving identical planted contacts indefinitely at rest.
+   if(!this.localPoseInitialized||moving||striking||resetChanged||visibilityChanged){this.localPoseUntil=time+500;this.localPoseInitialized=true;}
+   const refreshPose=!this.options.interactiveEnabled||!this.hero.rig||time<=this.localPoseUntil||this.walkBlend>.005;
+   if(!atlasShown&&refreshPose){
     const pose=walkPose(this.options.kind,this.gait,this.walkBlend,time,this.options.settings.reduced);
     this.hero.rig?.walk(this.gait,this.options.settings.reduced?0:this.walkBlend,effort,(this.paintedDirectional?this.paintedHeading.x:this.heading.x)*this.hero.body.scaleX,this.paintedDirectional?this.paintedHeading.y:this.heading.y,1,{root:next,dt:frame,enabled:!this.options.settings.reduced});
     this.hero.setStride(pose.stride*(1+effort*.16));

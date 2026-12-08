@@ -29,7 +29,7 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
  const input=useRef(new Set<Direction>()),keys=useRef(new Map<string,Direction>()),pointers=useRef(new Map<number,Direction>()),shifts=useRef(new Set<string>());
  const facing=useRef(new InputFacing()),reset=useRef(0),locked=useRef(blocked),callback=useRef(onInteract),readyRef=useRef(false);
  locked.current=blocked;callback.current=onInteract;
- function sync(pressed=false){const next=new Set([...keys.current.values(),...pointers.current.values()]);input.current=next;facing.current.change(next,pressed);}
+ function sync(pressed=false){const next=new Set([...keys.current.values(),...pointers.current.values()]);input.current=next;facing.current.change(next,pressed);transport.current?.notifyInput();}
  function clear(){transport.current?.cancelAction();keys.current.clear();pointers.current.clear();shifts.current.clear();sync();facing.current.reset();reset.current++;}
  function selectTarget(id:string){targetRef.current=id;setSelected(id);}
  function cycleTarget(reverse:boolean){const p=authoritative.current?.self,c=combatRef.current;if(!p||!c||!c.hp)return;selectTarget(cycleCombatTarget(p,c.mobs,renderTargets.current,targetRef.current,reverse));}
@@ -66,11 +66,11 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
    if(combatEnabled&&e.key==='Tab'&&e.target===stage.current){e.preventDefault();if(!e.repeat)cycleTarget(e.shiftKey);return;}
    if(combatEnabled&&['1','2','f'].includes(e.key.toLowerCase())){e.preventDefault();if(!e.repeat)action(e.key==='1'?'attack':e.key==='2'?'skill':'pickup');return;}
    if(e.key.toLowerCase()==='e'){e.preventDefault();if(!e.repeat)interact();return;}
-   if(e.key==='Shift'){shifts.current.add(e.code);return;}
+   if(e.key==='Shift'){const n=shifts.current.size;shifts.current.add(e.code);if(shifts.current.size!==n)transport.current?.notifyInput();return;}
    const d=keyDirection(e.key);if(!d)return;e.preventDefault();
    if(keys.current.get(e.code)!==d){keys.current.set(e.code,d);sync(true);}
   };
-  const up=(e:KeyboardEvent)=>{shifts.current.delete(e.code);if(keys.current.delete(e.code))sync();};
+  const up=(e:KeyboardEvent)=>{const shift=shifts.current.delete(e.code);if(keys.current.delete(e.code))sync();else if(shift)transport.current?.notifyInput();};
   const hidden=()=>{if(document.hidden)clear();};
   window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',clear);document.addEventListener('visibilitychange',hidden);
   return()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',clear);document.removeEventListener('visibilitychange',hidden);clear();};
