@@ -100,6 +100,8 @@ export function fitContacts(legs:readonly Leg[],feet:readonly FootPose[],spriteS
  const wantedX=clamp(hipX,-limitX,limitX),wantedY=clamp(preferredY,0,limitY);
  let bestX=wantedX,bestY=wantedY,best=Infinity;
  const feasible=(y:number)=>{
+  // Vertical cost alone is a lower bound; equal cost cannot replace the current best.
+  if(1.35*(y-wantedY)**2>=best)return;
   let lo=-limitX,hi=limitX;
   for(const g of geometry){
    const dy=g.ny+g.foot.y-y;
