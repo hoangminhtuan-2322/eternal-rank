@@ -1,4 +1,5 @@
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Page,type Browser} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
 import {createBrowserActor,openBrowserFixtureDb,useBrowserActor} from '../../tests/browser/actor-fixture.ts';
 import {decodeCombat} from '../../packages/game-core/src/combat-delta.ts';
 import type {CombatView} from '../../packages/game-core/src/open-world-combat.ts';
@@ -89,7 +90,7 @@ async function enter(p:Page,username:string,name:string,weapon:'bow'|'crossbow')
   await useBrowserActor(p,actor);
  }finally{await db.end();}
  await p.addInitScript(()=>localStorage.setItem('er.graphics.v1',JSON.stringify({fps:60,quality:'low',reduced:false})));
- await p.goto('/');await expect(surface(p)).toHaveAttribute('data-world-connection','online',{timeout:20000});await expect(surface(p)).toHaveAttribute('data-scene','ready',{timeout:20000});await expect(region(p)).toHaveAttribute('data-interactive-mode','true');await expect(root(p).locator('canvas')).toHaveCount(1);return id;
+ await p.goto('/?ugw05-metrics=1');await expect(surface(p)).toHaveAttribute('data-world-connection','online',{timeout:20000});await expect(surface(p)).toHaveAttribute('data-scene','ready',{timeout:20000});await expect(region(p)).toHaveAttribute('data-interactive-mode','true');await expect(root(p).locator('canvas')).toHaveCount(1);return id;
 }
 async function assets(ids:string[]){
  const db=openBrowserFixtureDb();try{
@@ -100,6 +101,19 @@ async function assets(ids:string[]){
    snapshot[table]=(await db.query('SELECT to_jsonb(t) AS row FROM er.'+table+' t WHERE '+key+'=ANY($1::uuid[]) ORDER BY to_jsonb(t)::text',[ids])).rows;
   }return snapshot;
  }finally{await db.end();}
+}
+// Chromium's cumulative process CPU seconds and Linux RSS; RSS sums include shared pages.
+async function browserResources(browser:Browser){
+ const session=await browser.newBrowserCDPSession();
+ try{
+  const {processInfo}=await session.send('SystemInfo.getProcessInfo');
+  const processes=await Promise.all(processInfo.map(async p=>{
+   let rssKiB:number|null=null;
+   if(process.platform==='linux'&&Number.isSafeInteger(p.id)&&p.id>0){try{const status=await readFile('/proc/'+p.id+'/status','utf8');const match=status.match(/^VmRSS:\s+(\d+)\s+kB/m);if(match)rssKiB=Number(match[1]);}catch{/* exited or inaccessible process */}}
+   return {id:p.id,type:p.type,cpuSeconds:p.cpuTime,rssKiB};
+  }));
+  return {at:performance.now(),processes};
+ }finally{await session.detach();}
 }
 type Observer=ReturnType<typeof observe>;
 async function attack(p:Page,get:Observer,id:string){
@@ -159,6 +173,7 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   b.on('response',async r=>{if(r.ok()&&r.url().endsWith('/api/world/join'))leaseB=(await r.json()).lease;});
   const ids=[await enter(page,'browser_ugw042_a','Cavern A','bow'),await enter(b,'browser_ugw042_b','Cavern B','crossbow')];
   await expect.poll(()=>!!leaseA&&!!leaseB&&!!va()&&!!vb()).toBe(true);await safeHud(page);await safeHud(b);
+  const resourcesBefore=await browserResources(browser);
   const denied=await page.request.post(api+'/interact',{headers:{origin},data:{lease:leaseA,landmark:'warden',verb:'accept'}});expect(denied.status()).toBe(409);
   expect((await b.request.post(api+'/interact',{headers:{origin},data:{lease:leaseA,landmark:'warden',verb:'open'}})).status()).toBe(404);
   await npc(page,670,650);await page.getByRole('button',{name:'Túi đồ & trang bị',exact:true}).click();
@@ -207,6 +222,9 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   const cadence=await combatCadence;
   expect(cadence.every(c=>c.count>0&&c.p50!==null&&c.p95!==null)).toBe(true);
   const combatFps=[Number(await surface(page).getAttribute('data-fps')),Number(await surface(b).getAttribute('data-fps'))];
+  const render=[await root(page).locator('canvas').getAttribute('data-ugw05-render'),await root(b).locator('canvas').getAttribute('data-ugw05-render')].map(s=>s?JSON.parse(s):null);
+  expect(render.every(r=>r&&r.count>0&&Number.isFinite(r.fps)&&r.fps>0&&Number.isFinite(r.p95))).toBe(true);
+  console.log('UGW05_POST_RENDER '+JSON.stringify(render));
   expect(combatFps.every(n=>Number.isFinite(n)&&n>0)).toBe(true);
   const epoch=va()!.epoch,retired=leaseA;const renewed=page.waitForResponse(r=>r.ok()&&r.url().endsWith('/api/world/join'),{timeout:15000});
   expect((await page.request.post(api+'/leave',{headers:{origin},data:{lease:retired}})).status()).toBe(200);
@@ -229,5 +247,11 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   await expect(surface(page)).toHaveAttribute('data-npc-quest','completed');
   expect(await assets(ids)).toEqual(before);
   console.log('UGW042_BROWSER '+JSON.stringify({browserRaf:cadence,packetsA:va.counts(),packetsB:vb.counts(),combatFps,conservation:true}));
+  const resourcesAfter=await browserResources(browser),before=new Map(resourcesBefore.processes.map(p=>[p.id,p]));
+  const elapsedSeconds=(resourcesAfter.at-resourcesBefore.at)/1000;
+  const matched=resourcesAfter.processes.filter(p=>before.has(p.id));
+  const cpuSeconds=matched.reduce((sum,p)=>sum+Math.max(0,p.cpuSeconds-before.get(p.id)!.cpuSeconds),0);
+  const rss=resourcesAfter.processes.filter(p=>p.rssKiB!==null);
+  console.log('UGW05_BROWSER_RESOURCES '+JSON.stringify({elapsedSeconds,matched:matched.length,totalProcesses:resourcesAfter.processes.length,cpuSeconds,corePercent:100*cpuSeconds/Math.max(.001,elapsedSeconds),rssMiB:rss.length?rss.reduce((sum,p)=>sum+p.rssKiB!,0)/1024:null,rssSamples:rss.length,scope:'Chromium matched processes only; RSS may double-count shared pages'}));
  }finally{await context.close();}
 });

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import {stableFacing} from './foot-placement.ts';
+import {turnHeading,blendBodyPose,RenderCadence,type BodyPose} from './motion-polish.ts';
 import {PacedGame} from './paced-game.ts';
 import {WORLD,VIEW,obstacles,move,stepWalk,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
@@ -57,8 +58,8 @@ class GenesisScene extends Phaser.Scene{
  private readonly fpsSample=new VisibleFps();
  private readonly decorationBudget=new AdaptiveDecorations();
  private wasVisible=true;
- private peers=new Map<string,{hero:ReturnType<typeof createHero>;label:Phaser.GameObjects.Text;position:Point;gait:number;blend:number;striking:boolean}>();
- private foes=new Map<string,{sprite:Phaser.GameObjects.Image;hp:Phaser.GameObjects.Rectangle;track:Phaser.GameObjects.Rectangle;label:Phaser.GameObjects.Text;ring:Phaser.GameObjects.Ellipse;shadow:Phaser.GameObjects.Ellipse;hazard?:Phaser.GameObjects.Ellipse;base:number;gait:number;motionBlend:number;state:CombatView['mobs'][number]['state'];stateAt:number;hitAt:number;lastHp:number}>();
+ private peers=new Map<string,{hero:ReturnType<typeof createHero>;label:Phaser.GameObjects.Text;position:Point;gait:number;blend:number;striking:boolean;heading:Point}>();
+ private foes=new Map<string,{sprite:Phaser.GameObjects.Image;hp:Phaser.GameObjects.Rectangle;track:Phaser.GameObjects.Rectangle;label:Phaser.GameObjects.Text;ring:Phaser.GameObjects.Ellipse;shadow:Phaser.GameObjects.Ellipse;hazard?:Phaser.GameObjects.Ellipse;base:number;gait:number;motionBlend:number;state:CombatView['mobs'][number]['state'];stateAt:number;hitAt:number;lastHp:number;pose:BodyPose}>();
  private loot=new Map<string,Phaser.GameObjects.Text>();
  private combatEffects:{view:Phaser.GameObjects.Text;until:number}[]=[];
  private lastCombatEvent=0;
@@ -149,6 +150,23 @@ class GenesisScene extends Phaser.Scene{
    }
   }
   this.atmosphereLayer=this.add.graphics().setScrollFactor(0).setDepth(4000);
+  // Extra telemetry is opt-in and loopback-only; no production frame overhead.
+  if(this.options.interactiveEnabled&&['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).get('ugw05-metrics')==='1'){
+   const cadence=new RenderCadence(),canvas=this.game.canvas;
+   let previous:ReturnType<NonNullable<typeof this.hero.rig>['contactSnapshot']>,samples=0,sum=0,max=0;
+   const observe=()=>{
+    const visible=!document.hidden&&this.cameras.main.visible;
+    const result=cadence.sample(performance.now(),visible);
+    const current=visible?this.hero.rig?.contactSnapshot():undefined;
+    if(current&&previous&&current.epoch===previous.epoch&&Math.hypot(current.root.x-previous.root.x,current.root.y-previous.root.y)>.01){
+     for(let i=0;i<current.feet.length;i++){const f=current.feet[i],p=previous.feet[i];if(f.planted&&p?.planted&&f.anchor===p.anchor){const slip=Math.hypot(f.point.x-p.point.x,f.point.y-p.point.y);if(Number.isFinite(slip)){samples++;sum+=slip;max=Math.max(max,slip);}}}
+    }
+    previous=current;
+    if(result)canvas.dataset.ugw05Render=JSON.stringify({...result,foot:{samples,mean:samples?sum/samples:0,max}});
+   };
+   this.game.events.on(Phaser.Core.Events.POST_RENDER,observe);
+   this.events.once('shutdown',()=>{this.game.events.off(Phaser.Core.Events.POST_RENDER,observe);delete canvas.dataset.ugw05Render;});
+  }
   this.game.events.once(Phaser.Core.Events.POST_RENDER,()=>{
    this.firstRenderPending=false;
    this.options.onReady();
@@ -264,7 +282,7 @@ class GenesisScene extends Phaser.Scene{
     const track=this.add.rectangle(m.x,m.y-76,50,5,0x211b1b);
     const hp=this.add.rectangle(m.x-25,m.y-76,50,4,0xc74d42).setOrigin(0,.5);
     const label=this.add.text(m.x,m.y-88,'',{fontSize:'11px',color:'#ffdbba',stroke:'#201717',strokeThickness:3}).setOrigin(.5,1);
-    v={sprite,hp,track,label,ring,shadow,base,gait:0,motionBlend:0,state:m.state,stateAt:time,hitAt:-1000,lastHp:m.hp};this.foes.set(m.id,v);
+    v={sprite,hp,track,label,ring,shadow,base,gait:0,motionBlend:0,state:m.state,stateAt:time,hitAt:-1000,lastHp:m.hp,pose:{sx:1,sy:1,angle:0,alpha:1}};this.foes.set(m.id,v);
    }
    if(v.state!==m.state){v.state=m.state;v.stateAt=time;if(m.hp>0)v.sprite.setInteractive({useHandCursor:true});else v.sprite.disableInteractive();}
    if(m.hp<v.lastHp)v.hitAt=time;
@@ -274,7 +292,9 @@ class GenesisScene extends Phaser.Scene{
    v.gait=(v.gait+travel)%(this.options.interactiveEnabled?192:14);
    v.motionBlend=smoothMotion(v.motionBlend,m.state==='chase'?Math.min(1,travel*1000/Math.max(1,delta)/85):0,delta,100);
    if(Math.abs(m.x-v.sprite.x)>1)v.sprite.setFlipX(m.x<v.sprite.x);
-   const pose=this.options.interactiveEnabled?advancedMobPose(m.kind,m.state,v.gait,v.motionBlend,time-v.stateAt,time-v.hitAt,this.options.settings.reduced,!!m.boss):mobPose(m.kind,m.state,v.gait,time-v.stateAt,time-v.hitAt,this.options.settings.reduced);
+   const targetPose=this.options.interactiveEnabled?advancedMobPose(m.kind,m.state,v.gait,v.motionBlend,time-v.stateAt,time-v.hitAt,this.options.settings.reduced,!!m.boss):mobPose(m.kind,m.state,v.gait,time-v.stateAt,time-v.hitAt,this.options.settings.reduced);
+   const pose=this.options.interactiveEnabled?blendBodyPose(v.pose,targetPose,delta,this.options.settings.reduced):targetPose;
+   v.pose=pose;
    if(v.sprite.depth!==y)v.sprite.setDepth(y);
    v.sprite.setPosition(x,y).setScale(v.base*pose.sx,v.base*pose.sy).setRotation(pose.angle).setAlpha(pose.alpha).setVisible(m.hp>0||time-v.stateAt<440);
    const tint=time-v.hitAt<130?0xff9c86:m.state==='windup'?0xffc58b:0xffffff;
@@ -344,7 +364,7 @@ class GenesisScene extends Phaser.Scene{
    if(!v){
     const hero=createHero(this,p.kind);
     const label=this.add.text(p.x,p.y-114,p.name,{fontSize:'12px',color:'#d8f1ff',stroke:'#10212a',strokeThickness:3}).setOrigin(.5,1);
-    v={hero,label,position:{x:p.x,y:p.y},gait:0,blend:0,striking:false};this.peers.set(p.id,v);
+    v={hero,label,position:{x:p.x,y:p.y},gait:0,blend:0,striking:false,heading:{x:0,y:1}};this.peers.set(p.id,v);
    }
    const dx=p.x-v.position.x,dy=p.y-v.position.y,travel=Math.hypot(dx,dy);
    const actualSpeed=delta>0?travel*1000/delta:0;
@@ -356,10 +376,14 @@ class GenesisScene extends Phaser.Scene{
    v.hero.root.setAlpha(this.options.interactiveEnabled?overlapOpacity(distance,this.options.settings.reduced):this.options.combatEnabled&&distance<30?.72:1);
    const moving=travel>.01&&travel<60;
    if(travel>=60)v.hero.rig?.resetContacts();
-   if(moving)v.hero.body.scaleX=stableFacing(v.hero.body.scaleX,dx/travel,dy/travel);
+   const strikeAim=this.strikes.get(p.id)?.target;
+   if(!this.options.interactiveEnabled&&moving)v.hero.body.scaleX=stableFacing(v.hero.body.scaleX,dx/travel,dy/travel);
    v.gait=(v.gait+(moving?travel:0))%GAIT_LENGTH;
    v.blend=smoothMotion(v.blend,moving?Math.min(1,actualSpeed/WORLD.speed):0,delta,65);
-   const heading=moving?{x:dx/travel,y:dy/travel}:Math.hypot(p.vx,p.vy)>1?{x:p.vx/Math.hypot(p.vx,p.vy),y:p.vy/Math.hypot(p.vx,p.vy)}:{x:0,y:1};
+   const oldHeading=moving?{x:dx/travel,y:dy/travel}:Math.hypot(p.vx,p.vy)>1?{x:p.vx/Math.hypot(p.vx,p.vy),y:p.vy/Math.hypot(p.vx,p.vy)}:{x:0,y:1};
+   const targetHeading=strikeAim?{x:strikeAim.x-p.x,y:strikeAim.y-p.y}:moving?{x:dx,y:dy}:Math.hypot(p.vx,p.vy)>1?{x:p.vx,y:p.vy}:v.heading;
+   if(this.options.interactiveEnabled){v.heading=turnHeading(v.heading,targetHeading,delta,!!strikeAim||travel>=60||this.options.settings.reduced);v.hero.body.scaleX=stableFacing(v.hero.body.scaleX,v.heading.x,v.heading.y);}
+   const heading=this.options.interactiveEnabled?v.heading:oldHeading;
    const effort=Phaser.Math.Clamp((actualSpeed-WORLD.speed)/(WORLD.runSpeed-WORLD.speed),0,1);
    const striking=this.strikes.has(p.id),refresh=moving||v.blend>.005||travel>=60||striking||v.striking;
    if(refresh)v.hero.rig?.walk(v.gait,this.options.settings.reduced?0:v.blend,effort,heading.x*v.hero.body.scaleX,heading.y,1,{root:p,dt:delta,enabled:!this.options.settings.reduced});
@@ -437,9 +461,15 @@ class GenesisScene extends Phaser.Scene{
    this.gait=(this.gait+travel)%GAIT_LENGTH;
    const intent=this.options.facing?.(discontinuity?0:dx,discontinuity?0:dy);
    if(this.paintedDirectional&&intent){
-    const magnitude=Math.hypot(intent.x,intent.y)||1;
-    this.paintedHeading.x=smoothMotion(this.paintedHeading.x,intent.x/magnitude,frame,85);
-    this.paintedHeading.y=smoothMotion(this.paintedHeading.y,intent.y/magnitude,frame,85);
+    const strikeAim=shared?.combat?this.strikes.get(shared.combat.selfId)?.target:undefined;
+    if(this.options.interactiveEnabled){
+     const targetHeading=strikeAim?{x:strikeAim.x-next.x,y:strikeAim.y-next.y}:intent;
+     this.paintedHeading=turnHeading(this.paintedHeading,targetHeading,frame,!!strikeAim||discontinuity||this.options.settings.reduced);
+    }else{
+     const magnitude=Math.hypot(intent.x,intent.y)||1;
+     this.paintedHeading.x=smoothMotion(this.paintedHeading.x,intent.x/magnitude,frame,85);
+     this.paintedHeading.y=smoothMotion(this.paintedHeading.y,intent.y/magnitude,frame,85);
+    }
     this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,this.paintedHeading.x,this.paintedHeading.y);
    }
    const atlasShown=this.directional?.update({dx,dy,travel,running:effort>.45,scale:1,reduced:this.options.settings.reduced,reset:resetChanged,dt:frame,intent,committedIntent:!!intent})??false;
