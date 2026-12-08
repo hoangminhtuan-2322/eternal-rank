@@ -247,10 +247,10 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   await expect(surface(page)).toHaveAttribute('data-npc-quest','completed');
   expect(await assets(ids)).toEqual(before);
   console.log('UGW042_BROWSER '+JSON.stringify({browserRaf:cadence,packetsA:va.counts(),packetsB:vb.counts(),combatFps,conservation:true}));
-  const resourcesAfter=await browserResources(browser),before=new Map(resourcesBefore.processes.map(p=>[p.id,p]));
+  const resourcesAfter=await browserResources(browser),resourceBaseline=new Map(resourcesBefore.processes.map(p=>[p.id,p]));
   const elapsedSeconds=(resourcesAfter.at-resourcesBefore.at)/1000;
-  const matched=resourcesAfter.processes.filter(p=>before.has(p.id));
-  const cpuSeconds=matched.reduce((sum,p)=>sum+Math.max(0,p.cpuSeconds-before.get(p.id)!.cpuSeconds),0);
+  const matched=resourcesAfter.processes.filter(p=>resourceBaseline.has(p.id));
+  const cpuSeconds=matched.reduce((sum,p)=>sum+Math.max(0,p.cpuSeconds-resourceBaseline.get(p.id)!.cpuSeconds),0);
   const rss=resourcesAfter.processes.filter(p=>p.rssKiB!==null);
   console.log('UGW05_BROWSER_RESOURCES '+JSON.stringify({elapsedSeconds,matched:matched.length,totalProcesses:resourcesAfter.processes.length,cpuSeconds,corePercent:100*cpuSeconds/Math.max(.001,elapsedSeconds),rssMiB:rss.length?rss.reduce((sum,p)=>sum+p.rssKiB!,0)/1024:null,rssSamples:rss.length,scope:'Chromium matched processes only; RSS may double-count shared pages'}));
  }finally{await context.close();}
