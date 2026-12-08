@@ -99,19 +99,49 @@ async function assets(ids:string[]){
   }return snapshot;
  }finally{await db.end();}
 }
-async function attack(p:Page,get:ReturnType<typeof observe>,id:string){
+type Observer=ReturnType<typeof observe>;
+async function attack(p:Page,get:Observer,id:string){
  await expect.poll(()=>get()?.attackMs??9999,{timeout:6000}).toBe(0);
  let point:{x:number;y:number}|undefined;
- await expect.poll(async()=>{
-  const bounds=await root(p).locator('canvas').boundingBox();if(!bounds)return false;
-  const drawn=JSON.parse(await surface(p).getAttribute('data-combat-targets')||'[]') as {id:string;x:number;y:number}[];
-  const m=drawn.find(m=>m.id===id);if(!m)return false;
-  const x=bounds.x+m.x*bounds.width/VIEW.width,y=bounds.y+m.y*bounds.height/VIEW.height;
-  if(await p.evaluate(({x,y})=>document.elementFromPoint(x,y)?.tagName==='CANVAS',{x,y})){point={x,y};return true;}return false;
- },{timeout:5000}).toBe(true);
+ let diagnostic:unknown;
+ try{
+  await expect.poll(async()=>{
+   const canvas=root(p).locator('canvas'),bounds=await canvas.boundingBox();
+   const drawn=JSON.parse(await surface(p).getAttribute('data-combat-targets')||'[]') as {id:string;x:number;y:number}[];
+   const view=get(),m=drawn.find(m=>m.id===id),mob=view?.mobs.find(m=>m.id===id);
+   diagnostic={id,room:view?.dungeon?.room,epoch:view?.epoch,selfHp:view?.hp,mob,drawn,bounds,position:await attrs(p),connection:await surface(p).getAttribute('data-world-connection')};
+   if(!bounds||!m)return false;
+   const x=bounds.x+m.x*bounds.width/VIEW.width,y=bounds.y+m.y*bounds.height/VIEW.height;
+   const top=await p.evaluate(({x,y})=>{const e=document.elementFromPoint(x,y);return e?{tag:e.tagName,classes:e.getAttribute('class')}:null;},{x,y});
+   diagnostic={...(diagnostic as Record<string,unknown>),point:{x,y},top};
+   if(top?.tag==='CANVAS'){point={x,y};return true;}return false;
+  },{timeout:5000}).toBe(true);
+ }catch(e){console.log('UGW04_ATTACK_TARGET_FAILURE '+JSON.stringify(diagnostic));throw e;}
  if(!point)throw Error('Real sprite not clickable');
  const [r]=await Promise.all([p.waitForResponse(r=>r.ok()&&r.url().endsWith('/api/world/input')&&r.request().postDataJSON()?.action?.kind==='attack',{timeout:8000}),p.mouse.click(point.x,point.y)]);
- expect(r.request().postDataJSON().action.target).toBe(id);const v=await get.read(r);if(!v)throw Error('Missing combat result');expect(['HIT','KILLED']).toContain(v.result);return v;
+ expect(r.request().postDataJSON().action.target).toBe(id);const v=await get.read(r);if(!v)throw Error('Missing combat result');
+ console.log('UGW04_ATTACK '+JSON.stringify({id,actor:v.selfId,result:v.result,room:v.dungeon?.room,hp:v.mobs.find(m=>m.id===id)?.hp,selfHp:v.hp}));
+ expect(['HIT','KILLED']).toContain(v.result);return v;
+}
+async function confirmSharedKill(a:Observer,b:Observer,id:string,room:number){
+ // A kill is accepted only after both independent clients observe zero HP or the next room.
+ // Absence alone never counts as a kill while the same room is active.
+ await expect.poll(()=>[a(),b()].every(v=>!!v?.dungeon&&(v.dungeon.room>room||(v.dungeon.room===room&&v.mobs.find(m=>m.id===id)?.hp===0))),{timeout:5000}).toBe(true);
+ console.log('UGW04_SHARED_KILL '+JSON.stringify({id,room,roomA:a()?.dungeon?.room,roomB:b()?.dungeon?.room}));
+}
+async function fightShared(a:Page,b:Page,va:Observer,vb:Observer,id:string,room:number,maxAttacks:number){
+ for(let i=0;i<maxAttacks;i++){
+  const active=i%2?vb:va,peer=i%2?va:vb;
+  // Never choose another strike using a stale HP view from the other browser.
+  await expect.poll(()=>{const av=active(),pv=peer(),hp=av?.mobs.find(m=>m.id===id)?.hp;return av?.dungeon?.room===room&&pv?.dungeon?.room===room&&typeof hp==='number'&&hp>0&&pv.mobs.find(m=>m.id===id)?.hp===hp;},{timeout:5000}).toBe(true);
+  const v=await attack(i%2?b:a,active,id),hp=v.mobs.find(m=>m.id===id)?.hp;
+  if(v.result==='KILLED'){
+   expect(hp).toBe(0);await confirmSharedKill(va,vb,id,room);return;
+  }
+  expect(hp).toBeGreaterThan(0);
+  await expect.poll(()=>peer()?.mobs.find(m=>m.id===id)?.hp,{timeout:5000}).toBe(hp);
+ }
+ throw Error(`Shared target ${id} not killed within ${maxAttacks} real attacks`);
 }
 async function safeHud(p:Page){
  const canvas=await root(p).locator('canvas').boundingBox(),bar=await p.locator('.ugwCombatKeys').boundingBox();
@@ -147,7 +177,7 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   for(const room of [1,2]){
    await expect(surface(page)).toHaveAttribute('data-dungeon-room',String(room));await expect(surface(b)).toHaveAttribute('data-dungeon-room',String(room));
    const mobs=va()!.mobs.filter(m=>m.hp>0).map(m=>m.id);expect(mobs.length).toBe(2);
-   for(const id of mobs){for(let i=0;i<10&&va()?.mobs.find(m=>m.id===id)?.hp;i++)await attack(i%2?b:page,i%2?vb:va,id);}
+   for(const id of mobs)await fightShared(page,b,va,vb,id,room,10);
    await expect(surface(page)).toHaveAttribute('data-dungeon-room',String(room+1),{timeout:10000});
   }
   await walk(page,790,1000,22);await walk(b,820,1000,22);
@@ -186,7 +216,8 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   await expect.poll(()=>Math.max(va()?.attackMs??9999,va()?.skillMs??9999)).toBe(0);
   await stage(page).focus();const [skill]=await Promise.all([page.waitForResponse(r=>r.ok()&&r.url().endsWith('/api/world/input')&&r.request().postDataJSON()?.action?.kind==='skill',{timeout:8000}),page.keyboard.press('2'),expect.poll(async()=>Number(await surface(page).getAttribute('data-combat-skill-effects')),{timeout:6000,intervals:[50,100]}).toBeGreaterThan(0)]);
   const cast=await va.read(skill);expect(cast?.events.some(e=>e.kind==='skill'&&e.actor===cast.selfId&&e.target===boss)).toBe(true);
-  for(let i=0;i<12&&va()?.mobs.find(m=>m.id===boss)?.hp;i++)await attack(i%2?b:page,i%2?vb:va,boss);
+  if(cast?.result==='KILLED'){expect(cast.mobs.find(m=>m.id===boss)?.hp).toBe(0);await confirmSharedKill(va,vb,boss,3);}
+  else await fightShared(page,b,va,vb,boss,3,12);
   await expect(surface(page)).toHaveAttribute('data-dungeon-status','cleared',{timeout:8000});await expect(surface(b)).toHaveAttribute('data-dungeon-status','cleared',{timeout:8000});
   for(const p of [page,b]){await safeHud(p);await expect(root(p).locator('canvas')).toHaveCount(1);await expect(surface(p)).toHaveAttribute('data-combat-ore','0');}
   await page.screenshot({path:info.outputPath('dungeon-cleared.png')});
