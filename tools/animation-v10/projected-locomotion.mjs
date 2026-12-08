@@ -9,7 +9,9 @@ const turn=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 // World anchors (x,z) are immutable throughout support. New artwork views are
 // not inferred from heading. The supplied contour remains a provisional S view.
 export class ProjectedLocomotion {
- constructor(neutral,pitch=Math.PI/7){
+ constructor(neutral,pitch=Math.PI/7,allowFlight=false){
+  if(typeof allowFlight!=='boolean')throw Error('Invalid flight option');
+  this.allowFlight=allowFlight;
   if(!neutral||!sides.every(s=>['hip','knee','foot'].every(k=>point(neutral[s]?.[k])))||!Number.isFinite(pitch)||pitch<0||pitch>=Math.PI/3)throw Error('Invalid contour/camera');
   this.neutral=structuredClone(neutral);this.pitch=pitch;this.accumulator=0;
   this.state={root:[0,0],velocity:[0,0],yaw:0,run:0,pelvis:[0,3],arm:0,shoulder:0,feet:Object.fromEntries(sides.map(s=>[s,{anchor:[neutral[s].foot[0],0],swing:null,step:0}])),last:'right'};
@@ -37,10 +39,13 @@ export class ProjectedLocomotion {
   s.root=add(s.root,mul(s.velocity,H));
   const rest=side=>add(s.root,[this.neutral[side].foot[0],0]);
   for(const side of sides){const f=s.feet[side];if(f.swing){f.swing.age+=H;if(f.swing.age+1e-10>=f.swing.duration){f.anchor=f.swing.to;f.swing=null;}}}
-  if(!sides.some(k=>s.feet[k].swing)){
+  const active=sides.filter(k=>s.feet[k].swing);
+  const first=active.length===1?s.feet[active[0]].swing:null;
+  const canOverlap=this.allowFlight&&running&&speed>56&&s.run>.8&&first&&first.age>=.76*first.duration;
+  if(!active.length||canOverlap){
    const errors=Object.fromEntries(sides.map(k=>[k,norm(sub(s.feet[k].anchor,rest(k)))]));
    const alternate=s.last==='left'?'right':'left';
-   const side=errors[alternate]+2>=errors[s.last]?alternate:s.last;
+   const side=canOverlap?(active[0]==='left'?'right':'left'):errors[alternate]+2>=errors[s.last]?alternate:s.last;
    const threshold=speed>1?6+3*s.run:1.3;
    if(errors[side]>threshold){
     const f=s.feet[side],duration=.34-.11*s.run;
@@ -51,7 +56,8 @@ export class ProjectedLocomotion {
   const sw=sides.find(k=>s.feet[k].swing),swing=sw?s.feet[sw].swing:null;
   const wave=swing?Math.sin(Math.PI*clamp(swing.age/swing.duration,0,1)):0;
   const sign=sw==='left'?-1:sw==='right'?1:0;
-  const effort=clamp(speed/34,0,1),targetPelvis=[sign*2.8*wave*effort,3+(2+1.4*s.run)*effort+(1.8+1.2*s.run)*wave];
+  const flight=this.allowFlight?Math.min(...sides.map(k=>{const f=s.feet[k].swing;return f?Math.sin(Math.PI*clamp(f.age/f.duration,0,1)):0;})):0;
+  const effort=clamp(speed/34,0,1),targetPelvis=[sign*2.8*wave*effort,3+(2+1.4*s.run)*effort+(1.8+1.2*s.run)*wave-3*flight];
   s.pelvis=mix(s.pelvis,targetPelvis,1-Math.exp(-H/.065));
   s.arm+=(sign*wave*effort*(1+.45*s.run)-s.arm)*(1-Math.exp(-H/.075));
   s.shoulder+=(-.035*s.arm-s.shoulder)*(1-Math.exp(-H/.09));

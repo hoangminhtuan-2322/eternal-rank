@@ -60,6 +60,12 @@ def warp_mesh(image, source, target, spacing=8, blend=12):
     v,tri=grid(bounds,np.asarray(source),spacing); q=deform(v,source,target,blend)
     areas=signed_area(q[tri]); ratios=areas/signed_area(v[tri])
     if np.any(ratios<=.02): return None,{'triangles':len(tri),'minAreaRatio':float(ratios.min())}
+    return rasterize_mesh(image, v, q, tri), {'triangles':len(tri),'minAreaRatio':float(ratios.min())}
+
+
+def rasterize_mesh(image, v, q, tri):
+    """Rasterize a previously checked mesh. Caller must reject folded triangles."""
+    h,w=image.shape[:2]
     mx=np.full((h,w),-1,np.float32); my=mx.copy()
     for i in tri:
         a,b,c=q[i]; lo=np.maximum(np.floor(q[i].min(axis=0)).astype(int),0); hi=np.minimum(np.ceil(q[i].max(axis=0)).astype(int),[w-1,h-1])
@@ -72,4 +78,19 @@ def warp_mesh(image, source, target, spacing=8, blend=12):
     rgba=image.astype(np.float32)/255; rgba[:,:,:3]*=rgba[:,:,3:4]
     out=cv2.remap(rgba,mx,my,cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT)
     out[:,:,:3]=np.divide(out[:,:,:3],out[:,:,3:4],out=np.zeros_like(out[:,:,:3]),where=out[:,:,3:4]>1e-6)
-    return np.rint(np.clip(out,0,1)*255).astype(np.uint8),{'triangles':len(tri),'minAreaRatio':float(ratios.min())}
+    return np.rint(np.clip(out,0,1)*255).astype(np.uint8)
+
+
+def warp_proportional_mesh(image, source, target, spacing=8):
+    """Fixed per-source blend, avoiding frame-dependent width switching.
+
+    Preserves exact joint registration and the existing inversion rejection.
+    Wider transition trades some local rigidity for lower fold risk.
+    """
+    source = np.asarray(source, dtype=float)
+    if source.shape != (3, 2) or not np.isfinite(source).all():
+        raise ValueError('invalid source chain')
+    blend = .48 * float(np.min(np.diff(source[:, 1])))
+    if blend <= 0:
+        raise ValueError('invalid source chain')
+    return warp_mesh(image, source, target, spacing=spacing, blend=blend)
