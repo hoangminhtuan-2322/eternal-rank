@@ -1,0 +1,9 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createRaster,rasterize} from './mesh-raster.mjs';
+const vertices=[[0,0],[4,0],[0,4],[4,4]],tri=[[0,1,2],[1,3,2]];
+const texture=new Uint8ClampedArray(64);for(let i=0;i<64;i+=4)texture.set([20+i,80,120,255],i);
+test('identity and integer translation preserve all covered pixels',()=>{const r=createRaster(texture,4,4);assert.equal(rasterize(r,vertices,vertices,tri),true);assert.deepEqual(r.output,texture);assert.equal(rasterize(r,vertices,vertices.map(([x,y])=>[x+1,y]),tri),true);for(let y=0;y<4;y++){assert.deepEqual([...r.output.slice(y*16,y*16+4)],[0,0,0,0]);assert.deepEqual(r.output.slice(y*16+4,y*16+16),texture.slice(y*16,y*16+12));}});
+test('shared diagonal is covered exactly once without transparent seam',()=>{const r=createRaster(texture,4,4);assert.equal(rasterize(r,vertices,vertices,tri),true);assert.ok(r.covered.every(x=>x===1));assert.equal(rasterize(r,vertices,vertices,[...tri].reverse()),true);assert.deepEqual(r.output,texture);});
+test('premultiplied sampling rejects invisible RGB halos',()=>{const t=new Uint8ClampedArray(64);for(let i=0;i<64;i+=4)t.set(i%16<8?[255,0,0,255]:[0,255,0,0],i);const r=createRaster(t,4,4);assert.equal(rasterize(r,vertices,vertices.map(([x,y])=>[x+.5,y]),tri),true);for(let i=0;i<64;i+=4)if(r.output[i+3]>0){assert.equal(r.output[i],255);assert.equal(r.output[i+1],0);}});
+test('invalid orientation returns false without partially overwriting last image',()=>{const r=createRaster(texture,4,4);assert.equal(rasterize(r,vertices,vertices,tri),true);const before=r.output.slice();assert.equal(rasterize(r,vertices,vertices.map(([x,y])=>[-x,y]),tri),false);assert.deepEqual(r.output,before);assert.equal(rasterize(r,vertices,[[NaN,0],...vertices.slice(1)],tri),false);});
