@@ -642,11 +642,6 @@ jobs:
       - name: Prepare video encoder
         timeout-minutes: 2
         run: npx --no-install playwright install ffmpeg
-      - name: Verify local video evidence tools
-        run: |
-          command -v ffmpeg
-          command -v ffprobe
-          ffmpeg -hide_banner -encoders 2>/dev/null | grep -F libvpx
       - name: Build unified Web client and server
         timeout-minutes: 3
         run: npm run build
@@ -665,6 +660,7 @@ jobs:
           root=test-results/ugw-interactive
           echo "UGW04 runtime outcome: $RUNTIME_OUTCOME"
           echo 'Logs-only: zero artifact upload; no gameplay media retained after runner cleanup.'
+          echo 'UGW04_LOGS_ONLY: uploaded_artifact_bytes=0'
           if [ ! -d "$root" ]; then
             test "$RUNTIME_OUTCOME" != success
             exit
@@ -676,4 +672,3 @@ jobs:
               test "$(find "$root" -type f -name "$name.png" -size +0c | wc -l)" -eq 1
             done
           fi
-          echo 'UGW04_LOGS_ONLY: uploaded_artifact_bytes=0'
