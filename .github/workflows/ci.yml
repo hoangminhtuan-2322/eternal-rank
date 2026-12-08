@@ -11,7 +11,7 @@ concurrency:
 jobs:
   check:
     if: >-
-      ${{ !((github.event_name == 'push' && github.ref == 'refs/heads/fix/grounded-locomotion-v2' && contains(github.event.head_commit.message, '[v9-atlas-runtime-approved]')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/unified-game-world' && contains(github.event.head_commit.message, '[ugw-runtime-approved]')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/unified-game-world' && contains(github.event.head_commit.message, '[ugw-combat-runtime-approved]'))) }}
+      ${{ !((github.event_name == 'push' && github.ref == 'refs/heads/fix/grounded-locomotion-v2' && contains(github.event.head_commit.message, '[v9-atlas-runtime-approved]')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/unified-game-world' && contains(github.event.head_commit.message, '[ugw-runtime-approved]')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/unified-game-world' && contains(github.event.head_commit.message, '[ugw-combat-runtime-approved]')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/unified-game-world' && contains(github.event.head_commit.message, '[ugw-interactive-runtime-approved]'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     services:
@@ -540,3 +540,140 @@ jobs:
     with:
       free_budget_confirmed: true
 # Test-only disposable database; no deployment or cloud credentials.
+
+  ugw-interactive-runtime:
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/feature/unified-game-world' && contains(github.event.head_commit.message, '[ugw-interactive-runtime-approved]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: er_ci_owner
+          POSTGRES_PASSWORD: ephemeral-owner-only
+          POSTGRES_DB: eternal_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U er_ci_owner -d eternal_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      ER_TEST_OWNER_URL: postgresql://er_ci_owner:ephemeral-owner-only@127.0.0.1:5432/eternal_test
+      ER_BROWSER_DB: '1'
+      DATABASE_URL: postgresql://er_ci_login:ephemeral-ci-only-password@127.0.0.1:5432/eternal_browser
+      ER_UNIFIED_WORLD: '1'
+      VITE_ER_UNIFIED_WORLD: '1'
+      ER_OPEN_WORLD_COMBAT: '1'
+      VITE_ER_OPEN_WORLD_COMBAT: '1'
+      ER_INTERACTIVE_WORLD: '1'
+      VITE_ER_INTERACTIVE_WORLD: '1'
+      VITE_API_URL: http://localhost:3001
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Preflight exact UGW04.3 browser discovery
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          npx --no-install playwright test --config=playwright.ugw-interactive.config.ts --list --reporter=json > /tmp/ugw-interactive-list.json
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const report=JSON.parse(fs.readFileSync('/tmp/ugw-interactive-list.json','utf8'));
+          const specs=[];
+          const visit=suite=>{for(const spec of suite.specs??[])for(const test of spec.tests??[])specs.push(spec.title);for(const child of suite.suites??[])visit(child);};
+          for(const suite of report.suites??[])visit(suite);
+          const expected=['UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and asset conservation'];
+          if(specs.length!==1||expected.some(t=>specs.filter(s=>s===t).length!==1))throw Error('Wrong UGW test selection');
+          console.log('UGW04.3_PREFLIGHT: exactly 1 test');
+          NODE
+      - name: Assert disposable database and feature flags
+        run: |
+          node --input-type=module <<'NODE'
+          const expected={
+            ER_TEST_OWNER_URL:['er_ci_owner','/eternal_test'],
+            DATABASE_URL:['er_ci_login','/eternal_browser']
+          };
+          for(const [key,[user,path]] of Object.entries(expected)){
+            const u=new URL(process.env[key]??'');
+            if(u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||u.port!=='5432'||u.username!==user||u.pathname!==path||u.search||u.hash)throw Error('Non-disposable database URL');
+          }
+          if(process.env.ER_BROWSER_DB!=='1'||process.env.ER_UNIFIED_WORLD!=='1'||process.env.VITE_ER_UNIFIED_WORLD!=='1'||process.env.ER_OPEN_WORLD_COMBAT!=='1'||process.env.VITE_ER_OPEN_WORLD_COMBAT!=='1'||process.env.ER_INTERACTIVE_WORLD!=='1'||process.env.VITE_ER_INTERACTIVE_WORLD!=='1'||process.env.VITE_API_URL!=='http://localhost:3001')throw Error('Missing isolated acceptance flags');
+          NODE
+      - name: Prepare isolated browser database
+        run: |
+          node --input-type=module -e 'import pg from "pg"; const p=new pg.Pool({connectionString:process.env.ER_TEST_OWNER_URL});await p.query("CREATE DATABASE eternal_browser");await p.end()'
+          DATABASE_OWNER_URL=postgresql://er_ci_owner:ephemeral-owner-only@127.0.0.1:5432/eternal_browser npm run db:migrate
+          node --input-type=module <<'NODE'
+          import pg from 'pg';
+          const owner=new URL(process.env.ER_TEST_OWNER_URL);
+          const runtime=new URL(process.env.DATABASE_URL);
+          if(owner.hostname!=='127.0.0.1'||owner.port!=='5432'||owner.pathname!=='/eternal_test'||owner.username!=='er_ci_owner'||runtime.hostname!=='127.0.0.1'||runtime.port!=='5432'||runtime.pathname!=='/eternal_browser'||runtime.username!=='er_ci_login')throw Error('Disposable database required');
+          const p=new pg.Pool({connectionString:owner.toString()});
+          try{await p.query("CREATE ROLE er_ci_login LOGIN PASSWORD 'ephemeral-ci-only-password' IN ROLE eternal_app");}finally{await p.end();}
+          NODE
+          printf '%s\n' 'browser-test-password-123' | DATABASE_OWNER_URL=postgresql://er_ci_owner:ephemeral-owner-only@127.0.0.1:5432/eternal_browser BOOTSTRAP_USERNAME=browser_admin npm run db:bootstrap
+          node --input-type=module <<'NODE'
+          import pg from 'pg';
+          const p=new pg.Pool({connectionString:process.env.DATABASE_URL});
+          try{const {rows}=await p.query("SELECT current_user AS role, current_database() AS db, pg_has_role(current_user,'eternal_app','MEMBER') AS member");if(rows[0].role!=='er_ci_login'||rows[0].db!=='eternal_browser'||!rows[0].member)throw Error('Wrong disposable runtime identity');}finally{await p.end();}
+          NODE
+      - name: Prepare Chromium
+        timeout-minutes: 2
+        run: |
+          for browser in google-chrome-stable google-chrome chromium chromium-browser; do
+            if command -v "$browser" >/dev/null; then
+              path="$(command -v "$browser")"
+              "$path" --version
+              echo "ER_CHROMIUM_PATH=$path" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          npx playwright install --only-shell chromium
+      - name: Prepare video encoder
+        timeout-minutes: 2
+        run: npx --no-install playwright install ffmpeg
+      - name: Verify local video evidence tools
+        run: |
+          command -v ffmpeg
+          command -v ffprobe
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep -F libvpx
+      - name: Build unified Web client and server
+        timeout-minutes: 3
+        run: npm run build
+      - name: UGW04.3 interactive world runtime acceptance
+        id: ugw_interactive_runtime
+        timeout-minutes: 4
+        run: npx --no-install playwright test --config=playwright.ugw-interactive.config.ts
+      - name: Report local-only evidence metadata
+        if: always()
+        timeout-minutes: 1
+        shell: bash
+        env:
+          RUNTIME_OUTCOME: ${{ steps.ugw_interactive_runtime.outcome }}
+        run: |
+          set -euo pipefail
+          root=test-results/ugw-interactive
+          echo "UGW04 runtime outcome: $RUNTIME_OUTCOME"
+          echo 'Logs-only: zero artifact upload; no gameplay media retained after runner cleanup.'
+          if [ ! -d "$root" ]; then
+            test "$RUNTIME_OUTCOME" != success
+            exit
+          fi
+          find "$root" -type f \( -name '*.png' -o -name '*.webm' \) -printf '%f %s bytes\n'
+          if [ "$RUNTIME_OUTCOME" = success ]; then
+            test "$(find "$root" -type f -name '*.webm' -size +0c | wc -l)" -eq 2
+            for name in boss-dodge second-player-boss dungeon-cleared second-player-cleared; do
+              test "$(find "$root" -type f -name "$name.png" -size +0c | wc -l)" -eq 1
+            done
+          fi
+          echo 'UGW04_LOGS_ONLY: uploaded_artifact_bytes=0'
