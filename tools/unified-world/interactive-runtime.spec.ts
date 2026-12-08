@@ -1,5 +1,6 @@
 import {test,expect,type Page,type Browser} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
+import {combatBenchmarkMode} from './combat-benchmark-mode.ts';
 import {createBrowserActor,openBrowserFixtureDb,useBrowserActor} from '../../tests/browser/actor-fixture.ts';
 import {decodeCombat} from '../../packages/game-core/src/combat-delta.ts';
 import type {CombatView} from '../../packages/game-core/src/open-world-combat.ts';
@@ -166,12 +167,14 @@ async function safeHud(p:Page){
 test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and asset conservation',async({page,browser},info)=>{
  test.skip(process.env.ER_UNIFIED_WORLD!=='1'||process.env.ER_OPEN_WORLD_COMBAT!=='1'||process.env.ER_INTERACTIVE_WORLD!=='1','Requires isolated interactive flags');
  test.setTimeout(180000);
- const context=await browser.newContext({baseURL:origin,viewport:{width:1280,height:800},recordVideo:{dir:info.outputPath('second-player'),size:{width:960,height:600}}});
+ const mode=combatBenchmarkMode(info.config.metadata.ugwRecordingMode);
+ console.log('UGW05_COMBAT_MODE '+JSON.stringify({recording:mode.recording}));
+ const context=await browser.newContext({baseURL:origin,viewport:{width:1280,height:800},...(mode.recording?{recordVideo:{dir:info.outputPath('second-player'),size:{width:960,height:600}}}:{})});
  try{
   const b=await context.newPage(),va=observe(page),vb=observe(b);let leaseA='',leaseB='';
   page.on('response',async r=>{if(r.ok()&&r.url().endsWith('/api/world/join'))leaseA=(await r.json()).lease;});
   b.on('response',async r=>{if(r.ok()&&r.url().endsWith('/api/world/join'))leaseB=(await r.json()).lease;});
-  const ids=[await enter(page,'browser_ugw042_a','Cavern A','bow'),await enter(b,'browser_ugw042_b','Cavern B','crossbow')];
+  const ids=[await enter(page,mode.users[0],'Cavern A','bow'),await enter(b,mode.users[1],'Cavern B','crossbow')];
   await expect.poll(()=>!!leaseA&&!!leaseB&&!!va()&&!!vb()).toBe(true);await safeHud(page);await safeHud(b);
   const resourcesBefore=await browserResources(browser);
   const denied=await page.request.post(api+'/interact',{headers:{origin},data:{lease:leaseA,landmark:'warden',verb:'accept'}});expect(denied.status()).toBe(409);
@@ -253,7 +256,7 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   await expect(surface(page)).toHaveAttribute('data-combat-ore','1');
   await expect(surface(page)).toHaveAttribute('data-npc-quest','completed');
   expect(await assets(ids)).toEqual(before);
-  console.log('UGW042_BROWSER '+JSON.stringify({browserRaf:cadence,packetsA:va.counts(),packetsB:vb.counts(),combatFps,conservation:true}));
+  console.log('UGW042_BROWSER '+JSON.stringify({browserRaf:cadence,packetsA:va.counts(),packetsB:vb.counts(),combatFps,conservation:true,recording:mode.recording}));
   const resourcesAfter=await browserResources(browser),resourceBaseline=new Map(resourcesBefore.processes.map(p=>[p.id,p]));
   const elapsedSeconds=(resourcesAfter.at-resourcesBefore.at)/1000;
   const matched=resourcesAfter.processes.filter(p=>resourceBaseline.has(p.id));
