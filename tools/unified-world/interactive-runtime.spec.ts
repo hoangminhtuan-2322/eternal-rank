@@ -174,7 +174,7 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   const b=await context.newPage(),va=observe(page),vb=observe(b);let leaseA='',leaseB='';
   page.on('response',async r=>{if(r.ok()&&r.url().endsWith('/api/world/join'))leaseA=(await r.json()).lease;});
   b.on('response',async r=>{if(r.ok()&&r.url().endsWith('/api/world/join'))leaseB=(await r.json()).lease;});
-  const ids=[await enter(page,mode.users[0],'Cavern A','bow'),await enter(b,mode.users[1],'Cavern B','crossbow')];
+  const ids=[await enter(page,mode.users[0],mode.names[0],'bow'),await enter(b,mode.users[1],mode.names[1],'crossbow')];
   await expect.poll(()=>!!leaseA&&!!leaseB&&!!va()&&!!vb()).toBe(true);await safeHud(page);await safeHud(b);
   const resourcesBefore=await browserResources(browser);
   const denied=await page.request.post(api+'/interact',{headers:{origin},data:{lease:leaseA,landmark:'warden',verb:'accept'}});expect(denied.status()).toBe(409);
