@@ -62,6 +62,8 @@ export function connectWorld(options:{expectCombat?:boolean;expectInteractive?:b
  async function poll(){
   if(!alive||terminal||polling)return;
   if(interactionController){schedulePoll(50);return;}
+  // Even a portal/interact retry must honor the minimum input-start gap.
+  if(lease){const wait=urgentInputDelay(performance.now(),lastStarted);if(wait>0){schedulePoll(wait);return;}}
   polling=true;
   let settle!:()=>void;pollIdle=new Promise<void>(resolve=>{settle=resolve;});
   let delay=WORLD_INPUT_POLL_MS;

@@ -50,15 +50,17 @@ async function walk(p:Page,x:number,y:number,tolerance=34){
   const horizontal=Math.abs(x-at.x)>Math.abs(y-at.y),key=horizontal?(x>at.x?'d':'a'):(y>at.y?'s':'w'),goal=horizontal?x:y;
   const mask=key==='d'?8:key==='a'?4:key==='s'?2:1,sign=key==='d'||key==='s'?1:-1;
   await stage(p).focus();
-  const started=movementAck(p,mask);
+  const started=movementAck(p,mask),pressAt=performance.now();
   await p.keyboard.down(key);
   try{
    await started;
+   console.log('UGW05_INPUT_ACK '+JSON.stringify({edge:'press',key,ms:Math.round(performance.now()-pressAt)}));
    await expect.poll(async()=>sign*(goal-(horizontal?(await attrs(p)).x:(await attrs(p)).y)),{timeout:10000,intervals:[40,50,80]}).toBeLessThanOrEqual(stopLead);
   }finally{
-   const stopped=movementAck(p,0);
+   const stopped=movementAck(p,0),releaseAt=performance.now();
    await p.keyboard.up(key);
    await stopped;
+   console.log('UGW05_INPUT_ACK '+JSON.stringify({edge:'release',key,ms:Math.round(performance.now()-releaseAt)}));
   }
   await expect.poll(async()=>(await attrs(p)).speed,{timeout:4000,intervals:[50,100]}).toBeLessThan(5);
   const settled=await attrs(p);

@@ -419,8 +419,12 @@ class GenesisScene extends Phaser.Scene{
   this.wasVisible=visible;
   // Local movement remains responsive even if mobile controls are outside the canvas.
   if(visible||moving||visibilityChanged||this.reportedMoving){
-   const frame=delta,travel=Math.hypot(dx,dy);
-   if(moving){
+   const frame=delta,rawTravel=Math.hypot(dx,dy);
+   // A reconnect, portal or large authority correction is not a physical stride.
+   const discontinuity=!!this.options.interactiveEnabled&&(resetChanged||rawTravel>45);
+   const travel=discontinuity?0:rawTravel;
+   if(discontinuity){this.hero.rig?.resetContacts();this.walkBlend=0;}
+   if(moving&&travel>0){
     this.heading.x=smoothMotion(this.heading.x,dx/travel,frame,40);
     this.heading.y=smoothMotion(this.heading.y,dy/travel,frame,40);
     if(!this.paintedDirectional)this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,this.heading.x,this.heading.y);
@@ -431,7 +435,7 @@ class GenesisScene extends Phaser.Scene{
    this.walkBlend=smoothMotion(this.walkBlend,strength,frame,55);
    const previous=this.gait;
    this.gait=(this.gait+travel)%GAIT_LENGTH;
-   const intent=this.options.facing?.(dx,dy);
+   const intent=this.options.facing?.(discontinuity?0:dx,discontinuity?0:dy);
    if(this.paintedDirectional&&intent){
     const magnitude=Math.hypot(intent.x,intent.y)||1;
     this.paintedHeading.x=smoothMotion(this.paintedHeading.x,intent.x/magnitude,frame,85);
@@ -442,14 +446,14 @@ class GenesisScene extends Phaser.Scene{
    const striking=!!shared?.combat&&this.strikes.has(shared.combat.selfId);
    // Solve the painted rig throughout motion, attack and a full idle-settle window,
    // but stop re-solving identical planted contacts indefinitely at rest.
-   if(!this.localPoseInitialized||moving||striking||resetChanged||visibilityChanged){this.localPoseUntil=time+500;this.localPoseInitialized=true;}
+   if(!this.localPoseInitialized||moving||input.size>0||striking||resetChanged||visibilityChanged){this.localPoseUntil=time+500;this.localPoseInitialized=true;}
    const refreshPose=!this.options.interactiveEnabled||!this.hero.rig||time<=this.localPoseUntil||this.walkBlend>.005;
    if(!atlasShown&&refreshPose){
     const pose=walkPose(this.options.kind,this.gait,this.walkBlend,time,this.options.settings.reduced);
     this.hero.rig?.walk(this.gait,this.options.settings.reduced?0:this.walkBlend,effort,(this.paintedDirectional?this.paintedHeading.x:this.heading.x)*this.hero.body.scaleX,this.paintedDirectional?this.paintedHeading.y:this.heading.y,1,{root:next,dt:frame,enabled:!this.options.settings.reduced});
     this.hero.setStride(pose.stride*(1+effort*.16));
     this.hero.body.y=this.hero.rig ? 0 : pose.bob*(1+effort*.22);
-    const lean=this.hero.rig||this.options.settings.reduced||!moving?0:.037*dx/travel*this.walkBlend*(1+effort*.55);
+    const lean=this.hero.rig||this.options.settings.reduced||!moving||travel===0?0:.037*dx/travel*this.walkBlend*(1+effort*.55);
     this.hero.body.rotation=smoothMotion(this.hero.body.rotation,lean,frame,40);
    }
    if(shared?.combat)this.applyStrike(shared.combat.selfId,this.hero,this.options.kind,next,time);
