@@ -8,6 +8,7 @@ import type {CombatView,OpenAction} from '../../../packages/game-core/src/open-w
 import {cycleCombatTarget,type RenderTarget} from './combat-presentation.ts';
 import {worldZone,type InteractionVerb,type TrialQuest} from '../../../packages/game-core/src/world-interaction.ts';
 import {InputFacing} from './input-facing.ts';
+import {unifiedAtlasPreview} from './locomotion-presentation.ts';
 import {landmarks,nearestLandmark,type WorldWindow} from './world-landmarks.ts';
 export type PositionRef={current:Point};
 type Props={locale:Locale;kind:HeroClass;settings:GraphicsSettings;position:PositionRef;blocked:boolean;onInteract:(panel:WorldWindow)=>void};
@@ -88,7 +89,7 @@ export function UnifiedWorldSurface({locale,kind,settings,position,blocked,onInt
   const timeout=window.setTimeout(()=>{if(!disposed&&!readyRef.current)setStatus('failed');},15000);
   import('./genesis.ts').then(({mountGenesis})=>{
    if(disposed)return;
-   game=mountGenesis(mount,{position:{...position.current},kind,settings,usePainted:true,combatEnabled,interactiveEnabled,selectedTarget:()=>targetRef.current,combatAction:a=>action(a.kind,a.target),sharedWorld:networkEnabled?()=>transport.current?.sample(performance.now()):undefined,landmarks:landmarks.map(p=>({...p,label:p[locale]})),input:()=>npcPending.current||locked.current?new Set<Direction>():input.current,facing:(dx,dy)=>facing.current.sample(dx,dy),motionReset:()=>reset.current,running:()=>!npcPending.current&&!locked.current&&shifts.current.size>0,decorationsVisible:()=>!document.hidden,onReady:()=>{if(!disposed){readyRef.current=true;clearTimeout(timeout);setStatus('ready');if(!locked.current)stage.current?.focus({preventScroll:true});}},onFrame:value=>{if(!disposed){position.current={x:value.x,y:value.y};renderTargets.current=value.combatTargets??[];setFrame(value);}}});
+   game=mountGenesis(mount,{position:{...position.current},kind,settings,usePainted:true,directionalPreview:unifiedAtlasPreview(import.meta.env.VITE_ER_DIRECTIONAL_ATLAS,location.hostname,location.search,interactiveEnabled,settings.reduced),combatEnabled,interactiveEnabled,selectedTarget:()=>targetRef.current,combatAction:a=>action(a.kind,a.target),sharedWorld:networkEnabled?()=>transport.current?.sample(performance.now()):undefined,landmarks:landmarks.map(p=>({...p,label:p[locale]})),input:()=>npcPending.current||locked.current?new Set<Direction>():input.current,facing:(dx,dy)=>facing.current.sample(dx,dy),motionReset:()=>reset.current,running:()=>!npcPending.current&&!locked.current&&shifts.current.size>0,decorationsVisible:()=>!document.hidden,onReady:()=>{if(!disposed){readyRef.current=true;clearTimeout(timeout);setStatus('ready');if(!locked.current)stage.current?.focus({preventScroll:true});}},onFrame:value=>{if(!disposed){position.current={x:value.x,y:value.y};renderTargets.current=value.combatTargets??[];setFrame(value);}}});
   }).catch(()=>{if(!disposed){clearTimeout(timeout);setStatus('failed');}});
   return()=>{disposed=true;readyRef.current=false;clearTimeout(timeout);game?.destroy(true);mount.remove();};
  },[kind,settings,locale,generation,networkEnabled,combatEnabled]);

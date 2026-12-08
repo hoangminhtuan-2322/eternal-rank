@@ -3,6 +3,7 @@ import {stableFacing} from './foot-placement.ts';
 import {turnHeading,blendBodyPose,RenderCadence,type BodyPose} from './motion-polish.ts';
 import {PacedGame} from './paced-game.ts';
 import {FrameWorkProfile} from './frame-work-profile.ts';
+import {sprintWeight,atlasLocomotionAllowed} from './locomotion-presentation.ts';
 import {WORLD,VIEW,obstacles,move,stepWalk,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
 import {heroTextureKey,preloadSceneArtwork,heroArtwork,classWeapon,weaponArtwork,weaponTextureKey,opponentArtwork,opponentTextureKey} from './scene-materials.ts';
@@ -23,7 +24,7 @@ import {sceneGrade,sceneLight} from './cinematic-light.ts';
 import {createTrialBeacon} from './trial-beacon.ts';
 export type Telemetry={bossHazards?:number;combatTargets?:{id:string;x:number;y:number}[];combatStrikes?:number;combatSkillEffects?:number;peersRendered?:number;x:number;y:number;cameraX:number;cameraY:number;fps:number;moving:boolean;particles:number;renderer:'webgl'|'canvas';rain:number;lighting:Atmosphere['light'];weather:Atmosphere['weather']};
 export type Atmosphere={light:'cycle'|'day'|'night';weather:'clear'|'mist'|'rain'};
-export type WorldOptions={sharedWorld?:()=>{self:Point;peers:WorldPlayer[];combat?:CombatView}|undefined;combatEnabled?:boolean;interactiveEnabled?:boolean;selectedTarget?:()=>string;combatAction?:(action:OpenAction)=>void;usePainted?:boolean;landmarks?:readonly (Point&{label:string;kind:'npc'|'gate'})[];position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
+export type WorldOptions={sharedWorld?:()=>{self:Point;peers:WorldPlayer[];combat?:CombatView}|undefined;combatEnabled?:boolean;interactiveEnabled?:boolean;selectedTarget?:()=>string;combatAction?:(action:OpenAction)=>void;usePainted?:boolean;directionalPreview?:boolean;landmarks?:readonly (Point&{label:string;kind:'npc'|'gate'})[];position:Point;kind:HeroClass;settings:GraphicsSettings;input:()=>ReadonlySet<Direction>;facing?:(dx:number,dy:number)=>Point;motionReset?:()=>number;running?:()=>boolean;onFrame:(value:Telemetry)=>void;onReady:()=>void;trialCheckpoint?:(point:Point,moving:boolean)=>Point|undefined;atmosphere?:()=>Atmosphere;decorationsVisible?:()=>boolean};
 class GenesisScene extends Phaser.Scene{
  private beacon!:ReturnType<typeof createTrialBeacon>;
  private hero!:ReturnType<typeof createHero>;
@@ -56,10 +57,11 @@ class GenesisScene extends Phaser.Scene{
  private nextFoot=0;
  private footfalls:{light:Phaser.GameObjects.Ellipse;at:number}[]=[];
  private walkBlend=0;
+ private runWeight=0;
  private readonly fpsSample=new VisibleFps();
  private readonly decorationBudget=new AdaptiveDecorations();
  private wasVisible=true;
- private peers=new Map<string,{hero:ReturnType<typeof createHero>;label:Phaser.GameObjects.Text;position:Point;gait:number;blend:number;striking:boolean;heading:Point}>();
+ private peers=new Map<string,{hero:ReturnType<typeof createHero>;label:Phaser.GameObjects.Text;position:Point;gait:number;blend:number;runWeight:number;striking:boolean;heading:Point}>();
  private foes=new Map<string,{sprite:Phaser.GameObjects.Image;hp:Phaser.GameObjects.Rectangle;track:Phaser.GameObjects.Rectangle;label:Phaser.GameObjects.Text;ring:Phaser.GameObjects.Ellipse;shadow:Phaser.GameObjects.Ellipse;hazard?:Phaser.GameObjects.Ellipse;base:number;gait:number;motionBlend:number;state:CombatView['mobs'][number]['state'];stateAt:number;hitAt:number;lastHp:number;pose:BodyPose}>();
  private loot=new Map<string,Phaser.GameObjects.Text>();
  private combatEffects:{view:Phaser.GameObjects.Text;until:number}[]=[];
@@ -80,7 +82,7 @@ class GenesisScene extends Phaser.Scene{
  private localPoseUntil=Infinity;
  private localPoseInitialized=false;
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
- preload(){preloadSceneArtwork(this,this.options.kind);if(this.options.sharedWorld)for(const kind of ['berserker','ranger','elementalist'] as const){if(kind===this.options.kind)continue;this.load.image(heroTextureKey(kind),heroArtwork[kind]);const w=classWeapon[kind];this.load.image(weaponTextureKey(w),weaponArtwork[w]);}if(this.options.combatEnabled)for(const id of Object.keys(weaponArtwork) as WeaponId[])if(!Object.values(classWeapon).includes(id))this.load.image(weaponTextureKey(id),weaponArtwork[id]);if(this.options.combatEnabled)for(const kind of Object.keys(opponentArtwork) as EnemyId[])this.load.image(opponentTextureKey(kind),opponentArtwork[kind]);if(!this.options.usePainted)preloadDirectionalAtlas(this,this.options.kind,explorationActions,this.options.settings.reduced);}
+ preload(){preloadSceneArtwork(this,this.options.kind);if(this.options.sharedWorld)for(const kind of ['berserker','ranger','elementalist'] as const){if(kind===this.options.kind)continue;this.load.image(heroTextureKey(kind),heroArtwork[kind]);const w=classWeapon[kind];this.load.image(weaponTextureKey(w),weaponArtwork[w]);}if(this.options.combatEnabled)for(const id of Object.keys(weaponArtwork) as WeaponId[])if(!Object.values(classWeapon).includes(id))this.load.image(weaponTextureKey(id),weaponArtwork[id]);if(this.options.combatEnabled)for(const kind of Object.keys(opponentArtwork) as EnemyId[])this.load.image(opponentTextureKey(kind),opponentArtwork[kind]);if(!this.options.usePainted||this.options.directionalPreview)preloadDirectionalAtlas(this,this.options.kind,explorationActions,this.options.settings.reduced);}
  create(){
   drawTerrain(this);
   if(this.options.combatEnabled){
@@ -109,7 +111,7 @@ class GenesisScene extends Phaser.Scene{
   }
   this.hero=createHero(this,this.options.kind);
   if(this.options.combatEnabled)this.hero.shadow.setStrokeStyle(1.5,0xade5ef,.85);
-  if(!this.options.usePainted)this.directional=createDirectionalView(this,this.hero);
+  if(!this.options.usePainted||this.options.directionalPreview)this.directional=createDirectionalView(this,this.hero);
   this.paintedDirectional=!!this.options.usePainted||paintedDirectionalEnabled();
   if(animateEnvironment){
    for(let i=0;i<6;i++)this.footfalls.push({
@@ -375,7 +377,7 @@ class GenesisScene extends Phaser.Scene{
    if(!v){
     const hero=createHero(this,p.kind);
     const label=this.add.text(p.x,p.y-114,p.name,{fontSize:'12px',color:'#d8f1ff',stroke:'#10212a',strokeThickness:3}).setOrigin(.5,1);
-    v={hero,label,position:{x:p.x,y:p.y},gait:0,blend:0,striking:false,heading:{x:0,y:1}};this.peers.set(p.id,v);
+    v={hero,label,position:{x:p.x,y:p.y},gait:0,blend:0,runWeight:0,striking:false,heading:{x:0,y:1}};this.peers.set(p.id,v);
    }
    const dx=p.x-v.position.x,dy=p.y-v.position.y,travel=Math.hypot(dx,dy);
    const actualSpeed=delta>0?travel*1000/delta:0;
@@ -385,18 +387,20 @@ class GenesisScene extends Phaser.Scene{
    v.label.setPosition(p.x,p.y-114-(this.options.combatEnabled&&!this.options.interactiveEnabled?peerLabelLane(this.position,p,visible):0)).setDepth(p.y+2).setVisible(true);
    const distance=Math.hypot(p.x-this.position.x,p.y-this.position.y);
    v.hero.root.setAlpha(this.options.interactiveEnabled?overlapOpacity(distance,this.options.settings.reduced):this.options.combatEnabled&&distance<30?.72:1);
-   const moving=travel>.01&&travel<60;
-   if(travel>=60)v.hero.rig?.resetContacts();
+   const correction=travel>=(this.options.interactiveEnabled?45:60);
+   const moving=travel>.01&&!correction;
+   if(correction){v.hero.rig?.resetContacts();if(this.options.interactiveEnabled)v.blend=0;}
    const strikeAim=this.strikes.get(p.id)?.target;
    if(!this.options.interactiveEnabled&&moving)v.hero.body.scaleX=stableFacing(v.hero.body.scaleX,dx/travel,dy/travel);
    v.gait=(v.gait+(moving?travel:0))%GAIT_LENGTH;
    v.blend=smoothMotion(v.blend,moving?Math.min(1,actualSpeed/WORLD.speed):0,delta,65);
    const oldHeading=moving?{x:dx/travel,y:dy/travel}:Math.hypot(p.vx,p.vy)>1?{x:p.vx/Math.hypot(p.vx,p.vy),y:p.vy/Math.hypot(p.vx,p.vy)}:{x:0,y:1};
    const targetHeading=strikeAim?{x:strikeAim.x-p.x,y:strikeAim.y-p.y}:moving?{x:dx,y:dy}:Math.hypot(p.vx,p.vy)>1?{x:p.vx,y:p.vy}:v.heading;
-   if(this.options.interactiveEnabled){v.heading=turnHeading(v.heading,targetHeading,delta,!!strikeAim||travel>=60||this.options.settings.reduced);v.hero.body.scaleX=stableFacing(v.hero.body.scaleX,v.heading.x,v.heading.y);}
+   if(this.options.interactiveEnabled){v.heading=turnHeading(v.heading,targetHeading,delta,!!strikeAim||correction||this.options.settings.reduced);v.hero.body.scaleX=stableFacing(v.hero.body.scaleX,v.heading.x,v.heading.y);}
    const heading=this.options.interactiveEnabled?v.heading:oldHeading;
-   const effort=Phaser.Math.Clamp((actualSpeed-WORLD.speed)/(WORLD.runSpeed-WORLD.speed),0,1);
-   const striking=this.strikes.has(p.id),refresh=moving||v.blend>.005||travel>=60||striking||v.striking;
+   const rawEffort=Phaser.Math.Clamp((actualSpeed-WORLD.speed)/(WORLD.runSpeed-WORLD.speed),0,1);
+   const effort=this.options.interactiveEnabled?(v.runWeight=sprintWeight(v.runWeight,correction?0:rawEffort,delta,correction||this.options.settings.reduced)):rawEffort;
+   const striking=this.strikes.has(p.id),refresh=moving||v.blend>.005||correction||striking||v.striking;
    if(refresh)v.hero.rig?.walk(v.gait,this.options.settings.reduced?0:v.blend,effort,heading.x*v.hero.body.scaleX,heading.y,1,{root:p,dt:delta,enabled:!this.options.settings.reduced});
    if(refresh)v.hero.setStride(walkPose(p.kind,v.gait,v.blend,time,this.options.settings.reduced).stride);
    this.applyStrike(p.id,v.hero,p.kind,p,time);v.striking=striking;
@@ -471,7 +475,8 @@ class GenesisScene extends Phaser.Scene{
    }
    const speed=frame>0?travel*1000/frame:0;
    const strength=Math.min(1,speed/WORLD.speed);
-   const effort=Phaser.Math.Clamp((speed-WORLD.speed)/(WORLD.runSpeed-WORLD.speed),0,1);
+   const rawEffort=Phaser.Math.Clamp((speed-WORLD.speed)/(WORLD.runSpeed-WORLD.speed),0,1);
+   const effort=this.options.interactiveEnabled?(this.runWeight=sprintWeight(this.runWeight,rawEffort,frame,discontinuity||this.options.settings.reduced)):rawEffort;
    this.walkBlend=smoothMotion(this.walkBlend,strength,frame,55);
    const previous=this.gait;
    this.gait=(this.gait+travel)%GAIT_LENGTH;
@@ -488,12 +493,15 @@ class GenesisScene extends Phaser.Scene{
     }
     this.hero.body.scaleX=stableFacing(this.hero.body.scaleX,this.paintedHeading.x,this.paintedHeading.y);
    }
-   const atlasShown=this.directional?.update({dx,dy,travel,running:effort>.45,scale:1,reduced:this.options.settings.reduced,reset:resetChanged,dt:frame,intent,committedIntent:!!intent})??false;
    const striking=!!shared?.combat&&this.strikes.has(shared.combat.selfId);
+   const preview=this.options.directionalPreview===true;
+   const allowed=!preview||atlasLocomotionAllowed(!!shared?.combat,shared?.combat?.hp??0,shared?.combat?.weapon,classWeapon[this.options.kind],striking,discontinuity);
+   const atlasIntent=preview?this.paintedHeading:intent;
+   const atlasShown=this.directional?.update({dx,dy,travel,running:effort>.45,scale:1,reduced:this.options.settings.reduced,reset:preview?discontinuity:resetChanged,dt:frame,intent:atlasIntent,committedIntent:!!atlasIntent,allowed})??false;
    // Solve the painted rig throughout motion, attack and a full idle-settle window,
    // but stop re-solving identical planted contacts indefinitely at rest.
    if(!this.localPoseInitialized||moving||input.size>0||striking||resetChanged||visibilityChanged){this.localPoseUntil=time+500;this.localPoseInitialized=true;}
-   const refreshPose=!this.options.interactiveEnabled||!this.hero.rig||time<=this.localPoseUntil||this.walkBlend>.005;
+   const refreshPose=preview||!this.options.interactiveEnabled||!this.hero.rig||time<=this.localPoseUntil||this.walkBlend>.005;
    if(!atlasShown&&refreshPose){
     const pose=walkPose(this.options.kind,this.gait,this.walkBlend,time,this.options.settings.reduced);
     this.hero.rig?.walk(this.gait,this.options.settings.reduced?0:this.walkBlend,effort,(this.paintedDirectional?this.paintedHeading.x:this.heading.x)*this.hero.body.scaleX,this.paintedDirectional?this.paintedHeading.y:this.heading.y,1,{root:next,dt:frame,enabled:!this.options.settings.reduced});
