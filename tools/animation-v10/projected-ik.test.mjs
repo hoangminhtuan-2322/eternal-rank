@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {project,unproject,solveProjectedLeg,solveContourPose} from './projected-ik.mjs';
+const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
+const dist=(a,b)=>Math.hypot(...a.map((x,i)=>x-b[i]));
+const neutral={hip:[-16,-198],knee:[-25,-129],foot:[-34,-25]};
+test('camera projection round trips at multiple pitches and depths',()=>{for(const pitch of [0,.2,.45,.9])for(const depth of [-20,0,20]){const p=[12,-44];assert.ok(dist(project(unproject(p,depth,pitch),pitch),p)<1e-7);}});
+test('3D lengths, anchor and depth flexion over eight yaw angles and two cameras',()=>{let n=0;for(const pitch of [0,.4])for(let j=0;j<8;j++)for(let i=0;i<=120;i++){const p=solveContourPose({neutral,pelvis:[0,10*Math.sin(i*Math.PI/120)**2],foot:neutral.foot,lift:4*Math.sin(i*Math.PI/120)**2,bend:Math.sin(i*Math.PI/120)**2,yaw:j*Math.PI/4,pitch});assert.equal(p.accepted,true);const [h,k,f]=['hip','knee','foot'].map(x=>unproject(neutral[x],0,pitch));close(dist(p.hip,p.knee),dist(h,k));close(dist(p.knee,p.foot),dist(k,f));close(p.screen.foot[0],neutral.foot[0]);close(p.screen.foot[1],neutral.foot[1]-4*Math.sin(i*Math.PI/120)**2);n++;}assert.equal(n,1936);});
+test('neutral contour reconstructs visible estimates at rest',()=>{for(const pitch of [0,.4]){const p=solveContourPose({neutral,pelvis:[0,0],foot:neutral.foot,pitch});assert.equal(p.accepted,true);for(const k of ['hip','knee','foot'])assert.ok(dist(p.screen[k],neutral[k])<1e-7);}});
+test('depth flexion reduces lateral knee drift for frontal crouch',()=>{const p=solveContourPose({neutral,pelvis:[0,15],foot:neutral.foot,bend:1,pitch:.4});assert.equal(p.accepted,true);assert.ok(Math.abs(p.knee[2])>10);assert.ok(Math.abs(p.screen.knee[0]-neutral.knee[0])<5);});
+test('reject unreachable, singular and invalid legs rather than moving planted feet',()=>{const b={hip:[0,0,0],foot:[0,-5,0],upper:3,lower:3,pole:[0,0,1],pitch:.4};assert.equal(solveProjectedLeg({...b,foot:[0,-9,0]}).reason,'unreachable');assert.equal(solveProjectedLeg({...b,pole:[0,1,0]}).reason,'singular-pole');assert.throws(()=>solveProjectedLeg({...b,upper:NaN}));assert.throws(()=>project([1,2,3],Math.PI/2));});
