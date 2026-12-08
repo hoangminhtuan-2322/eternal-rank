@@ -225,6 +225,10 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   const render=[await root(page).locator('canvas').getAttribute('data-ugw05-render'),await root(b).locator('canvas').getAttribute('data-ugw05-render')].map(s=>s?JSON.parse(s):null);
   expect(render.every(r=>r&&r.count>0&&Number.isFinite(r.fps)&&r.fps>0&&Number.isFinite(r.p95))).toBe(true);
   console.log('UGW05_POST_RENDER '+JSON.stringify(render));
+  const work=[await root(page).locator('canvas').getAttribute('data-ugw05-work'),await root(b).locator('canvas').getAttribute('data-ugw05-work')].map(s=>s?JSON.parse(s):null);
+  const phases=['worldCamera','combat','peers','labels','localPose','environment','report','render'];
+  expect(work.every(w=>w&&w.windowFrames>0&&phases.every(k=>w.phases?.[k]?.count>0&&Number.isFinite(w.phases[k].p95)))).toBe(true);
+  console.log('UGW05_FRAME_WORK '+JSON.stringify(work));
   expect(combatFps.every(n=>Number.isFinite(n)&&n>0)).toBe(true);
   const epoch=va()!.epoch,retired=leaseA;const renewed=page.waitForResponse(r=>r.ok()&&r.url().endsWith('/api/world/join'),{timeout:15000});
   expect((await page.request.post(api+'/leave',{headers:{origin},data:{lease:retired}})).status()).toBe(200);

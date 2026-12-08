@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import {stableFacing} from './foot-placement.ts';
 import {turnHeading,blendBodyPose,RenderCadence,type BodyPose} from './motion-polish.ts';
 import {PacedGame} from './paced-game.ts';
+import {FrameWorkProfile} from './frame-work-profile.ts';
 import {WORLD,VIEW,obstacles,move,stepWalk,cameraFor,type Direction,type Point,type GraphicsSettings,type HeroClass} from '../../../packages/game-core/src/exploration.ts';
 import {drawTerrain,drawProp,createHero} from './world-art.ts';
 import {heroTextureKey,preloadSceneArtwork,heroArtwork,classWeapon,weaponArtwork,weaponTextureKey,opponentArtwork,opponentTextureKey} from './scene-materials.ts';
@@ -75,6 +76,7 @@ class GenesisScene extends Phaser.Scene{
  private trails:{view:Phaser.GameObjects.Ellipse;from:Point;to:Point;start:number;until:number}[]=[];
  private firstRenderPending=true;
  private reportedMoving=false;
+ private workProfile?:FrameWorkProfile;
  private localPoseUntil=Infinity;
  private localPoseInitialized=false;
  constructor(private readonly options:WorldOptions){super('Genesis');this.position={...options.position};}
@@ -152,20 +154,29 @@ class GenesisScene extends Phaser.Scene{
   this.atmosphereLayer=this.add.graphics().setScrollFactor(0).setDepth(4000);
   // Extra telemetry is opt-in and loopback-only; no production frame overhead.
   if(this.options.interactiveEnabled&&['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).get('ugw05-metrics')==='1'){
-   const cadence=new RenderCadence(),canvas=this.game.canvas;
+   const cadence=new RenderCadence(),canvas=this.game.canvas,profile=new FrameWorkProfile();
+   this.workProfile=profile;
+   let renderStart:number|undefined;
+   const preRender=()=>{renderStart=performance.now();};
    let previous:ReturnType<NonNullable<typeof this.hero.rig>['contactSnapshot']>,samples=0,sum=0,max=0;
    const observe=()=>{
     const visible=!document.hidden&&this.cameras.main.visible;
-    const result=cadence.sample(performance.now(),visible);
+    const now=performance.now();
+    if(visible&&renderStart!==undefined)profile.record('render',now-renderStart);else if(!visible)profile.reset();
+    renderStart=undefined;
+    const result=cadence.sample(now,visible);
     const current=visible?this.hero.rig?.contactSnapshot():undefined;
     if(current&&previous&&current.epoch===previous.epoch&&Math.hypot(current.root.x-previous.root.x,current.root.y-previous.root.y)>.01){
      for(let i=0;i<current.feet.length;i++){const f=current.feet[i],p=previous.feet[i];if(f.planted&&p?.planted&&f.anchor===p.anchor){const slip=Math.hypot(f.point.x-p.point.x,f.point.y-p.point.y);if(Number.isFinite(slip)){samples++;sum+=slip;max=Math.max(max,slip);}}}
     }
     previous=current;
-    if(result)canvas.dataset.ugw05Render=JSON.stringify({...result,foot:{samples,mean:samples?sum/samples:0,max}});
+    if(result){canvas.dataset.ugw05Render=JSON.stringify({...result,foot:{samples,mean:samples?sum/samples:0,max}});
+     canvas.dataset.ugw05Work=JSON.stringify({renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas',windowFrames:result.count,phases:profile.flush()});
+    }
    };
+   this.game.events.on(Phaser.Core.Events.PRE_RENDER,preRender);
    this.game.events.on(Phaser.Core.Events.POST_RENDER,observe);
-   this.events.once('shutdown',()=>{this.game.events.off(Phaser.Core.Events.POST_RENDER,observe);delete canvas.dataset.ugw05Render;});
+   this.events.once('shutdown',()=>{this.game.events.off(Phaser.Core.Events.PRE_RENDER,preRender);this.game.events.off(Phaser.Core.Events.POST_RENDER,observe);this.workProfile=undefined;delete canvas.dataset.ugw05Render;delete canvas.dataset.ugw05Work;});
   }
   this.game.events.once(Phaser.Core.Events.POST_RENDER,()=>{
    this.firstRenderPending=false;
@@ -405,6 +416,7 @@ class GenesisScene extends Phaser.Scene{
   for(const [id,v] of this.peers){const lane=this.labelOffsets.get('p:'+id);v.label.y+=lane??0;v.label.setVisible(lane!==null);}
  }
  update(time:number,rawDelta:number){
+  const profile=this.workProfile;profile?.begin(performance.now(),!document.hidden);
   const delta=boundedFrameDelta(rawDelta,100);
   const input=this.options.input(),reset=this.options.motionReset?.()??0;
   const running=this.options.running?.()===true;
@@ -431,9 +443,13 @@ class GenesisScene extends Phaser.Scene{
    camera.y=Math.abs(target.y-camera.y)<.025?target.y:smoothMotion(camera.y,target.y,delta,45);
   }
   this.cameras.main.setScroll(camera.x,camera.y);
+  profile?.mark('worldCamera',performance.now());
   if(this.options.combatEnabled)this.updateCombat(shared?.combat,delta,time);
+  profile?.mark('combat',performance.now());
   if(this.options.sharedWorld)this.updatePeers(shared?.peers??[],delta,time);
+  profile?.mark('peers',performance.now());
   if(this.options.interactiveEnabled){if(this.hero.root.depth!==this.position.y)this.hero.root.setDepth(this.position.y);this.arrangeLabels(time);}
+  profile?.mark('labels',performance.now());
   this.lantern?.setPosition(next.x,next.y+1);
   const visible=this.options.decorationsVisible?.()!==false;
   // Avoid software/GPU rendering of the offscreen Sanctuary. Keep simulation and mobile input alive.
@@ -503,18 +519,21 @@ class GenesisScene extends Phaser.Scene{
     else foot.light.setScale(.65+progress*.9).setAlpha(.27*(1-progress));
    }
   }
+  profile?.mark('localPose',performance.now());
   const checkpoint=this.options.trialCheckpoint?.(next,moving);
   this.beacon(checkpoint,camera,time,visible);
   const previousAtmosphere=this.appliedAtmosphere;
   const budget=this.decorationBudget.sample(time,visible&&!this.options.settings.reduced&&this.options.settings.quality==='high',this.options.settings.fps);
   this.paintAtmosphere(time,delta,visible,budget);
   this.updateEnvironment(time,visible,budget);
+  profile?.mark('environment',performance.now());
   const measuredFps=this.fpsSample.sample(time,visible);
   if(previousAtmosphere!==this.appliedAtmosphere||visibilityChanged||moving!==this.reportedMoving||((visible||moving)&&time-this.lastReport>=160)){
    this.reportedMoving=moving;
    this.lastReport=time;const camera=this.cameras.main;
    this.options.onFrame({...(this.options.combatEnabled?{combatTargets:[...this.foes].filter(([,v])=>v.lastHp>0).map(([id,v])=>({id,x:v.sprite.x-camera.scrollX,y:v.sprite.y-v.sprite.displayHeight*.5-camera.scrollY})),combatStrikes:this.strikes.size,combatSkillEffects:this.impacts.length,bossHazards:[...this.foes.values()].filter(v=>v.hazard?.visible&&v.lastHp>0).length}:{}),peersRendered:this.peers.size,x:Math.round(next.x*10)/10,y:Math.round(next.y*10)/10,cameraX:Math.round(camera.scrollX),cameraY:Math.round(camera.scrollY),fps:measuredFps,moving,particles:this.motes.length,renderer:this.game.renderer.type===Phaser.WEBGL?'webgl':'canvas',rain:this.rain,lighting:this.appliedAtmosphere.light,weather:this.appliedAtmosphere.weather});
   }
+  profile?.mark('report',performance.now());
  }
 }
 export function mountGenesis(parent:HTMLDivElement,options:WorldOptions){
