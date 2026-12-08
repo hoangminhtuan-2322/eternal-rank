@@ -2,7 +2,7 @@ import {test,expect,type Page} from '@playwright/test';
 import {createBrowserActor,openBrowserFixtureDb,useBrowserActor} from '../../tests/browser/actor-fixture.ts';
 import {decodeCombat} from '../../packages/game-core/src/combat-delta.ts';
 import type {CombatView} from '../../packages/game-core/src/open-world-combat.ts';
-import {VIEW} from '../../packages/game-core/src/exploration.ts';
+import {VIEW,WORLD} from '../../packages/game-core/src/exploration.ts';
 const root=(p:Page)=>p.locator('[data-unified-world=true]');
 const stage=(p:Page)=>p.getByRole('region',{name:'Thế giới tương tác',exact:true});
 const surface=(p:Page)=>stage(p).locator('[data-scene]');
@@ -38,18 +38,34 @@ function observe(p:Page){
 
 const origin='http://localhost:5173',api='http://localhost:3001/api/world';
 const region=(p:Page)=>p.locator('.ugwSurface');
-const attrs=async(p:Page)=>({x:Number(await surface(p).getAttribute('data-authoritative-x')),y:Number(await surface(p).getAttribute('data-authoritative-y'))});
+const attrs=async(p:Page)=>surface(p).evaluate(e=>({x:Number(e.getAttribute('data-authoritative-x')),y:Number(e.getAttribute('data-authoritative-y')),speed:Number(e.getAttribute('data-authoritative-speed'))}));
+const movementAck=(p:Page,mask:number)=>p.waitForResponse(r=>r.ok()&&r.url().endsWith('/api/world/input')&&r.request().postDataJSON()?.mask===mask,{timeout:6000});
 async function walk(p:Page,x:number,y:number,tolerance=34){
- for(let i=0;i<8;i++){
-  const at=await attrs(p);if(Math.hypot(x-at.x,y-at.y)<=tolerance)return;
+ // World input is sampled by the transport about every 200ms (38px at walking speed).
+ // Release a sample ahead of the destination, rather than waiting until inside an 18px band.
+ // All movement still comes from real keyboard input; the final distance check is unchanged.
+ const stopLead=WORLD.speed*.22;
+ for(let i=0;i<12;i++){
+  const at=await attrs(p);if(Math.hypot(x-at.x,y-at.y)<=tolerance&&at.speed<5)return;
   const horizontal=Math.abs(x-at.x)>Math.abs(y-at.y),key=horizontal?(x>at.x?'d':'a'):(y>at.y?'s':'w'),goal=horizontal?x:y;
-  await stage(p).focus();await p.keyboard.down(key);
-  const sign=key==='d'||key==='s'?1:-1;
-  try{await expect.poll(async()=>sign*(goal-(horizontal?(await attrs(p)).x:(await attrs(p)).y)),{timeout:10000,intervals:[50,100,200]}).toBeLessThanOrEqual(18);}
-  finally{await p.keyboard.up(key);}
-  await expect.poll(async()=>Number(await surface(p).getAttribute('data-authoritative-speed')),{timeout:4000}).toBeLessThan(5);
+  const mask=key==='d'?8:key==='a'?4:key==='s'?2:1,sign=key==='d'||key==='s'?1:-1;
+  await stage(p).focus();
+  const started=movementAck(p,mask);
+  await p.keyboard.down(key);
+  try{
+   await started;
+   await expect.poll(async()=>sign*(goal-(horizontal?(await attrs(p)).x:(await attrs(p)).y)),{timeout:10000,intervals:[40,50,80]}).toBeLessThanOrEqual(stopLead);
+  }finally{
+   const stopped=movementAck(p,0);
+   await p.keyboard.up(key);
+   await stopped;
+  }
+  await expect.poll(async()=>(await attrs(p)).speed,{timeout:4000,intervals:[50,100]}).toBeLessThan(5);
+  const settled=await attrs(p);
+  console.log('UGW04_WALK '+JSON.stringify({target:{x,y},attempt:i+1,key,from:at,to:settled,distance:Math.hypot(settled.x-x,settled.y-y),tolerance}));
  }
- const at=await attrs(p);expect(Math.hypot(at.x-x,at.y-y)).toBeLessThanOrEqual(tolerance);
+ const at=await attrs(p);
+ expect(Math.hypot(at.x-x,at.y-y),`WASD arrival (${x},${y}) from (${at.x},${at.y})`).toBeLessThanOrEqual(tolerance);
 }
 async function interactUi(p:Page,verb:string,invoke:()=>Promise<void>){
  for(let attempt=0;attempt<3;attempt++){
