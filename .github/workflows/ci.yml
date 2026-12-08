@@ -582,8 +582,8 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
       - name: UGW05 targeted unit tests
-        timeout-minutes: 1
-        run: node --experimental-strip-types --test tools/unified-world/input-cadence.test.mjs tools/unified-world/motion-polish.test.mjs
+        timeout-minutes: 2
+        run: node --experimental-strip-types --test tools/unified-world/input-cadence.test.mjs tools/unified-world/motion-polish.test.mjs tools/unified-world/fit-contacts-equivalence.test.mjs tests/foot-placement.test.ts
       - name: Preflight exact UGW04.3 browser discovery
         timeout-minutes: 1
         run: |
