@@ -229,6 +229,9 @@ test('UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and as
   const phases=['worldCamera','combat','peers','labels','localPose','environment','report','render'];
   expect(work.every(w=>w&&w.windowFrames>0&&phases.every(k=>w.phases?.[k]?.count>0&&Number.isFinite(w.phases[k].p95)))).toBe(true);
   console.log('UGW05_FRAME_WORK '+JSON.stringify(work));
+  const pacing=[await root(page).locator('canvas').getAttribute('data-ugw05-pacing'),await root(b).locator('canvas').getAttribute('data-ugw05-pacing')].map(s=>s?JSON.parse(s):null);
+  expect(pacing.every(p=>p&&p.callbacks>0&&p.steps>0&&p.callbacks===p.steps+p.skipped&&p.stepSamples===p.steps&&Number.isFinite(p.stepP95)&&Number.isFinite(p.callbackP95))).toBe(true);
+  console.log('UGW05_PACING '+JSON.stringify(pacing));
   expect(combatFps.every(n=>Number.isFinite(n)&&n>0)).toBe(true);
   const epoch=va()!.epoch,retired=leaseA;const renewed=page.waitForResponse(r=>r.ok()&&r.url().endsWith('/api/world/join'),{timeout:15000});
   expect((await page.request.post(api+'/leave',{headers:{origin},data:{lease:retired}})).status()).toBe(200);
