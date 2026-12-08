@@ -1,0 +1,9 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EXTERNAL RANK | Skeletal Lab</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#111c1b;color:#e8e4d7;font:14px system-ui}main{max-width:1000px;margin:auto;padding:16px}header{display:flex;justify-content:space-between;align-items:center}h1{font-size:20px;letter-spacing:2px;margin:0}small{color:#b2bdb0}canvas{display:block;width:100%;height:auto;border:1px solid #526656;border-radius:10px;margin:12px 0;background:#344a38}button{background:#2d4938;border:1px solid #8ba18c;color:white;padding:10px 16px;border-radius:6px;cursor:pointer}#hud{font-variant-numeric:tabular-nums}</style>
+<main><header><div><small>UGW06.3.4 · OFFLINE SKELETAL LAB</small><h1>EXTERNAL RANK</h1></div><span id="hud">Loading…</span></header><canvas id="world" width="960" height="640" tabindex="0" aria-label="Ranger skeletal trial"></canvas><button id="mesh">IK + Mesh: ON</button> <button id="reset">Reset</button><p>WASD / mũi tên · Shift: chạy · M: mesh · R: reset. Hướng S có IK và mesh; bảy hướng khác dùng ảnh tĩnh.</p><small>Thử nghiệm độc lập. Khớp ước lượng từ ảnh hướng S cũ, tốc độ theo đơn vị ảnh nguồn, chưa phải rig giải phẫu đã nghiệm thu. Không trang bị động.</small></main>
+<script type="module">
+import {startLab} from './skeletal-lab.mjs';
+const load=async path=>{const im=new Image();im.src=path;await im.decode();if(im.naturalWidth!==256||im.naturalHeight!==384)throw Error('Unexpected asset size: '+path);return im;};
+const landmarks=await (await fetch('landmarks.json')).json();
+await startLab(load,landmarks);
+</script></html>
