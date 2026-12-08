@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ProjectedLocomotion} from './projected-locomotion.mjs';
+const neutral={left:{hip:[17,-198],knee:[25,-129],foot:[34,-25]},right:{hip:[-16,-198],knee:[-25,-129],foot:[-34,-25]}};
+const script=[[[0,0],false,1],[[0,1],false,2],[[0,1],true,2],[[1,0],false,2],[[-1,0],false,2],[[0,0],false,2]];
+const dist=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+const near=(a,b,e=1e-7)=>assert.ok(Math.abs(a-b)<e,`${a} != ${b}`);
+function trial(hz){const gait=new ProjectedLocomotion(neutral);let prev=gait.pose,pairs=0,rejected=0,maxDrift=0;const ends=[];for(const [d,r,seconds] of script){for(let k=0;k<seconds*hz;k++){const p=gait.advance(1/hz,d,r);rejected+=p.rejected;assert.ok(p.legs.left.planted||p.legs.right.planted);for(const side of ['left','right']){const a=p.legs[side],b=prev.legs[side];if(a.planted&&b.planted&&a.step===b.step){pairs++;maxDrift=Math.max(maxDrift,dist(a.worldFoot,b.worldFoot));near(dist(a.anchor,b.anchor),0);}}prev=p;}ends.push(prev);}return {ends,pairs,rejected,maxDrift};}
+test('idle, walk, run, turn, reversal and stop preserve stance through the fixed-step trial',()=>{const p=trial(60);assert.equal(p.rejected,0);assert.ok(p.pairs>500);assert.ok(p.maxDrift<1e-7);assert.equal(p.ends[0].speed,0);assert.ok(p.ends[1].speed>33);assert.ok(p.ends[2].speed>60);assert.ok(p.ends[3].worldRoot[0]>p.ends[2].worldRoot[0]);assert.ok(p.ends[4].worldRoot[0]<p.ends[3].worldRoot[0]);assert.equal(p.ends[5].speed,0);assert.ok(p.ends[5].legs.left.planted&&p.ends[5].legs.right.planted);});
+test('fixed steps yield matching phase endpoints at 30, 60, 120 Hz',()=>{const a=trial(30),b=trial(60),c=trial(120);assert.equal(a.rejected+b.rejected+c.rejected,0);for(let i=0;i<script.length;i++)for(const p of [b,c]){near(dist(a.ends[i].worldRoot,p.ends[i].worldRoot),0);near(dist(a.ends[i].pelvis,p.ends[i].pelvis),0);for(const s of ['left','right'])near(dist(a.ends[i].legs[s].worldFoot,p.ends[i].legs[s].worldFoot),0);}});
+test('no movement with zero dt and invalid commands are rejected',()=>{const g=new ProjectedLocomotion(neutral),before=structuredClone(g.pose);const p=g.advance(0,[1,1],true);assert.deepEqual(p,{...before,rejected:0});for(const args of [[-1,[0,0]],[.2,[0,0]],[.01,[NaN,0]],[.01,[0,0],'run']])assert.throws(()=>g.advance(...args));});
