@@ -1,0 +1,10 @@
+# UGW06.2.2 continuous turn geometry prototype
+Baseline: 4424adc, CI #132 remains the last accepted runtime (27 units and two gameplay passes, sampled low-quality Canvas boss windows 60/60 FPS without video).
+
+The local UGW06.2.1 Ranger SVG draft was rendered and inspected. It is primarily frontal artwork with small changes in joints and shading, not authentic eight-view premium painted art. The draft and its SVG structural tests are not promoted or committed. The existing PNG gate and anatomy contract remain unchanged.
+
+New offline planner: painted-turn.mjs. Interpolates local hip and neutral knee geometry and projected limb lengths across adjacent heading sectors, chooses shortest angular arc with a provisional cap of 360 degrees/s, solves exact two-link foot targets, preserves caller-owned anatomical IDs and world anchors, and rejects unreachable or unsupported target poses. Previous knees guide bend selection. No pixel interpolation, runtime import, authoritative movement, upper-body, weapon, or mesh changes. Limb lengths match interpolated projected geometry, not a proof of 3D anatomy. A rejected turn may stall until a feasible pose is available; transition recovery and actual moving-contact sequences remain open.
+
+Local Node 22.16.0: 4/4 new tests PASS; 13,440 accepted synthetic updates over 64 ordered heading pairs at 30/60/120 Hz, fixed root, one planted foot and one lifted foot. Also validates sector boundary continuity, wraparound, zero dt, rejection of invalid or unreachable states and no-support. Combined painted-asset-gate.test.mjs and painted-turn.test.mjs: 10/10 PASS. No real authored eight-view pack, rendered rig, or runtime FPS claim.
+
+Next: produce genuinely independent painted Ranger views, register real landmarks, review PNG pixels and occlusion, then connect the prototype through a disabled-by-default isolated preview and test movement/contact changes, local/remote actors, visual quality and baseline FPS. Do not run redundant gameplay CI for offline tooling alone. No workflow edits, CI, merge, deployment, migration or paid service.
