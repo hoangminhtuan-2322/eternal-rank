@@ -583,7 +583,7 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: UGW05 targeted unit tests
         timeout-minutes: 2
-        run: node --experimental-strip-types --test tools/unified-world/input-cadence.test.mjs tools/unified-world/motion-polish.test.mjs tools/unified-world/fit-contacts-equivalence.test.mjs tests/foot-placement.test.ts tools/unified-world/frame-work-profile.test.mjs tools/unified-world/frame-pacing-profile.test.mjs tools/unified-world/recording-comparison.test.mjs
+        run: node --experimental-strip-types --test tools/unified-world/input-cadence.test.mjs tools/unified-world/motion-polish.test.mjs tools/unified-world/fit-contacts-equivalence.test.mjs tests/foot-placement.test.ts tools/unified-world/frame-work-profile.test.mjs tools/unified-world/frame-pacing-profile.test.mjs tools/unified-world/recording-comparison.test.mjs tools/unified-world/combat-benchmark-mode.test.mjs
       - name: Preflight exact UGW04.3 browser discovery
         timeout-minutes: 1
         run: |
@@ -678,23 +678,47 @@ jobs:
               test "$(find "$root" -type f -name "$name.png" -size +0c | wc -l)" -eq 1
             done
           fi
-      - name: Preflight exact UGW05.10 recording discovery
+      - name: Preflight exact UGW05.11 no-recording gameplay discovery
         timeout-minutes: 1
         run: |
           set -euo pipefail
-          if ! npx --no-install playwright test --config=playwright.ugw-recording.config.ts --list --reporter=json > /tmp/ugw-recording-list.json; then
-            cat /tmp/ugw-recording-list.json
+          if ! npx --no-install playwright test --config=playwright.ugw-interactive-no-recording.config.ts --list --reporter=json > /tmp/ugw-no-recording-list.json; then
+            cat /tmp/ugw-no-recording-list.json
             exit 1
           fi
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          const report=JSON.parse(fs.readFileSync('/tmp/ugw-recording-list.json','utf8'));
+          const report=JSON.parse(fs.readFileSync('/tmp/ugw-no-recording-list.json','utf8'));
           const specs=[];
           const visit=suite=>{for(const spec of suite.specs??[])for(const test of spec.tests??[])specs.push(spec.title);for(const child of suite.suites??[])visit(child);};
           for(const suite of report.suites??[])visit(suite);
-          if(specs.length!==1||specs[0]!=='UGW05.10: matched stationary two-client recording comparison')throw Error('Wrong recording test selection');
-          console.log('UGW05.10_PREFLIGHT: exactly 1 test');
+          if(specs.length!==1||specs[0]!=='UGW04.2: NPC quest, merchant, shared dungeon, boss dodge, reconnect and asset conservation')throw Error('Wrong no-recording gameplay selection');
+          console.log('UGW05.11_PREFLIGHT: exactly 1 original gameplay test');
           NODE
-      - name: UGW05.10 matched recording comparison
-        timeout-minutes: 3
-        run: npx --no-install playwright test --config=playwright.ugw-recording.config.ts
+      - name: UGW05.11 full gameplay without recording
+        id: ugw_no_recording
+        timeout-minutes: 4
+        run: npx --no-install playwright test --config=playwright.ugw-interactive-no-recording.config.ts
+      - name: Verify no-recording local-only evidence
+        if: always()
+        timeout-minutes: 1
+        shell: bash
+        env:
+          RUNTIME_OUTCOME: ${{ steps.ugw_no_recording.outcome }}
+        run: |
+          set -euo pipefail
+          root=test-results/ugw-interactive-no-recording
+          echo "UGW05.11 no-recording outcome: $RUNTIME_OUTCOME"
+          if [ ! -d "$root" ]; then
+            test "$RUNTIME_OUTCOME" != success
+            exit
+          fi
+          find "$root" -type f \( -name '*.png' -o -name '*.webm' \) -printf '%f %s bytes\n'
+          count="$(find "$root" -type f -iname '*.webm' | wc -l)"
+          echo "UGW05.11_NO_RECORDING: webm_count=$count uploaded_artifact_bytes=0"
+          test "$count" -eq 0
+          if [ "$RUNTIME_OUTCOME" = success ]; then
+            for name in boss-dodge second-player-boss dungeon-cleared second-player-cleared; do
+              test "$(find "$root" -type f -name "$name.png" -size +0c | wc -l)" -eq 1
+            done
+          fi
